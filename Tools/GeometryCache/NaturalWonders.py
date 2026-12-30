@@ -1,4 +1,4 @@
-"""Compile standalone natural features into the shared AMR plot streams."""
+"""Compile natural wonders and volcanoes into the shared AMR plot streams."""
 import math
 import re
 import struct
@@ -84,7 +84,8 @@ class Motion:
 def compile_wonders(mod, atlas, entries, skinned, ib):
     features = ET.parse(mod/'XML/Terrain/CIV4FeatureInfos.xml')
     tags = {field(n, 'ArtDefineTag') for n in features.iterfind('.//{*}FeatureInfo')
-            if (field(n, 'Type') or '').startswith('FEATURE_PLATY_')}
+            if (field(n, 'Type') or '').startswith('FEATURE_PLATY_')
+            or field(n, 'Type') in ('FEATURE_VOLCANO_ACTIVE', 'FEATURE_VOLCANO_DORMANT')}
     arts = ET.parse(mod/'XML/Art/CIV4ArtDefines_Feature.xml')
     atlas.wonders = True
     for art in arts.iterfind('.//{*}FeatureArtInfo'):

@@ -13795,15 +13795,18 @@ void CvPlot::getVisibleBonusState(BonusTypes& eType, bool& bImproved, bool& bWor
 	}
 }
 
-bool CvPlot::isNaturalWonder() const
+bool CvPlot::isSurfaceLandmark(FeatureTypes feature)
 {
-	return getFeatureType() != NO_FEATURE && !strncmp(GC.getFeatureInfo(getFeatureType()).getType(), "FEATURE_PLATY_", 14);
+	if (feature == NO_FEATURE) return false;
+	const char* type = GC.getFeatureInfo(feature).getType();
+	return !strncmp(type, "FEATURE_PLATY_", 14)
+		|| !strcmp(type, "FEATURE_VOLCANO_ACTIVE") || !strcmp(type, "FEATURE_VOLCANO_DORMANT");
 }
 
 void CvPlot::refreshSurfaceArt()
 {
 	// Standalone features can have a live entity when AMR takes ownership.
-	if ((m_visibleGraphics & ECvPlotGraphics::FEATURE) && isNaturalWonder())
+	if ((m_visibleGraphics & ECvPlotGraphics::FEATURE) && isSurfaceLandmark(getFeatureType()))
 		updateFeatureSymbol();
 	if ((m_visibleGraphics & ECvPlotGraphics::FEATURE) && getFeatureType()!=NO_FEATURE
 		&& (LandscapeOverlays::treeArt(*this) ||

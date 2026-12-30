@@ -1434,7 +1434,7 @@ namespace LandscapeOverlays
 		if (artReady) return featureId(plot) != 0;
 		// The first terrain draw opens the model pack. Avoid constructing
 		// temporary native entities while the bridge is still loading it.
-		return pendingWonders && requested && upload && objectArt && improvementArt && plot.isNaturalWonder();
+		return pendingWonders && requested && upload && objectArt && improvementArt && CvPlot::isSurfaceLandmark(plot.getFeatureType());
 	}
 	bool surfaceBonus(BonusTypes type) { return artReady && unsigned(type) < bonuses.size() && bonuses[type]; }
 
@@ -1457,7 +1457,7 @@ namespace LandscapeOverlays
 			const CvArtInfoFeature* art = f.getArtInfo();
 			if (!art || !f.getArtDefineTag()) continue;
 			if (art->getTileArtType()==TILE_ART_TYPE_NONE && improvementsReady
-				&& !f.isVisibleAlways() && !strncmp(f.getType(), "FEATURE_PLATY_", 14))
+				&& !f.isVisibleAlways() && CvPlot::isSurfaceLandmark(FeatureTypes(i)))
 			{
 				// Great Barrier Reef shares its art tag with ordinary coral.
 				featureArt[16*i] = objectArt(f.getArtDefineTag(), -3, NULL, 0) << 27;

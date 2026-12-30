@@ -917,7 +917,7 @@ public:
 
 	void getMapImprovementState(ImprovementTypes& type, bool& worked) const;
 	void getMapBonusState(BonusTypes& type, bool& improved, bool& worked) const;
-	bool isNaturalWonder() const;
+	static bool isSurfaceLandmark(FeatureTypes feature);
 	void refreshSurfaceArt();
 	bool shouldUsePlotBuilder() const;
 

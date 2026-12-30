@@ -277,14 +277,15 @@ Output emitterVS(float4 slot:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,
             velocity += dv;
         }
     }
-    float2 fade = emitterData(row,7).xy;
-    float2 growth = saturate(float2(age,duration-age)/max(fade,.00001));
+    float3 fade = emitterData(row,7).xyz;
+    float2 growth = saturate(float2(age,duration-age)/max(fade.xy,.00001));
     float radius = max(0,life.z+random.y*life.w)*min(growth.x,growth.y);
     float4 spin = emitterData(row,8);
     float speed = spin.x+jitter.z*spin.y;
     if (z.w && random.w<0) speed = -speed;
     float s,c;
-    sincos(spin.z+jitter.w*spin.w+age*speed,s,c);
+    float textureAngle=frac(fade.z*poseTime.w)*6.2831853;
+    sincos(spin.z+jitter.w*spin.w+age*speed+textureAngle,s,c);
     float2 corner = (uv-.5)*float2(2,-2)*radius;
     float2 sprite = corner.x*float2(c,s)+corner.y*float2(-s,c);
 

@@ -151,7 +151,17 @@ class PlotParticles:
             # PLT7 depth bit 2 selects the particle shaders. Keep depth
             # testing, suppress depth writes and retain the NIF blend.
             state = (5, flags, alpha.threshold if flags & 0x200 else 0, 5)
-            row = descriptor(ps, root, mount, scale, origin, factor, mods, e, tex[0])
+            # The dormant volcano rotates two groups of smoke textures in
+            # opposite directions. Their shared clock is independent of age.
+            turns = 0
+            texture = props.get(N.NiTexturingProperty)
+            if atlas.wonders and texture:
+                for c in texture.get_controllers():
+                    if isinstance(c, N.NiTextureTransformController) and c.operation == 2 and c.texture_slot == 0:
+                        keys = c.interpolator.data.data.keys
+                        rate = (keys[-1].value-keys[0].value)*c.frequency / (keys[-1].time-keys[0].time)
+                        turns = round(4096*rate/(2*math.pi))
+            row = descriptor(ps, root, mount, scale, origin, factor, mods, e, tex[0], turns)
             if row not in self.rows:
                 self.rows[row] = len(atlas.wildlife.rows)
                 atlas.wildlife.rows.append(row)
@@ -176,7 +186,7 @@ class PlotParticles:
             atlas.wildlife.rows.append(bytes(192*8))
 
 
-def descriptor(ps, root, mount, scale, origin, factor, mods, e, tile):
+def descriptor(ps, root, mount, scale, origin, factor, mods, e, tile, turns):
     # PyFFI uses row vectors. Factor the host's normalization into the
     # emitter frame once. A detached effect also has its own root and XML scale.
     if mount is not None:
@@ -221,6 +231,6 @@ def descriptor(ps, root, mount, scale, origin, factor, mods, e, tile):
             (*axes[2],float(bool(r and r.random_rot_speed_sign))), size,
             (e.declination,e.declination_variation,e.planar_angle,e.planar_angle_variation),
             (e.life_span,e.life_span_variation,e.initial_radius*unit,e.radius_variation*unit),
-            (fade.grow_time if fade else 0.,fade.fade_time if fade else 0.,0.,0.), spin, gravity]
+            (fade.grow_time if fade else 0.,fade.fade_time if fade else 0.,turns,0.), spin, gravity]
     rows.extend(color_ramp(e,mods.get(N.NiPSysColorModifier)))
     return b''.join(struct.pack('<4e',*v) for v in rows).ljust(192*8,b'\0')

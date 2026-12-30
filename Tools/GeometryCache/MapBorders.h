@@ -155,6 +155,8 @@ struct MapBorders {
         d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
         if (coast.active && models.wet) {
             if (!coast.bind(d) || !drawPatches(d,store)) coast.active=false;
+            else if (coast.water.base) coast.water.drawn=true;
+            d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
         }
         if (!active) return true;
         return SUCCEEDED(d->SetVertexShader(vs)) && SUCCEEDED(d->SetPixelShader(ps)) && drawPatches(d,store);

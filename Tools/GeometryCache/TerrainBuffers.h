@@ -21,6 +21,28 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     std::vector<LandscapeCache::Footprint> visible[2];
     bool boundTerrain=false;
     bool trimmed=false;
+    HRESULT STDMETHODCALLTYPE SetPixelShader(IDirect3DPixelShader9* shader) override {
+        HRESULT hr=actual->SetPixelShader(shader);
+        // Filter before querying the device. A state block can still have
+        // changed either shader, so verify both before skipping a draw.
+        if (SUCCEEDED(hr) && !recording) {
+            auto& water=surface.borders.coast.water;
+            water.bound=shader && shader==water.ps;
+        }
+        return hr;
+    }
+    HRESULT STDMETHODCALLTYPE CreatePixelShader(const DWORD* code,IDirect3DPixelShader9** out) override {
+        HRESULT hr=actual->CreatePixelShader(code,out);
+        if (SUCCEEDED(hr) && code[0]==D3DPS_VERSION(1,1))
+            MapWater::identify(*out,surface.borders.coast.water.ps,524,0xfe48b0c3);
+        return hr;
+    }
+    HRESULT STDMETHODCALLTYPE CreateVertexShader(const DWORD* code,IDirect3DVertexShader9** out) override {
+        HRESULT hr=actual->CreateVertexShader(code,out);
+        if (SUCCEEDED(hr) && code[0]==D3DVS_VERSION(1,1))
+            MapWater::identify(*out,surface.borders.coast.water.vs,628,0x4430c160);
+        return hr;
+    }
     void trimLandscape();
     explicit Device(IDirect3DDevice9* p) : Object(p) {
         InitializeCriticalSection(&cs);
@@ -280,7 +302,12 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type,INT base,UINT first,U
                 if (SUCCEEDED(result)) return result;
             }
         }
-        else if (surface.pending()) surface.draw(actual,terrain);
+        else {
+            auto& coast=surface.borders.coast;
+            bool sea=coast.active && coast.water.capture(actual);
+            if (surface.pending()) surface.draw(actual,terrain);
+            if (sea && coast.water.drawn) return D3D_OK;
+        }
     }
     return actual->DrawIndexedPrimitive(type,base,first,count,start,primitives);
 }
@@ -323,6 +350,9 @@ HRESULT Device::Present(const RECT* src,const RECT* dst,HWND window,const RGNDAT
         }
     }
     if (surface.pending()) surface.discard();
+    auto& water=surface.borders.coast.water;
+    if (!water.sampled) water.lost();
+    water.sampled=water.drawn=false;
     return actual->Present(src,dst,window,dirty);
 }
 
@@ -332,6 +362,7 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
         for (auto* b=head;b;b=b->next)
             if (b->writing) return D3DERR_INVALIDCALL;
     surface.discard();
+    surface.borders.coast.water.bound=false;
     surface.borders.coast.lost();
     surface.borders.lost();
     surface.borders.restart=true;

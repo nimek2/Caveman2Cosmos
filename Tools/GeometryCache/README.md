@@ -54,7 +54,7 @@ Partial patches and other mesh types keep their native storage. The original des
 
 ## AMR culture borders
 
-The same build with `--bts` produces `C2CMapBorders.bin`. Place it beside the executable with the other three caches. Rebuild the set together after changing river models, routes, their XML entries or the border DDS files. The atlas uses the network model IDs in `C2CMapModels.bin`.
+The same build with `--bts` produces `C2CMapBorders.bin`. Place it beside the executable with the other caches. Rebuild the set together after changing river models, routes, their XML entries or the border DDS files. The atlas uses the network model IDs in `C2CMapModels.bin`.
 
 AMR uses the active team's revealed owner and visibility in the existing surface mask. The shader reads the four neighbouring owners, chooses the mask for the displayed river variant and places it on the shared terrain grids before native units. Camera movement only submits patch offsets. Fog and ownership changes can update the mask without regenerating model placements. The globe, WorldBuilder and installations without the required caches retain native borders. Minimap ownership still comes from the game.
 
@@ -67,6 +67,10 @@ The bridge lays out lots by city coordinates, era, style and neighbouring water.
 ## AMR shorelines
 
 Build `C2CMapCoast.bin` with the other local caches. The bridge loads the two wave textures and their NIF animation keys. The sea plane shares visible patches with borders. Interpolated terrain height determines where foam meets land. Only the wave-specific tile art query is suppressed on a supported landscape. If the coast pack is absent BtS retains the original waves.
+
+## AMR water
+
+With the coast pack installed, the same patch draw can render both the sea and the moving foam. The bridge recognizes the BtS 3.19 Water.fx shader pair, reuses its base texture, two animation transforms and opacity, and computes shoreline coverage from the shared height samples. The water shader uses the active team's visibility mask. The engine still sets up the native water pass. Its draws are skipped only after the shared draw succeeds in the same frame. Unrecognized shaders and views without a shared sea surface keep the native draws.
 
 ## Geometry buffer and I/O
 

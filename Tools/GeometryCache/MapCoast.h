@@ -1,5 +1,6 @@
 #pragma once
 #include "coastVS.h"
+#include "MapWater.h"
 #include "coastPS.h"
 
 // Uses the patch placements and height texture already bound for borders.
@@ -9,8 +10,10 @@ struct MapCoast {
     IDirect3DPixelShader9* ps=nullptr;
     float keys[16]={};
     float sea=64;
+    MapWater water;
     bool active=false;
     void lost() {
+        water.lost();
         MapModels::release(base);
         MapModels::release(crest);
         MapModels::release(vs);
@@ -39,7 +42,7 @@ struct MapCoast {
             d->SetSamplerState(s,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);
             d->SetSamplerState(s,D3DSAMP_SRGBTEXTURE,FALSE);
         }
-        return open(d) && SUCCEEDED(d->SetVertexShader(vs)) && SUCCEEDED(d->SetPixelShader(ps)) &&
+        return open(d) && water.bind(d) && SUCCEEDED(d->SetVertexShader(vs)) && SUCCEEDED(d->SetPixelShader(ps)) &&
             SUCCEEDED(d->SetPixelShaderConstantF(1,keys,4)) &&
             SUCCEEDED(d->SetTexture(5,base)) && SUCCEEDED(d->SetTexture(6,crest));
     }

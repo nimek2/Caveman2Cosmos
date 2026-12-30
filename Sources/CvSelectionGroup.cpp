@@ -5434,7 +5434,9 @@ bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 		algo::for_each(units(), CvUnit::fn::NotifyEntity(MISSION_MULTI_SELECT));
 	}
 
-	if (pOldHeadUnit != getHeadUnit() && GC.getENABLE_DYNAMIC_UNIT_ENTITIES())
+	// The UI selection list has no owner. Refreshing its head can page out
+	// the model just loaded for the native selection sound.
+	if (getOwner() != NO_PLAYER && pOldHeadUnit != getHeadUnit() && GC.getENABLE_DYNAMIC_UNIT_ENTITIES())
 	{
 		if (pOldHeadUnit)
 		{
@@ -5475,7 +5477,7 @@ void CvSelectionGroup::removeUnit(CvUnit* pUnit)
 		pUnitNode = nextUnitNode(pUnitNode);
 	}
 
-	if (pOldHeadUnit != getHeadUnit() && GC.getENABLE_DYNAMIC_UNIT_ENTITIES())
+	if (getOwner() != NO_PLAYER && pOldHeadUnit != getHeadUnit() && GC.getENABLE_DYNAMIC_UNIT_ENTITIES())
 	{
 		if (pOldHeadUnit)
 		{

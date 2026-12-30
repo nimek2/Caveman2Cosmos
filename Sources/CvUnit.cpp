@@ -27548,6 +27548,9 @@ void CvUnit::getLayerAnimationPaths(std::vector<AnimationPathTypes>& aAnimationP
 
 int CvUnit::getSelectionSoundScript() const
 {
+	// BtS reads the entity position for every valid selection sound.
+	if (!isRealEntity(getEntity())) return -1;
+
 	int iScriptId = getArtInfo(0, GET_PLAYER(getOwner()).getCurrentEra())->getSelectionSoundScriptId();
 	if (iScriptId == -1)
 	{

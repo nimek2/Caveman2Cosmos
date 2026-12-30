@@ -483,7 +483,10 @@ struct MapModels {
         if (arms) {
             UINT sea=((data>>12)&1) | ((cell(x+1,y)>>11)&2) |
                      ((cell(x+1,y-1)>>10)&4) | ((cell(x,y-1)>>9)&8);
-            packed=place(16*sea+arms,seed,x+1.f,float(y),(data>>8)&15,build);
+            // Straight channels have eight shapes with two rotations each.
+            // Raw coordinate bits pair the same shape and alternate its turn.
+            const UINT riverSeed=(seed^(seed>>16))*0x7feb352du;
+            packed=place(16*sea+arms,riverSeed^(riverSeed>>15),x+1.f,float(y),(data>>8)&15,build);
         }
         if (style && style<=12) {
             static const int dx[]={1,1,0,-1,-1,-1,0,1}, dy[]={0,1,1,1,0,-1,-1,-1};

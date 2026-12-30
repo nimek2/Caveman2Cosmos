@@ -1,0 +1,238 @@
+#pragma once
+// Included in MapModels. Placement keys are absolute map indices. Camera
+// changes only append instances to the same batches as the other AMR art.
+struct Improvements {
+    struct Entry { char tag[96]; UINT first,count,moving; };
+    struct Draw { UINT model,start,faces,state; };
+    struct Site {
+        PlotCatalog::Output layout;
+        FarmLayouts::Selection farm={};
+        UINT flags=0,bank=0;
+    };
+    std::vector<BYTE> data;
+    FarmLayouts farms;
+    PlotCatalog catalog;
+    std::vector<Entry> models;
+    std::vector<Draw> draws;
+    std::vector<UINT> visible;
+    std::map<UINT,Site> sites;
+    IDirect3DTexture9 *poses=nullptr,*leaves=nullptr,*atlas=nullptr;
+    IDirect3DVertexShader9 *vertex[4]={};
+    IDirect3DPixelShader9* pixel=nullptr;
+    IDirect3DVertexBuffer9 *vb[2]={},*slots=nullptr;
+    IDirect3DIndexBuffer9 *ib=nullptr,*order=nullptr;
+    IDirect3DVertexDeclaration9* cropDecl=nullptr;
+    float pivots[16*8]={};
+    UINT maxSlots=0,rows=0,height=0,width[3]={},offset=0,crops=0;
+    bool active=false;
+
+    void lost() {
+        active=false;
+        for (auto& shader:vertex) release(shader);
+        for (auto& buffer:vb) release(buffer);
+        release(pixel); release(ib); release(poses); release(leaves); release(atlas);
+        release(slots); release(order); release(cropDecl);
+        visible.clear();
+    }
+    bool open(IDirect3DDevice9* d, std::vector<Bucket>& buckets) {
+        File file;
+        struct {
+            char magic[4];
+            UINT models,layout,skin,fixed,indices,poses,draws,joints,height,slots,width[3];
+        } h;
+        if (!file.open(L"C2CMapImprovements.bin") || !file.read(&h,sizeof(h)) || memcmp(h.magic,"IMP1",4)
+            || !h.models || h.models>4096 || !h.layout || h.layout>32*1024*1024 || h.joints>16
+            || !h.draws || h.draws>16384 || !h.poses || h.poses>4096 || !h.height || h.height>4096
+            || !h.slots || h.slots>255 || h.indices>16777216 || h.indices%2 || h.skin%40 || h.fixed%24
+            || h.skin>64*1024*1024 || h.fixed>64*1024*1024) return false;
+        models.resize(h.models);
+        draws.resize(h.draws);
+        data.resize(h.layout);
+        const BYTE* cursor=data.data();
+        if (!file.read(data.data(),h.layout) || !farms.read(cursor,h.layout,h.models)
+            || !catalog.read(cursor,data.data()+h.layout-cursor,h.models,farms.header->firstModel)
+            || !file.read(models.data(),h.models*sizeof(Entry)) || !file.read(draws.data(),h.draws*sizeof(Draw))
+            || !file.read(pivots,h.joints*32)) return false;
+        for (auto& model:models) {
+            const UINT count=model.moving ? h.skin/40 : h.fixed/24;
+            if (model.tag[95] || model.moving>1 || model.first>=count || model.count>count-model.first) return false;
+        }
+        for (const auto& part:draws)
+            if (!part.model || part.model>h.models || part.start>=h.indices/2 ||
+                part.faces>(h.indices/2-part.start)/3) return false;
+        rows=h.poses;
+        height=h.height;
+        maxSlots=h.slots;
+        if (!ObjectArt::palette(d,file,rows,poses) || !ObjectArt::palette(d,file,height,leaves,1024,D3DFMT_A32B32G32R32F))
+            return false;
+        for (UINT i:{1u,0u}) {
+            const UINT bytes=i ? h.skin : h.fixed;
+            if (FAILED(d->CreateVertexBuffer(bytes,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vb[i],nullptr))
+                || !file.upload(vb[i],bytes)) return false;
+        }
+        if (FAILED(d->CreateIndexBuffer(h.indices,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr))
+            || !file.upload(ib,h.indices) || !file.texture(d,&atlas)) return false;
+        const BYTE* shaders[]={improvementVS,machineVS,emitterVS,cropVS};
+        for (UINT i=0;i<4;++i)
+            if (FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(shaders[i]),&vertex[i]))) return false;
+        // One reusable triangle list. Its indices are leaf/vertex addresses,
+        // not transformed vertices of every farm on the map.
+        UINT count=0;
+        for (UINT i=0;i<3;++i) {
+            if (!h.width[i] || h.width[i]%3 || h.width[i]>65535/h.slots) return false;
+            width[i]=h.width[i];
+            count=(std::max)(count,h.slots*width[i]);
+        }
+        const D3DVERTEXELEMENT9 layout[]={
+            {0,0,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_POSITION,0},
+            {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,1},
+            {1,16,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_TEXCOORD,2},D3DDECL_END()};
+        if (FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(improvementPS),&pixel))
+            || FAILED(d->CreateVertexDeclaration(layout,&cropDecl))
+            || FAILED(d->CreateVertexBuffer(count*4,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&slots,nullptr))
+            || FAILED(d->CreateIndexBuffer(count*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&order,nullptr)))
+            return false;
+        void* dst;
+        if (FAILED(slots->Lock(0,0,&dst,0))) return false;
+        for (UINT i=0;i<count;++i) static_cast<float*>(dst)[i]=float(i);
+        if (FAILED(slots->Unlock()) || FAILED(order->Lock(0,0,&dst,0))) return false;
+        for (UINT i=0;i<count;++i) static_cast<WORD*>(dst)[i]=WORD(i);
+        if (FAILED(order->Unlock())) return false;
+        offset=UINT(buckets.size());
+        crops=offset+h.models;
+        buckets.resize(crops+2);
+        active=true;
+        return true;
+    }
+
+    UINT change(UINT key,int x,int y,const char* tag,const char* type,const char* bonus,
+                const char* era,const char* style,UINT flags,UINT banks,int yields) {
+        sites.erase(key);
+        if (!tag || !type || !bonus || !era || !style) return 0;
+        Site site;
+        site.flags=flags&511;
+        site.bank=flags>>10;
+        bool combined=false;
+        const bool vertical=!strcmp(type,"IMPROVEMENT_VERTICAL_FARM");
+        if (!(flags&256) && (vertical || !strcmp(type,"IMPROVEMENT_FARM"))) {
+            static const char* kinds[]={"BONUS_CORN","BONUS_RICE","BONUS_WHEAT","BONUS_POTATOES"};
+            UINT kind=0;
+            for (UINT i=0;i<4;++i) if (!strcmp(bonus,kinds[i])) kind=i+1;
+            if (farms.select(site.farm,era,style,vertical,kind,flags,x,y,(std::max)(0,yields),banks)
+                && (site.farm.houses || site.farm.count))
+                combined=site.farm.overlay || (kind==1 && site.farm.count);
+            else site.farm={};
+        }
+        // An era or art style outside the farm directory can still supply
+        // the improvement's own NIF, including the idle/worked KFM pair.
+        if (!site.farm.buildings) {
+            auto& layout=site.layout;
+            PlotCatalog::Context c{type,bonus,era,style,flags,banks,yields};
+            catalog.select(layout,c,farms.header->firstModel);
+            if (!layout.primary && (!layout.improvement || layout.pieces.empty())) {
+                for (UINT i=0;i<farms.header->firstModel-1;++i) if (!strcmp(models[i].tag,tag)) {
+                    if ((flags&1) && i+1<models.size() && !strcmp(models[i+1].tag,"@worked")) ++i;
+                    layout.primary=i+1;
+                    break;
+                }
+                if (!layout.primary) return 0;
+            }
+            combined=layout.bonus && !layout.pieces.empty();
+        }
+        sites.emplace(key,std::move(site));
+        return 1+2*combined;
+    }
+
+    UINT clearance(UINT key) const {
+        auto it=sites.find(key);
+        if (it==sites.end()) return 0;
+        const auto& a=it->second;
+        const int cut=a.farm.treeCut ? a.farm.treeCut-1 : a.layout.cut;
+        return cut<0 ? 0 : (std::min)(cut/2+1,63);
+    }
+
+    void select(std::vector<Bucket>& buckets,UINT key,float x,float y) const {
+        auto it=sites.find(key);
+        if (it==sites.end()) return;
+        const Site& a=it->second;
+        const auto& farm=a.farm;
+        const auto& layout=a.layout;
+        if (UINT id=layout.primary) {
+            float rotation=float(layout.rotation);
+            UINT flags=a.flags;
+            if (a.bank) {
+                rotation=float(((4-(a.bank&3))&3)*90);
+                const UINT role=a.bank==9 ? 3 : a.bank>4 ? 2 : 1;
+                flags+=role*512;
+            }
+            buckets[offset+id-1].points.push_back({x+layout.x,y+layout.y,rotation,float(flags),0});
+        }
+        auto part=[&](const FarmLayouts::Piece& p) {
+            buckets[offset+p.model-1].points.push_back({x+p.x/16384.f,y+p.y/16384.f,
+                                                        p.turn*45.f,float(a.flags),1});
+        };
+        for (auto& p:layout.pieces) part(p);
+        for (UINT i=0;i<farm.houses;++i) part(farm.buildings[i]);
+        if (farm.overlay) part({0,0,farm.overlay,0,0});
+        if (farm.count) {
+            const Instance field={x,y,float(farm.fields-farms.pieces),float(farm.count),float(farm.banks)};
+            buckets[crops].points.push_back(field);
+            if (farm.corn) buckets[crops+1].points.push_back(field);
+        }
+    }
+    void prepare(const std::vector<Bucket>& buckets) {
+        visible.clear();
+        for (UINT i=0;i<draws.size();++i)
+            if (!buckets[offset+draws[i].model-1].points.empty()) visible.push_back(i);
+    }
+    bool draw(IDirect3DDevice9* d,const ObjectArt& art,const std::vector<Bucket>& buckets,IDirect3DVertexBuffer9* instances) {
+        if (visible.empty() && buckets[crops].points.empty()) return true;
+        const DWORD clock=GetTickCount();
+        const float time[]={1.f/rows,(clock%64000)*.001f,1.f/height,(clock%4096000)/4096000.f};
+        if (FAILED(d->SetTexture(1,atlas)) || FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER1,poses))
+            || FAILED(d->SetVertexShaderConstantF(10,time,1)) || FAILED(d->SetVertexShaderConstantF(11,pivots,32))
+            || FAILED(d->SetPixelShader(pixel))) return false;
+        for (DWORD s:{D3DVERTEXTEXTURESAMPLER1,D3DVERTEXTEXTURESAMPLER2}) {
+            d->SetSamplerState(s,D3DSAMP_MINFILTER,D3DTEXF_POINT);
+            d->SetSamplerState(s,D3DSAMP_MAGFILTER,D3DTEXF_POINT);
+            d->SetSamplerState(s,D3DSAMP_MIPFILTER,D3DTEXF_NONE);
+        }
+        auto bind=[&](const Bucket& b) {
+            return SUCCEEDED(d->SetStreamSource(1,instances,b.first*sizeof(Instance),sizeof(Instance)))
+                && SUCCEEDED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(b.points.size())));
+        };
+        d->SetRenderState(D3DRS_DEPTHBIAS,0);
+        if (!buckets[crops].points.empty()) {
+            if (FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER2,leaves)) || FAILED(d->SetVertexShader(vertex[3]))
+                || FAILED(d->SetIndices(order)) || FAILED(d->SetVertexDeclaration(cropDecl))
+                || FAILED(d->SetStreamSource(0,slots,0,4))) return false;
+            static const UINT states[]={0x038a1200,0x03461200,0x010512ed};
+            for (UINT pass=0;pass<3;++pass) {
+                const Bucket& b=buckets[crops+(pass!=0)];
+                if (b.points.empty()) continue;
+                const UINT count=width[pass]*maxSlots;
+                const float desc[]={float(width[pass]),float(pass),0,0};
+                if (!ObjectArt::setMaterial(d,states[pass]) || !bind(b)
+                    || FAILED(d->SetVertexShaderConstantF(9,desc,1))
+                    || FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,count,0,count/3))) return false;
+            }
+        }
+        if (FAILED(d->SetIndices(ib))) return false;
+        UINT stream=~0u,shader=~0u,state=~0u,last=0;
+        for (UINT i:visible) {
+            const Draw& p=draws[i];
+            const Entry& model=models[p.model-1];
+            const UINT vs=(p.state&0x04000000) ? 2 : model.moving;
+            if (stream!=model.moving) {
+                stream=model.moving;
+                if (FAILED(d->SetVertexDeclaration(art.decl[1+stream]))
+                    || FAILED(d->SetStreamSource(0,vb[stream],0,stream ? 40 : 24))) return false;
+            }
+            if (shader!=vs && FAILED(d->SetVertexShader(vertex[shader=vs]))) return false;
+            if (state!=p.state && !ObjectArt::setMaterial(d,state=p.state)) return false;
+            if (last!=p.model && !bind(buckets[offset+(last=p.model)-1])) return false;
+            if (FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,model.first,0,model.count,p.start,p.faces))) return false;
+        }
+        return true;
+    }
+};

@@ -3,7 +3,12 @@ import io
 import struct
 import xml.etree.ElementTree as ET
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError as exc:
+    if exc.name != 'numpy':
+        raise
+    np = None  # Resource visibility only needs PyFFI.
 from pyffi.formats.nif import NifFormat as N
 
 
@@ -195,12 +200,14 @@ class Wildlife:
         self.rows = []
         self.splashes = {}
         self.rigs = {}
+        if np is None:
+            print('NumPy unavailable, baking static resource poses')
         for item in ET.parse(mod/'XML/Art/CIV4ArtDefines_Bonus.xml').getroot()[0]:
             name = item.findtext('{*}Type','')
             path = key(item.findtext('{*}NIF',''))
             kfm = key(item.findtext('{*}KFM',''))
             self.files[path] = kfm if kfm.endswith('.kfm') else path[:-4]+'.kfm'
-            if name.removeprefix('ART_DEF_BONUS_') in ANIMALS:
+            if np is not None and name.removeprefix('ART_DEF_BONUS_') in ANIMALS:
                 self.animals.add(path)
             shader = key(item.findtext('{*}SHADERNIF') or '')
             if shader.endswith('.nif'):
@@ -237,13 +244,17 @@ class Wildlife:
             print('Keeping bind visibility:', name, error)
         return states
 
-    def load(self, kfm):
+    def load(self, kfm, improvement=False, event=None):
         raw = self.assets.read(kfm)
         if not raw:
             return None
         events = animations(raw)
+        if event is not None:
+            # Keep both pose slots in sync. Identical draw ranges collapse
+            # into one entry when there is no separate worked variant.
+            return [self.sequence(kfm,events[event])]*2 if event in events else None
         idle = events.get(2) or events.get(1)
-        if not idle:
+        if not idle or (improvement and 3 not in events):
             return None
         return [self.sequence(kfm, event) for event in (idle, events.get(3, idle))]
 
@@ -266,9 +277,14 @@ class Wildlife:
         row = samples.clip(0,1).astype('<f2').tobytes().ljust(FRAMES*3*8,b'\0')
         return self.splashes.setdefault(row,len(self.splashes)+1)
 
-    def add(self, name, scale, vertices, shapes, origin, factor):
+    def add(self, name, scale, vertices, shapes, origin, factor, clips=None, farm=False):
+        # A failed clip leaves the unmodified PLT4 vertex layout available.
+        improvement = clips is not None
+        if np is None:
+            return
         try:
-            clips = self.load(self.files[name])
+            if not improvement:
+                clips = self.load(self.files[name])
             if not clips:
                 print('No local clip, keeping bind pose:', name)
                 return
@@ -280,7 +296,7 @@ class Wildlife:
             channels = {b.get_node_name().lower() for clip in clips for b in clip.controlled_blocks
                         if isinstance(b.interpolator, (N.NiTransformInterpolator, N.NiBSplineCompTransformInterpolator))}
             for first, shape, root, transform in shapes:
-                if int(vertices[first][3]//2048) in (2,3):  # splash or spray
+                if not farm and int(vertices[first][3]//2048) in (2,3):  # splash or spray
                     size = len(shape.data.vertices)
                     curves[first:first+size] = bytes([self.splash(shape,clips)])*size
                 skin = shape.skin_instance
@@ -312,8 +328,16 @@ class Wildlife:
             data = np.stack((idle[0],worked[0]),axis=1)
             if not np.isfinite(data).all() or np.abs(data).max()>32:
                 raise ValueError('Invalid pose')
+            if improvement and np.ptp(data, axis=(1,2)).max() < .0001:
+                return
             # Packed SHORT4 indices, UBYTE4N weights, UBYTE4 loop rates.
             # Keep at most four influences and make their bytes sum to 255.
+            if farm:
+                # A 25 s well cycle rounds to 21.3 s on the 64 s plot clock.
+                # Farm vertices need neither a resource flag nor a splash
+                # index, so use two 16-bit cycle counts on the particle clock.
+                rates = struct.pack('<2H', *(max(1, min(65535, round(4096/(c.stop_time-c.start_time))))
+                                             for c in clips))
             records = bytearray()
             for influences, curve in zip(weights,curves):
                 top = sorted(influences,reverse=True)[:4]
@@ -323,10 +347,14 @@ class Wildlife:
                     amounts[0] += 255-sum(amounts)
                 ids = [idx for _,idx in top]
                 records.extend(struct.pack('<4h4B',*(ids+[0]*(4-len(ids))), *(amounts+[0]*(4-len(amounts)))))
-                records.extend(bytes((idle[1],worked[1],0,curve)))
-            fit_poses(data,vertices,records,origin,factor,len(self.rows)//2)
+                records.extend(rates if farm else bytes((idle[1],worked[1],improvement,curve)))
+            # Machines must keep their bind-space origin relative to their
+            # foundations. Only free-moving animals need fitting per clip.
+            if not improvement:
+                fit_poses(data,vertices,records,origin,factor,len(self.rows)//2)
             block = data.astype('<f2').reshape(-1,FRAMES,3,4)
             self.rows.extend(row.tobytes() for row in block)
             self.rigs[name,scale] = records
+            print('Skeleton',name,len(bones),'bones',sum(bool(w) for w in weights),'vertices')
         except (AttributeError, IndexError, OSError, ValueError, TypeError, struct.error, ZeroDivisionError) as error:
             print('Keeping bind pose:', name, error)

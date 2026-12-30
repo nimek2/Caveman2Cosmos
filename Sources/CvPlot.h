@@ -910,10 +910,12 @@ public:
 	DllExport bool isLayoutStateDifferent() const;
 	DllExport void setLayoutStateToCurrent();
 	bool updatePlotBuilder();
+	void releasePlotBuilder();
 
 	DllExport void getVisibleImprovementState(ImprovementTypes& eType, bool& bWorked) const; // determines how the improvement state is shown in the engine
 	DllExport void getVisibleBonusState(BonusTypes& eType, bool& bImproved, bool& bWorked) const; // determines how the bonus state is shown in the engine
 
+	void getMapImprovementState(ImprovementTypes& type, bool& worked) const;
 	void getMapBonusState(BonusTypes& type, bool& improved, bool& worked) const;
 	void refreshSurfaceArt();
 	bool shouldUsePlotBuilder() const;
@@ -1161,7 +1163,6 @@ protected:
 	};
 	PlotGraphics* m_graphics;
 	PlotGraphics& ensureGraphics();
-	void releasePlotBuilder();
 	CvUnit* m_pCenterUnit;
 
 	short** m_apaiInvisibleVisibilityCount;

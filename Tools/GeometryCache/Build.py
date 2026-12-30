@@ -49,6 +49,7 @@ def main():
     if a.bts:
         from MapModels import compile_models
         from MapObjects import compile_objects
+        from MapImprovements import compile_improvements
         from MapGround import compile_ground
         from MapBorders import compile_borders
         from MapCoast import compile_coast
@@ -56,6 +57,7 @@ def main():
         mod=a.mod or a.bts/'Mods/Caveman2Cosmos/Assets'
         network=compile_models(a.bts, mod, out/'C2CMapModels.bin')
         compile_objects(a.bts, mod, out/'C2CMapObjects.bin', network)
+        compile_improvements(a.bts, mod, out/'C2CMapImprovements.bin')
         compile_ground(a.bts, mod, out/'C2CMapGround.bin')
         compile_borders(a.bts, mod, out/'C2CMapBorders.bin')
         compile_coast(a.bts, mod, out/'C2CMapCoast.bin')
@@ -68,11 +70,13 @@ def main():
         defines=['/D','SURFACE_VERTEX=1'] if target=='vs_3_0' else []
         subprocess.run([str(fxc),'/nologo','/O3','/T',target,'/E','main','/Vn',name,
                         '/Fh',str(out/(name+'.h'))]+defines+[str(kit/shader)],check=True)
-    for name in ('treeVS','resourceVS','animalVS','objectPS'):
+    objects=('treeVS','resourceVS','animalVS','objectPS')
+    for name in objects+('improvementVS','machineVS','cropVS','emitterVS','improvementPS'):
+        shader='MapObjects.hlsl' if name in objects else 'MapImprovements.hlsl'
         vertex=name.endswith('VS')
         defines=['/D','SURFACE_VERTEX=1'] if vertex else []
         subprocess.run([str(fxc),'/nologo','/O3','/T','vs_3_0' if vertex else 'ps_3_0','/E',name,
-                        '/Vn',name,'/Fh',str(out/(name+'.h'))]+defines+[str(kit/'MapObjects.hlsl')],check=True)
+                        '/Vn',name,'/Fh',str(out/(name+'.h'))]+defines+[str(kit/shader)],check=True)
     command=[str(llvm/'clang-cl.exe'),'--target=i686-pc-windows-msvc','/nologo','/c','/O2','/MT','/std:c++17','/EHsc','/GR-','/DWIN32','/D_WIN32_WINNT=0x0601','-Wno-nonportable-include-path','-Wno-ignored-pragma-intrinsic','-Wno-pragma-pack','-Wno-comment','-Wno-microsoft-exception-spec','-Wno-ignored-attributes']
     command+=['/I'+str(msvc/'VC/Tools/MSVC/14.44.35207/include')]+['/I'+str(inc/v) for v in ('shared','um','ucrt')]+['/I'+str(out)]
     command+=[str(kit/'GeometryCache.cpp'),'/Fo'+str(out/'GeometryCache.obj')]

@@ -5,6 +5,7 @@
 #include "SceneRedraw.h"
 #include "CvBugOptions.h"
 #include "CvBonusInfo.h"
+#include "CvImprovementInfo.h"
 #include "DynamicViewportOptions.h"
 #include "CvCity.h"
 #include "CvDLLEntityIFaceBase.h"
@@ -1378,8 +1379,14 @@ namespace LandscapeOverlays
 	// upload. Unknown art and installations without the pack stay native.
 	typedef unsigned (__cdecl *ObjectArt)(const char*, int, const DWORD*, unsigned);
 	static ObjectArt objectArt = NULL;
+	typedef unsigned (__cdecl *ImprovementArt)(int, int, const char*, const char*, const char*,
+		const char*, const char*, unsigned, unsigned, int);
+	static ImprovementArt improvementArt = NULL;
+	static bool improvementsReady = false;
+	static const DWORD ownedImprovement = 1u << 20;
+	static int farmType, verticalType;
 	static bool artReady = false;
-	static std::vector<BYTE> forests, bonuses;
+	static std::vector<BYTE> cornerArt, bonuses;
 	static std::vector<DWORD> objects;
 	static volatile LONG surfaceDirty = 1, heightsDirty = 1;
 	static TeamTypes surfaceTeam = NO_TEAM;
@@ -1412,28 +1419,44 @@ namespace LandscapeOverlays
 		}
 	}
 
-	static BYTE forestId(const CvPlot& plot)
+	static BYTE cornerId(const CvPlot& plot)
 	{
 		const unsigned feature = plot.getFeatureType();
-		if (feature >= forests.size()/16) return 0;
+		if (feature >= cornerArt.size()/16) return 0;
 		const unsigned variety = plot.getFeatureVariety();
-		return variety < 16 ? forests[16*feature+variety] : 0;
+		return variety < 16 ? cornerArt[16*feature+variety] : 0;
 	}
 
-	bool surfaceTrees(const CvPlot& plot) { return artReady && forestId(plot); }
+	bool surfaceTileArt(const CvPlot& plot) { return artReady && cornerId(plot); }
 	bool surfaceBonus(BonusTypes type) { return artReady && unsigned(type) < bonuses.size() && bonuses[type]; }
+
+	bool surfaceImprovement(const CvPlot& plot)
+	{
+		if (!artReady || !improvementsReady) return false;
+		const unsigned i = GC.getMap().plotNum(plot.getX(), plot.getY());
+		return i < objects.size() && (objects[i] & ownedImprovement);
+	}
 
 	static void prepareArt()
 	{
-		forests.assign(16*GC.getNumFeatureInfos(), 0);
+		farmType = GC.getInfoTypeForString("IMPROVEMENT_FARM");
+		verticalType = GC.getInfoTypeForString("IMPROVEMENT_VERTICAL_FARM");
+		cornerArt.assign(16*GC.getNumFeatureInfos(), 0);
 		bonuses.assign(GC.getNumBonusInfos(), 0);
 		for (int i=0; i<GC.getNumFeatureInfos(); ++i)
 		{
 			const CvFeatureInfo& f = GC.getFeatureInfo(FeatureTypes(i));
 			const CvArtInfoFeature* art = f.getArtInfo();
-			if (!art || art->getTileArtType()!=TILE_ART_TYPE_TREES || !f.getArtDefineTag()) continue;
+			if (!art || !f.getArtDefineTag()) continue;
+			if (art->getTileArtType()==TILE_ART_TYPE_HALF_TILING)
+			{
+				// Only a complete IcePack catalogue can claim this variety.
+				cornerArt[16*i] = BYTE(objectArt(f.getArtDefineTag(), -2, NULL, 0));
+				continue;
+			}
+			if (art->getTileArtType()!=TILE_ART_TYPE_TREES) continue;
 			for (int j=0; j<art->getNumVarieties() && j<16; ++j)
-				forests[16*i+j] = BYTE(objectArt(f.getArtDefineTag(), j, NULL, 0));
+				cornerArt[16*i+j] = BYTE(objectArt(f.getArtDefineTag(), j, NULL, 0));
 		}
 		for (unsigned i=0; i<bonuses.size(); ++i)
 		{
@@ -1442,14 +1465,76 @@ namespace LandscapeOverlays
 		}
 	}
 
-	static DWORD objectCell(const CvPlot& plot, TeamTypes team)
+	// BtS prefers S, W, N, E. A matching improvement across the water
+	// disqualifies a bank only when another crossing is available.
+	static int riverBank(const CvPlot& plot, ImprovementTypes type)
 	{
-		if (!plot.isRevealed(team, true)) return 0;
+		static const DirectionTypes order[] = { DIRECTION_SOUTH, DIRECTION_WEST, DIRECTION_NORTH, DIRECTION_EAST };
+		int bank = 0;
+		for (int i = 0; i < 4; ++i)
+		{
+			const DirectionTypes side = order[i];
+			if (!plot.isRiverCrossing(side)) continue;
+			if (!bank) bank = i + 1;
+			const CvPlot* across = plotDirection(plot.getX(), plot.getY(), side);
+			if (!across || across->getRevealedImprovementType(GC.getGame().getActiveTeam(), true) != type)
+			{
+				bank = i + 1;
+				break;
+			}
+		}
+		// Values 1..4 select the bank. The next four request KFM event 5.
+		if (!bank) return 9; // World Builder can leave the model on a dry plot.
+		return plot.isRiverCrossingFlowClockwise(order[bank-1]) ? bank + 4 : bank;
+	}
+
+	// The bridge caches the result in world space until this plot changes.
+	// It returns bit 0 for a complete improvement, bit 1 for a combined crop.
+	static unsigned placeImprovement(const CvPlot& plot, TeamTypes team, ImprovementTypes type,
+		bool worked, BonusTypes bonus, bool improved, bool bonusWorked)
+	{
+		const CvImprovementInfo& info = GC.getImprovementInfo(type);
+		const bool farm = (type == farmType || type == verticalType) && !plot.isWater();
+		const bool water = farm ? plot.isIrrigationAvailable(false) : plot.isIrrigated();
+		const int x = plot.getX(), y = plot.getY();
+		unsigned flags = worked | (water << 1) | (((x*13+y*7)&7) << 3) | (improved << 6)
+			| (bonusWorked << 7) | (plot.isWater() << 8);
+		if (info.isRequiresRiverSide()) flags |= riverBank(plot, type) << 10;
+		PlayerTypes player = plot.getRevealedOwner(team, true);
+		if (player == NO_PLAYER) player = GC.getGame().getActivePlayer();
+		const EraTypes era = player == NO_PLAYER ? GC.getGame().getCurrentEra() : GET_PLAYER(player).getCurrentEra();
+		const ArtStyleTypes style = player == NO_PLAYER ? NO_ARTSTYLE : GET_PLAYER(player).getArtStyleType();
+		const unsigned banks = plot.isRiverCrossing(DIRECTION_NORTH) | (plot.isRiverCrossing(DIRECTION_EAST) << 1)
+			| (plot.isRiverCrossing(DIRECTION_SOUTH) << 2) | (plot.isRiverCrossing(DIRECTION_WEST) << 3);
+		int yields = 0;
+		if (farm)
+		{
+			const bool visible = plot.isActiveVisible(false);
+			for (int i=0; i<NUM_YIELD_TYPES; ++i)
+				yields += visible ? plot.getYield((YieldTypes)i) : plot.calculateYield((YieldTypes)i, true);
+		}
+		return improvementArt(x, y, info.getArtDefineTag(), info.getType(),
+			bonus == NO_BONUS ? "NO_BONUS" : GC.getBonusInfo(bonus).getType(),
+			era >= 0 ? GC.getEraInfo(era).getType() : "",
+			style >= 0 ? GC.getArtStyleTypes(style).c_str() : "", flags, banks, yields);
+	}
+
+	static DWORD objectCell(const CvPlot& plot, TeamTypes team, DWORD old)
+	{
+		const bool revealed = plot.isRevealed(team, true);
+		ImprovementTypes improvement = NO_IMPROVEMENT;
+		bool active = false;
+		if (improvementsReady && revealed) plot.getMapImprovementState(improvement, active);
+		if (improvementsReady && improvement == NO_IMPROVEMENT && (old & ownedImprovement))
+			improvementArt(plot.getX(), plot.getY(), NULL, NULL, NULL, NULL, NULL, 0, 0, 0);
+		if (!revealed) return 0;
 		BonusTypes type;
 		bool improved, worked;
 		plot.getMapBonusState(type, improved, worked);
-		const DWORD id = surfaceBonus(type) ? bonuses[type] : 0;
-		return forestId(plot) | (id << 8) | (improved << 16) | (worked << 17)
+		const unsigned placed = improvement == NO_IMPROVEMENT ? 0 :
+			placeImprovement(plot, team, improvement, active, type, improved, worked);
+		const DWORD id = surfaceBonus(type) && !(placed & 2) ? bonuses[type] : 0;
+		return ((placed & 1) ? ownedImprovement : 0) | cornerId(plot) | (id << 8) | (improved << 16) | (worked << 17)
 			| (plot.isCity() << 18) | ((plot.getRevealedImprovementType(team, true)!=NO_IMPROVEMENT) << 19);
 	}
 
@@ -1490,7 +1575,9 @@ namespace LandscapeOverlays
 		const TeamTypes team = GC.getGame().getActiveTeam();
 		const bool debug = GC.getGame().isDebugMode();
 		const bool ready = objectArt && layers && objectArt(NULL, -1, NULL, 0);
-		const bool handover = ready != artReady;
+		const bool improvements = ready && improvementArt && improvementArt(-1, -1, NULL, NULL, NULL, NULL, NULL, 0, 0, 0);
+		const bool handover = ready != artReady || improvements != improvementsReady;
+		improvementsReady = improvements;
 		if (!handover && !surfaceDirty && team == surfaceTeam && debug == surfaceDebug) return;
 		InterlockedExchange(&surfaceDirty, 0);
 		const bool rebuild = team != surfaceTeam || debug != surfaceDebug || cells.size() != map.numPlots() || handover;
@@ -1526,9 +1613,16 @@ namespace LandscapeOverlays
 				}
 				if (artReady)
 				{
-					const DWORD next = objectCell(plot, team);
+					const DWORD next = objectCell(plot, team, objects[i]);
+					const bool transfer = ((objects[i] ^ next) & ownedImprovement) != 0;
 					if (objects[i] != next) maskOnly = false;
 					objects[i] = next;
+					if (!handover && transfer && !outsideModels(plot))
+					{
+						CvPlot* changedPlot = map.plotByIndex(i);
+						changedPlot->releasePlotBuilder();
+						changedPlot->setLayoutDirty(true);
+					}
 				}
 			}
 		}
@@ -1583,7 +1677,7 @@ namespace LandscapeOverlays
 		if (layers && upload) upload(0, 0, 0, 0, NULL);
 		gpuBorders = false;
 		layers = 0;
-		artReady = false;
+		artReady = improvementsReady = false;
 		std::vector<DWORD>().swap(objects);
 		surfaceTeam = NO_TEAM;
 		std::vector<LONG>().swap(changed);
@@ -1812,6 +1906,7 @@ namespace LandscapeOverlays
 			|| !RollingTerrainMaterials::supported()
 			|| !RollingTerrainMaterials::ground(RollingTerrainMaterials::composeGround, -1, -1)))
 			RollingTerrainMaterials::ground = NULL;
+		improvementArt = reinterpret_cast<ImprovementArt>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapImprovements1"));
 		objectArt = reinterpret_cast<ObjectArt>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapObjects1"));
 		upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface2"));
 		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? RollingCameraScroll::compatibleImage() : NULL;

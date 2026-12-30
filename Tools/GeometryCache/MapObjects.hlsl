@@ -35,6 +35,16 @@ float covered(float ref,float2 local) {
 Varying treeVS(float4 v : POSITION, float2 uv : TEXCOORD0, float4 placement : TEXCOORD1,
                float2 root : TEXCOORD3) {
     Varying o;
+    [branch] if (v.w<0) {
+        // IcePack is half-tiled at sea level, with submerged edges.
+        float3 local=v.xyz/(128*180.);
+        float2 tile=placement.xy+local.xy;
+        o.position=project(tile,poseTime.w+grid.z*local.z);
+        o.tex=float4(uv,0,0);
+        o.fog=tile/grid.xy;
+        o.shade=float2(-v.w/1024,1);
+        return o;
+    }
     float2 offset=root/(128*180.);
     float2 trunk=placement.xy+offset;
     // Roads are centred on plots, rivers on their SE corners. Sample the
@@ -45,7 +55,11 @@ Varying treeVS(float4 v : POSITION, float2 uv : TEXCOORD0, float4 placement : TE
     float b=tex2Dlod(network,float4((corner+float2(-.5,.5))/grid.xy,0,0)).x;
     float hide=covered(floor(a/4096),trunk-center)+covered(b-4096*floor(b/4096),trunk-corner);
     float slot=offset.y>0 ? (offset.x<0?1:2) : (offset.x<0?8:4);
-    if (frac(floor(placement.w/slot)*.5)>0 && distance(trunk,center)<.24) hide=1;
+    // Four 6-bit XML tree cuts, in pairs of world units. Zero inherits
+    // the regular clearing and one explicitly keeps the tree.
+    float code=fmod(floor(placement.z/pow(slot,6)),64);
+    float radius=code>0 ? (code-1)/90 : (frac(floor(placement.w/slot)*.5)>0 ? .24 : 0);
+    if (distance(trunk,center)<radius) hide=1;
     float3 local=v.xyz/(128*180.);
     // Bending is zero at the trunk and grows towards the crown.
     float wave=sin(6.2831853*(poseTime.y*13/64+dot(trunk,float2(.09,.13))));

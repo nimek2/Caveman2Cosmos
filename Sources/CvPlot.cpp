@@ -772,7 +772,7 @@ void CvPlot::setLandscapeModels(bool visible, bool retain)
 		releasePlotBuilder();
 		setRequireGraphicsVisible(layers, false, false);
 		hideGraphics(layers, false);
-		if (trees && !LandscapeOverlays::surfaceTrees(*this)) gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+		if (trees && !LandscapeOverlays::surfaceTileArt(*this)) gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
 	}
 }
 
@@ -791,7 +791,7 @@ CvPlot::PlotGraphics& CvPlot::ensureGraphics()
 void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation)
 {
 	const bool removeTreeArt = (toHide & m_visibleGraphics & ECvPlotGraphics::FEATURE) != 0
-		&& !LandscapeOverlays::surfaceTrees(*this) && isCameraPagedPlot(*this) && !GC.getCurrentViewport()->isPreloadingSector()
+		&& !LandscapeOverlays::surfaceTileArt(*this) && isCameraPagedPlot(*this) && !GC.getCurrentViewport()->isPreloadingSector()
 		&& m_eFeatureType != NO_FEATURE
 		&& GC.getFeatureInfo(getFeatureType()).getArtInfo()->getTileArtType() == TILE_ART_TYPE_TREES;
 	m_visibleGraphics = m_visibleGraphics & ~toHide;
@@ -900,6 +900,7 @@ void CvPlot::setupGraphical(bool clearedTileArt)
 void CvPlot::updateGraphicEra()
 {
 	PROFILE_FUNC();
+	LandscapeOverlays::invalidateSurface(*this);
 
 	if (m_graphics && m_graphics->route != NULL)
 		gDLL->getRouteIFace()->updateGraphicEra(m_graphics->route);
@@ -7146,6 +7147,7 @@ void CvPlot::setIrrigated(bool bNewValue)
 		foreach_(CvPlot* pLoopPlot, rect(1, 1))
 		{
 			pLoopPlot->updateYield();
+			LandscapeOverlays::invalidateSurface(*pLoopPlot);
 			pLoopPlot->setLayoutDirty(true);
 		}
 	}
@@ -8027,7 +8029,7 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 FeatureTypes CvPlot::getFeatureTypeExternal() const
 {
 	const FeatureTypes feature = getFeatureType();
-	if (LandscapeOverlays::surfaceTrees(*this)) return NO_FEATURE;
+	if (LandscapeOverlays::surfaceTileArt(*this)) return NO_FEATURE;
 	if (!GC.viewportsEnabled())
 	{
 		if (LandscapeOverlays::enabled() && !(m_visibleGraphics & ECvPlotGraphics::FEATURE)
@@ -9281,6 +9283,7 @@ void CvPlot::updateYield()
 	}
 	if (bChange)
 	{
+		if (getImprovementType()!=NO_IMPROVEMENT) LandscapeOverlays::invalidateSurface(*this);
 		if (pWorkingCity)
 		{
 			pWorkingCity->AI_notePlotYieldChange();
@@ -10824,6 +10827,9 @@ void CvPlot::setRevealedImprovementType(TeamTypes eTeam, ImprovementTypes eNewVa
 
 		if (eTeam == GC.getGame().getActiveTeam())
 		{
+			// A river-side neighbour may need to choose a different bank.
+			if (isRiverSide()) foreach_(CvPlot* other, adjacent())
+				LandscapeOverlays::invalidateSurface(*other);
 			updateSymbols();
 			setLayoutDirty(true);
 			//gDLL->getEngineIFace()->SetDirty(GlobeTexture_DIRTY_BIT, true);
@@ -11149,7 +11155,7 @@ void CvPlot::updateFeatureSymbol(bool bForce, bool nativeTileArtReady)
 	// Forced replacements remain synchronous: callers may require their entity.
 	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::FEATURE)) return;
 
-	if (LandscapeOverlays::surfaceTrees(*this))
+	if (LandscapeOverlays::surfaceTileArt(*this))
 	{
 		if (m_graphics && m_graphics->feature) gDLL->getFeatureIFace()->destroy(m_graphics->feature);
 		return;
@@ -13737,6 +13743,17 @@ void CvPlot::setLayoutStateToCurrent()
 
 void CvPlot::getVisibleImprovementState(ImprovementTypes& eType, bool& bWorked) const
 {
+	if (LandscapeOverlays::surfaceImprovement(*this))
+	{
+		eType = NO_IMPROVEMENT;
+		bWorked = false;
+		return;
+	}
+	getMapImprovementState(eType, bWorked);
+}
+
+void CvPlot::getMapImprovementState(ImprovementTypes& eType, bool& bWorked) const
+{
 	eType = NO_IMPROVEMENT;
 	bWorked = false;
 
@@ -13780,9 +13797,12 @@ void CvPlot::getVisibleBonusState(BonusTypes& eType, bool& bImproved, bool& bWor
 
 void CvPlot::refreshSurfaceArt()
 {
-	if (LandscapeOverlays::treeArt(*this) && (m_visibleGraphics & ECvPlotGraphics::FEATURE))
+	if ((m_visibleGraphics & ECvPlotGraphics::FEATURE) && getFeatureType()!=NO_FEATURE
+		&& (LandscapeOverlays::treeArt(*this) ||
+			GC.getFeatureInfo(getFeatureType()).getArtInfo()->getTileArtType()==TILE_ART_TYPE_HALF_TILING))
 		gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
-	if (getBonusType() != NO_BONUS && !LandscapeOverlays::outsideModels(*this))
+	if (!LandscapeOverlays::outsideModels(*this)
+		&& (getBonusType() != NO_BONUS || getImprovementType() != NO_IMPROVEMENT || isBeingWorked() || (m_graphics && m_graphics->builder)))
 	{
 		releasePlotBuilder();
 		setLayoutDirty(true);

@@ -94,8 +94,61 @@ class Catalogue:
         if not found:
             raise ValueError(path)
 
+    def ice(self, info):
+        # Like forests these NIFs are anchored at a shared plot corner.
+        # Their Z is relative to the sea plane. Neither tree offsets nor
+        # a projection onto the seabed apply, even along coastlines.
+        start = len(self.directory)
+        first_draw = len(self.draws)
+        masks = set()
+        try:
+            for part in info.findall('.//{*}FeatureArtPiece'):
+                mask = sum(1 << ('NW','NE','SE','SW').index(s) for s in part.findtext('{*}Connections').split())
+                paths = part.findall('{*}ModelFile')
+                if mask in masks or len(paths)!=(8 if mask==15 else 3):
+                    raise ValueError('Unexpected ice connections')
+                masks.add(mask)
+                for variant, file in enumerate(paths):
+                    path = key(file.text)
+                    nif = N.Data()
+                    nif.read(io.BytesIO(self.assets.read(path)))
+                    shape = next(n for n in nif.blocks if isinstance(n,N.NiGeometry) and n.data)
+                    prop = next(p for p in shape.properties if isinstance(p,N.NiTexturingProperty))
+                    alpha = next(p for p in shape.properties if isinstance(p,N.NiAlphaProperty))
+                    name = key(prop.base_texture.source.file_name.decode('latin1')).split('/')[-1]
+                    source = path.rsplit('/',1)[0]+'/'+name
+                    if source not in self.tree_files:
+                        self.tree_files[source] = self.tree_texture(source)
+                    tex = self.tree_files[source]
+                    first, index = len(self.buffers[0])//16, len(self.indices)//2
+                    m = shape.get_transform()
+                    scale = 128*float(info.findtext('{*}fScale','1'))
+                    data = shape.data
+                    for i,(v,uv) in enumerate(zip(data.vertices,data.uv_sets[0])):
+                        pos = v*m
+                        light = 1.
+                        if data.has_normals:
+                            n = data.normals[i]*m.get_matrix_33()
+                            light = .65+.38*max(0,.36*n.x-.45*n.y+.82*n.z)
+                        self.buffers[0].extend(struct.pack('<6h2e',round(pos.x*scale),round(pos.y*scale),
+                            round(pos.z*scale),-round(light*1024),0,0,uv.u,uv.v))
+                    for tri in data.get_triangles():
+                        self.indices.extend(struct.pack('<3H', *tri))
+                    faces = (len(self.indices)//2-index)//3
+                    state = (3<<24) | (alpha.threshold<<16) | int(alpha.flags)
+                    self.draws.append(((start+variant)*15+mask-1,0,tex,first,len(data.vertices),index,faces,1,state))
+            if len(masks)!=15:
+                raise ValueError('Incomplete ice set')
+            self.directory.extend((info.findtext('{*}Type'),-2-i) for i in range(8))
+        except (StopIteration,ValueError,OSError,TypeError,AttributeError,struct.error) as exc:
+            print('Keeping native ice:',exc)
+            del self.draws[first_draw:]
+
     def forests(self, mod):
         for info in ET.parse(mod/'XML/Art/CIV4ArtDefines_Feature.xml').getroot()[0]:
+            if info.findtext('{*}Type')=='ART_DEF_FEATURE_ICE' and info.findtext('{*}TileArtType')=='TILE_ART_TYPE_HALF_TILING':
+                self.ice(info)
+                continue
             if info.findtext('{*}TileArtType') != 'TILE_ART_TYPE_TREES':
                 continue
             tag = info.findtext('{*}Type')

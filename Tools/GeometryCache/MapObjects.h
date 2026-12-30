@@ -7,7 +7,8 @@ struct ObjectArt {
         UINT model,stream,texture,first,count,start,faces,stage,material;
     };
     static constexpr UINT stride[]={16,24,40};
-    UINT groups=0, bonuses=0, rows=0, offset=0;
+    UINT groups=0, bonuses=0, rows=0, offset=0, ice=0;
+    float sea=64;
     std::vector<Entry> directory;
     std::vector<Draw> draws;
     std::vector<UINT> visible;
@@ -29,17 +30,18 @@ struct ObjectArt {
         for (auto& t:textures) release(t);
         visible.clear();
     }
-    bool palette(IDirect3DDevice9* d,File& file) {
+    static bool palette(IDirect3DDevice9* d,File& file,UINT rows,IDirect3DTexture9*& poses,
+                        UINT width=192,D3DFORMAT fmt=D3DFMT_A16B16G16R16F) {
         // Two rows per bone for idle/worked. Each frame is a 3x4 matrix.
-        constexpr auto fmt=D3DFMT_A16B16G16R16F;
+        const UINT pitch=width*(fmt==D3DFMT_A16B16G16R16F ? 8 : 16);
         IDirect3DTexture9* staging=nullptr;
-        if (FAILED(d->CreateTexture(192,rows,1,0,fmt,D3DPOOL_DEFAULT,&poses,nullptr)) ||
-            FAILED(d->CreateTexture(192,rows,1,0,fmt,D3DPOOL_SYSTEMMEM,&staging,nullptr))) return false;
+        if (FAILED(d->CreateTexture(width,rows,1,0,fmt,D3DPOOL_DEFAULT,&poses,nullptr)) ||
+            FAILED(d->CreateTexture(width,rows,1,0,fmt,D3DPOOL_SYSTEMMEM,&staging,nullptr))) return false;
         D3DLOCKED_RECT r;
         bool ok=SUCCEEDED(staging->LockRect(0,&r,nullptr,0));
         if (ok) {
             for (UINT y=0;y<rows && ok;++y)
-                ok=file.read(static_cast<BYTE*>(r.pBits)+r.Pitch*y,192*8);
+                ok=file.read(static_cast<BYTE*>(r.pBits)+r.Pitch*y,pitch);
             ok=SUCCEEDED(staging->UnlockRect(0)) && ok && SUCCEEDED(d->UpdateTexture(staging,poses));
         }
         staging->Release();
@@ -61,6 +63,10 @@ struct ObjectArt {
         if (!file.read(directory.data(),directory.size()*sizeof(Entry)) ||
             !file.read(draws.data(),draws.size()*sizeof(Draw))) return false;
         for (const auto& e:directory) if (!*e.tag || e.tag[95]) return false;
+        ice=0;
+        for (UINT i=0;i<groups;++i)
+            if (directory[i].variety==-2 && !strcmp(directory[i].tag,"ART_DEF_FEATURE_ICE") && i+8<=groups)
+                ice=i+1;
         for (const auto& part:draws) {
             if (part.model>=15*groups+3*bonuses || part.stream>=3 || part.texture>=h.images ||
                 part.first>=h.points[part.stream] || part.count>h.points[part.stream]-part.first ||
@@ -101,7 +107,7 @@ struct ObjectArt {
             FAILED(d->CreateIndexBuffer(h.indices*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr)) ||
             !file.upload(ib,h.indices*2)) return false;
         for (auto& t:textures) if (!file.texture(d,&t)) return false;
-        if (!palette(d,file)) return false;
+        if (!palette(d,file,rows,poses)) return false;
         const UINT height=64*((offset+16)/16);
         if (FAILED(d->CreateTexture(64,height,1,D3DUSAGE_DYNAMIC,D3DFMT_R32F,D3DPOOL_DEFAULT,&cuts,nullptr))) return false;
         D3DLOCKED_RECT bits;
@@ -114,6 +120,7 @@ struct ObjectArt {
     // Numeric IDs are local to the installed catalogue. Never substitute a
     // different variety if an art definition was unavailable at build time.
     UINT lookup(const char* tag,int variety) const {
+        if (variety==-2) return ice && !strcmp(tag,directory[ice-1].tag) ? ice : 0;
         UINT first=variety<0 ? groups : 0, count=variety<0 ? bonuses : groups;
         for (UINT i=0;i<count;++i) {
             const Entry& e=directory[first+i];
@@ -122,7 +129,7 @@ struct ObjectArt {
         return 0;
     }
 
-    void select(std::vector<Bucket>& buckets,int x,int y,const DWORD* q) const {
+    void select(std::vector<Bucket>& buckets,int x,int y,const DWORD* q,UINT seed) const {
         UINT id=(q[0]>>8)&255;
         if (id && id<=bonuses) {
             const UINT state=(q[0]&65536) ? ((q[0]&131072) ? 2 : 1) : 0;
@@ -133,9 +140,10 @@ struct ObjectArt {
         }
         // A shared corner may contain up to four different tree varieties.
         // Each gets exactly the NIF matching its NW, NE, SE, SW quadrants.
-        UINT mask=0,clear=0;
+        UINT mask=0,clear=0,radii=0;
         for (UINT i=0;i<4;++i) {
             if (q[i]&0xfff00) clear|=1u<<i;
+            radii|=((q[i]>>21)&63)<<(6*i);
             if (q[i]&255) mask|=1u<<i;
         }
         for (UINT i=0;mask && i<4;++i) {
@@ -143,8 +151,11 @@ struct ObjectArt {
             UINT type=q[i]&255, bits=1u<<i;
             for (UINT j=i+1;j<4;++j) if ((q[j]&255)==type) bits|=1u<<j;
             mask&=~bits;
+            // All four quadrants use the same physical corner, including
+            // across the seam. The full ice tile has eight authored variants.
+            if (type==ice) type+=(seed^(seed>>16))%(bits==15 ? 8 : 3);
             if (type<=groups)
-                buckets[offset+15*(type-1)+bits-1].points.push_back({x+1.f,float(y),0,float(clear),0});
+                buckets[offset+15*(type-1)+bits-1].points.push_back({x+1.f,float(y),float(radii),float(clear),0});
         }
     }
 
@@ -174,7 +185,7 @@ struct ObjectArt {
     bool draw(IDirect3DDevice9* d,const std::vector<Bucket>& buckets,IDirect3DVertexBuffer9* instances,int wrap) {
         if (visible.empty()) return true;
         const DWORD sampler=D3DVERTEXTEXTURESAMPLER1;
-        const float poseTime[]={1.f/rows,(GetTickCount()%64000)*.001f,1.f/(64*((offset+16)/16)),0};
+        const float poseTime[]={1.f/rows,(GetTickCount()%64000)*.001f,1.f/(64*((offset+16)/16)),sea};
         if (FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER2,cuts)) ||
             FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER3,network)) ||
             FAILED(d->SetTexture(sampler,poses)) || FAILED(d->SetVertexShaderConstantF(10,poseTime,1)) ||

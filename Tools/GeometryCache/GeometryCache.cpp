@@ -213,6 +213,20 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapBorders1(int first,const DWO
 
 // A null query checks readiness. Resolve XML tags once at map setup and
 // accept the second mask only while the matching instance pass is live.
+extern "C" __declspec(dllexport) unsigned __cdecl C2CMapImprovements1(
+    int x,int y,const char* tag,const char* type,const char* bonus,const char* era,
+    const char* style,unsigned flags,unsigned banks,int yields) {
+    Device* d=surfaceDevice;
+    if (!d || !enabled) return 0;
+    Guard guard(d->cs);
+    auto& models=d->surface.models;
+    if (!models.active || !models.objects.active || !models.improvements.active) return 0;
+    if (x==-1 && y==-1) return 1;
+    if (UINT(x)>=UINT(models.w) || UINT(y)>=UINT(models.h)) return 0;
+    models.previous.clear();
+    return models.improvements.change(y*models.w+x,x,y,tag,type,bonus,era,style,flags,banks,yields);
+}
+
 extern "C" __declspec(dllexport) unsigned __cdecl C2CMapObjects1(
     const char* tag,int variety,const DWORD* data,UINT count) {
     Device* d=surfaceDevice;

@@ -5,6 +5,13 @@
 #include "animalVS.h"
 #include "resourceVS.h"
 #include "objectPS.h"
+#include "FarmLayouts.h"
+#include "PlotCatalog.h"
+#include "improvementVS.h"
+#include "machineVS.h"
+#include "cropVS.h"
+#include "emitterVS.h"
+#include "improvementPS.h"
 
 // One height texture for the ground, routes, vegetation and resources.
 // The ground can be drawn before the first model mask arrives.
@@ -151,11 +158,14 @@ struct MapModels {
 
     template<class T> static void release(T*& p) { if (p) p->Release(); p=nullptr; }
 #include "MapObjects.h"
+#include "MapImprovements.h"
     ObjectArt objects;
+    Improvements improvements;
     bool networkDirty=true,wet=false;
     void lost() {
         objects.lost();
         objects.attempted=false;
+        improvements.lost();
         networkDirty=true;
         release(vs); release(ps); release(layout);
         release(vertices); release(instances); release(indices);
@@ -226,6 +236,7 @@ struct MapModels {
             if (objects.offset<=1023 && objects.open(d)) {
                 objects.active=true;
                 buckets.resize(objects.offset+15*objects.groups+3*objects.bonuses);
+                if (!improvements.open(d,buckets)) improvements.lost();
             } else objects.lost();
         }
         return true;
@@ -254,7 +265,10 @@ struct MapModels {
             if (!(wrap&2)) return 0;
             y=(y%h+h)%h;
         }
-        return art ? objects.cells[y*w+x] : map[y*w+x];
+        const UINT key=y*w+x;
+        if (!art) return map[key];
+        const DWORD value=objects.cells[key];
+        return value | ((value&(1u<<20)) ? improvements.clearance(key)<<21 : 0);
     }
     UINT place(UINT slot,UINT seed,float x,float y,UINT flow,bool emit) {
         const Range& r=ranges[slot];
@@ -270,16 +284,18 @@ struct MapModels {
     // Encode both NIF indices and quarter turns in one exact 24-bit value.
     // Use the very same variant selection for the draw and tree clearance.
     UINT select(int x,int y,bool emit=true) {
+        // Choose the same variant on both copies of a wrapped seam.
+        UINT seed=UINT((x%w+w)%w)*73856093u ^ UINT((y%h+h)%h)*19349663u;
         DWORD data=cell(x,y);
         if (emit && objects.active && !objects.cells.empty()) {
             DWORD q[]={cell(x,y,true),cell(x+1,y,true),cell(x+1,y-1,true),cell(x,y-1,true)};
-            if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(buckets,x,y,q);
+            if ((q[0] & (1u<<20)) && improvements.active)
+                improvements.select(buckets,((y%h+h)%h)*w+(x%w+w)%w,x+.5f,y+.5f);
+            if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(buckets,x,y,q,seed);
         }
         UINT packed=0;
         UINT arms=(data>>16)&15, style=data>>24;
         if (!arms && !style) return 0;
-        // Choose the same variant on both copies of a wrapped seam.
-        UINT seed=UINT((x%w+w)%w)*73856093u ^ UINT((y%h+h)%h)*19349663u;
         if (arms) {
             UINT sea=((data>>12)&1) | ((cell(x+1,y)>>11)&2) |
                      ((cell(x+1,y-1)>>10)&4) | ((cell(x,y-1)>>9)&8);
@@ -343,6 +359,7 @@ struct MapModels {
         objects.visible.clear();
         if (objects.active) for (UINT i=0;i<objects.draws.size();++i)
             if (!buckets[objects.offset+objects.draws[i].model].points.empty()) objects.visible.push_back(i);
+        if (improvements.active) improvements.prepare(buckets);
         previous=blocks;
         return true;
     }
@@ -371,12 +388,9 @@ struct MapModels {
         const float grid[]={float(w),float(h),scale,(GetTickCount()%60000)*0.001f};
         const float inv[]={1.f/field.tw,1.f/field.th,(wrap&1)?1.f:0.f,(wrap&2)?1.f:0.f};
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;
-        if (FAILED(d->SetVertexDeclaration(layout)) || FAILED(d->SetVertexShader(vs)) ||
-            FAILED(d->SetPixelShader(ps)) || FAILED(d->SetVertexShaderConstantF(0,matrix,7)) ||
-            FAILED(d->SetVertexShaderConstantF(7,grid,1)) || FAILED(d->SetVertexShaderConstantF(8,inv,1)) ||
-            FAILED(d->SetTexture(z,field.terrain)) || FAILED(d->SetStreamSource(0,vertices,0,24)) ||
-            FAILED(d->SetIndices(indices)) || FAILED(d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1)))
-            return false;
+        if (FAILED(d->SetVertexShaderConstantF(0,matrix,7)) || FAILED(d->SetVertexShaderConstantF(7,grid,1))
+            || FAILED(d->SetVertexShaderConstantF(8,inv,1)) || FAILED(d->SetTexture(z,field.terrain))
+            || FAILED(d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1))) return false;
         for (DWORD sampler:{1ul,2ul,z}) {
             DWORD addr=sampler==z ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP;
             DWORD filter=sampler==z ? D3DTEXF_POINT : D3DTEXF_LINEAR;
@@ -387,6 +401,21 @@ struct MapModels {
             d->SetSamplerState(sampler,D3DSAMP_ADDRESSV,addr);
             d->SetSamplerState(sampler,D3DSAMP_SRGBTEXTURE,FALSE);
         }
+        // Draw fields over terrain before the translucent river and road
+        // passes. Those passes test depth but do not write it.
+        if (objects.active && improvements.active) {
+            if (!improvements.draw(d,objects,buckets,instances)) improvements.lost();
+            d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
+            d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
+            d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
+            d->SetRenderState(D3DRS_ZENABLE,TRUE);
+            const float bias=-.000003f;
+            DWORD bits; memcpy(&bits,&bias,sizeof(bits));
+            d->SetRenderState(D3DRS_DEPTHBIAS,bits);
+        }
+        if (FAILED(d->SetVertexDeclaration(layout)) || FAILED(d->SetVertexShader(vs))
+            || FAILED(d->SetPixelShader(ps)) || FAILED(d->SetStreamSource(0,vertices,0,24))
+            || FAILED(d->SetIndices(indices))) return false;
         UINT base=~0u,detail=~0u,kind=~0u;
         float material[4]={};
         for (const auto& s:shapes) {

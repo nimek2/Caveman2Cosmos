@@ -291,6 +291,38 @@ struct FormationMesh {
         UnitMotion::Sequence sequence={};
         UnitMotion::Flyby flyby={};
     };
+    // A resolved battle is removed just before the two real move orders.
+    // Retain only the end pose for a matching immediate continuation.
+    struct BattleExit {
+        const void* unit=nullptr;
+        const void* from=nullptr;
+        const void* target=nullptr;
+        const Model* model=nullptr;
+        DWORD time=0;
+        float x=0,y=0,heading=0;
+    } exits[2];
+    void rememberExit(const Stack& s) {
+        if (s.rounds.empty() || !s.rounds.back().alive[s.side]) return;
+        const DWORD now=GetTickCount();
+        if (now-s.start+300<s.duration) return; // cancelled or hidden
+        const auto& a=s.path[0];
+        const auto& b=s.path[1];
+        const float dx=b.x-a.x,dy=b.y-a.y;
+        const float heading=atan2f(dx,-dy);
+        for (const auto& f:s.figures) {
+            const auto& v=f.data;
+            if (v.soldier<0 || v.soldier>=s.rounds.back().alive[s.side]) continue;
+            if (!v.hold && !v.exchange) continue;
+            const float angle=v.approach && !v.hold ? 3.14159265f : v.exchange;
+            auto& leave=exits[s.side];
+            leave={s.owner,a.key,s.side ? nullptr : b.key,f.model,now,0,0,heading-angle};
+            if (v.hold) {
+                leave.x=dx*v.approach+cosf(heading)*v.flank;
+                leave.y=dy*v.approach+sinf(heading)*v.flank;
+            }
+            break;
+        }
+    }
     static constexpr UINT maximum=4096,budget=64*1024*1024;
     std::map<std::pair<std::string,std::string>,Model> catalog;
     std::map<std::string,UnitKfm> kfms;
@@ -648,7 +680,10 @@ struct FormationMesh {
     }
     bool place(IDirect3DDevice9* d,const void* key,const UnitMotion::Actor* a,int x,int y,int w,int h,float size) {
         if (!a) {
-            if (!key) while (!active.empty()) erase(active.begin()->first);
+            if (!key) {
+                exits[0]=exits[1]=BattleExit{};
+                while (!active.empty()) erase(active.begin()->first);
+            }
             else erase(key);
             return true;
         }
@@ -816,6 +851,19 @@ struct FormationMesh {
             s.path[1].x+=a.after*a.dx/length;
             s.path[1].y+=a.after*a.dy/length;
         }
+        bool resume=false;
+        float heading=0;
+        for (auto& pose:exits) {
+            if (pose.unit!=s.owner) continue;
+            pose.unit=nullptr;
+            if (!s.rounds.empty() || s.sequence.count || s.flyby.action || s.figures.empty()
+                || pose.model!=s.figures.front().model || GetTickCount()-pose.time>350
+                || pose.from!=s.path.front().key || (pose.target && pose.target!=s.path[1].key)) continue;
+            s.path[0].x+=pose.x;
+            s.path[0].y+=pose.y;
+            heading=pose.heading;
+            resume=true;
+        }
         if (s.rounds.empty() && !sendPath(d,s)) { drop(s); return false; }
         s.start=GetTickCount(); s.duration=q.milliseconds;
         for (auto& f:s.figures) {
@@ -861,7 +909,10 @@ struct FormationMesh {
                 inst.fadeOut=(std::min)(.24f,(model.kfm ? model.kfm->transition(clip.code,1000) : .12f)/seconds);
                 inst.interval=seconds/clip.seconds;
             }
-            if (f.style.turnRate>0 && f.style.turnRate<36000.f && s.rounds.empty()) {
+            if (resume) {
+                inst.heading=heading;
+                inst.turn=(std::max)(3.141593f,10.f*s.duration*.001f/(q.count-1));
+            } else if (f.style.turnRate>0 && f.style.turnRate<36000.f && s.rounds.empty()) {
                 inst.heading=f.style.heading;
                 inst.turn=f.style.turnRate*.017453293f*s.duration*.001f/(q.count-1);
             }
@@ -1024,8 +1075,10 @@ struct FormationMesh {
                     if (n==(naval ? previous : 1) && n<=previous)
                         runSounds(*events,s,a,f,n-1,v.melee*plan.slice,crossing*plan.slice,crossing*v.interval);
                     const UINT survivors=plan.rounds[plan.count-1].alive[s.side];
-                    if (!v.hold && survivors && n==(naval ? survivors : 1))
-                        runSounds(*events,s,a,f,n-1,(4+6*plan.count)*plan.slice,6*plan.slice,6*v.interval,true);
+                    if (!v.hold && survivors && n==(naval ? survivors : 1)) {
+                        const float back=naval ? 3.f : 6.f;
+                        runSounds(*events,s,a,f,n-1,(10+6*plan.count-back)*plan.slice,back*plan.slice,back*v.interval,true);
+                    }
                 }
                 if (!m.keys.path.empty())
                     f.model->keys.load({path(a.nif[n-1]),path(a.kfm[n-1] ? a.kfm[n-1] : "")});
@@ -1059,7 +1112,12 @@ struct FormationMesh {
     }
     bool move(IDirect3DDevice9* d,const void* key,const UnitMotion::Request* q,
               UnitMotion::Events* events,unsigned* start) {
-        if (!q) { erase(key); return true; }
+        if (!q) {
+            const auto it=active.find(key);
+            if (it!=active.end()) rememberExit(it->second);
+            erase(key);
+            return true;
+        }
         Stack next;
         if (!prepare(d,*q,next)) return false;
         if (start) *start=next.start;

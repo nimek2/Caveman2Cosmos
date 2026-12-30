@@ -12,6 +12,22 @@ float2 rotateBy(float2 v,float angle) {
 }
 
 
+// The hull, its shadow and its first outgoing waypoint share the same
+// heading. A surviving ship finishes its volley before turning for home.
+float battleTurn(float tick,float home,float exchange,float approach,float hold,float start) {
+    float angle=exchange*saturate((tick-start)*2);
+    if (approach>0 && hold==0) angle=lerp(angle,3.14159265,smoothstep(home,home+1.5,tick));
+    return angle;
+}
+
+float pathAngle(float heading,float segment,float progress,float4 motion,float4 transition) {
+    if (transition.w<=0) return heading;
+    float prev=segment==0 ? transition.z : tex2Dlod(routes,float4((segment-.5)/128,motion.z,0,0)).w;
+    float diff=frac((heading-prev)/6.2831853+.5)*6.2831853-3.14159265;
+    float limit=transition.w*(progress-segment);
+    return prev+clamp(diff,-limit,limit);
+}
+
 // One row per bone and clip, 64 frames of three affine rows. Use point
 // fetches, including at the seam between the final and initial samples.
 sampler2D poses : register(s1);
@@ -78,10 +94,12 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
             float end=4+6*battle.x;
             float crossing=event.x>0 ? 2 : 4;
             float during=saturate((tick-event.x)/crossing);
-            float travel=during*saturate(1-(tick-end)*(1-timing.w)/6);
+            float back=event.y!=0 ? 3 : 6;
+            float home=end+6-back;
+            float travel=during*saturate(1-(tick-home)*(1-timing.w)/back);
             progress=roundTime.y*travel;
             local.x+=timing.z*travel;
-            exchange=event.y*saturate((tick-event.x)*2)*saturate((end+2-tick)*.5);
+            exchange=battleTurn(tick,home,event.y,roundTime.y,timing.w,event.x);
             float k=clamp(floor((tick-4)/6),0,battle.x-1);
             float4 wave=tex2Dlod(routes,float4((k+2.5)/128,motion.z,0,0));
             float begin=4+k*6;
@@ -95,11 +113,10 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
                 phase=(phase-roundTime.w)*(6-advance)/min(remaining,max(.001,timing.y));
                 frame=63*saturate(phase);
                 transition.y=0;
-            } else if (roundTime.y>0 && ((during>0 && during<1) || (tick>=end && timing.w==0))) {
+            } else if (roundTime.y>0 && ((during>0 && during<1) || (tick>=home && timing.w==0))) {
                 // Advance on foot instead of sliding forward in the idle pose.
-                if (tick>=end) local.zw=-local.zw;
-                phase=tick>=end ? (tick-end)/6 : during;
-                float runTicks=tick>=end ? tick-end : tick-event.x;
+                phase=tick>=home ? (tick-home)/back : during;
+                float runTicks=tick>=home ? tick-home : tick-event.x;
                 frame=frac(runTicks*event.w+tint.w)*64;
             } else {
                 bool activeWave=event.y!=0 ? battle.y>=wave.x-wave.z : fmod(battle.y+k*wave.z,max(wave.x,1))<wave.z;
@@ -120,12 +137,7 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
         float4 a=tex2Dlod(routes,float4((segment+.5)/128,motion.z,0,0));
         float4 b=tex2Dlod(routes,float4((segment+1.5)/128,motion.z,0,0));
         anchor.xyz=lerp(a.xyz,b.xyz,progress-segment);
-        if (transition.w>0) {
-            float prev=segment==0 ? transition.z : tex2Dlod(routes,float4((segment-.5)/128,motion.z,0,0)).w;
-            float diff=frac((a.w-prev)/6.2831853+.5)*6.2831853-3.14159265;
-            float limit=transition.w*(progress-segment);
-            a.w=prev+clamp(diff,-limit,limit);
-        }
+        a.w=pathAngle(a.w,segment,progress,motion,transition);
         local.xy=rotateBy(local.xy,a.w);
         local.zw=rotateBy(local.zw,a.w-exchange);
         if (anchor.w==4 && battle.z>=0) {
@@ -195,7 +207,8 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
 float4 stamp : register(c13);
 void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : TEXCOORD5,
                 float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
-                float4 event : TEXCOORD13, float4 timing : TEXCOORD14, out float4 pos : POSITION, out float3 uv : TEXCOORD0)
+                float4 transition : TEXCOORD12, float4 event : TEXCOORD13, float4 timing : TEXCOORD14,
+                out float4 pos : POSITION, out float3 uv : TEXCOORD0)
 {
     uv=float3(v.zw,1);
     float2 offset=local.xy;
@@ -212,10 +225,12 @@ void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : T
         if (battle.x>0) {
             float tick=t*roundTime.x;
             float end=4+6*battle.x;
-            float travel=saturate((tick-event.x)/(event.x>0 ? 2 : 4))*saturate(1-(tick-end)*(1-timing.w)/6);
+            float back=event.y!=0 ? 3 : 6;
+            float home=end+6-back;
+            float travel=saturate((tick-event.x)/(event.x>0 ? 2 : 4))*saturate(1-(tick-home)*(1-timing.w)/back);
             progress=roundTime.y*travel;
             offset.x+=timing.z*travel;
-            shape=rotateBy(shape,-event.y*saturate((tick-event.x)*2)*saturate((end+2-tick)*.5));
+            shape=rotateBy(shape,-battleTurn(tick,home,event.y,roundTime.y,timing.w,event.x));
             float k=clamp(floor((tick-4)/6),0,battle.x-1);
             float4 wave=tex2Dlod(routes,float4((k+2.5)/128,motion.z,0,0));
             if (battle.y>=wave.x || ((battle.y>=wave.y || wave.y==0) && tick>=4+6*(k+1))) uv.z=0;
@@ -230,7 +245,7 @@ void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : T
         float4 a=tex2Dlod(routes,float4((i+.5)/128,motion.z,0,0));
         float4 b=tex2Dlod(routes,float4((i+1.5)/128,motion.z,0,0));
         anchor.xyz=lerp(a.xyz,b.xyz,progress-i);
-        offset=rotateBy(offset+shape,a.w);
+        offset=rotateBy(offset+shape,pathAngle(a.w,i,progress,motion,transition));
     } else offset+=shape;
     float2 tile=anchor.xy+offset;
     float2 r=clipMatrix[0].xy,u=clipMatrix[1].xy;

@@ -33,7 +33,13 @@ The following addresses use the verified executable's preferred base 0x400000.
 ## Cache settings
 
 **FPK RAM Cache** is enabled by default on the BUG General tab.
-Restart the game after changing it. BUG reads the setting once at startup.
+Restart the game after changing it. During global initialization the DLL reads
+the saved value of `FPKRAMCache` in the `Main` section of the mod's
+`UserSettings\BUG Main Interface.ini`, using the same location as SystemPaths.py.
+An explicit true value starts the cache after file catalogue creation, before
+XML loading and renderer initialization. Missing or unrecognized settings wait
+for BUG. Its regular startup callback still handles first runs, retries an empty
+catalogue and detaches the cache if BUG reports the option disabled.
 The cache uses Windows system memory and the existing
 Gamebryo renderer. No D3D12 device, rendering worker or asset conversion is
 required. The original archives are still required on disk.
@@ -48,8 +54,9 @@ copy the chunks into the caller's destination. Archives that cannot be
 copied stay mapped. If a read cannot map a window, it can fall back to the
 original file handle.
 
-This frees address space after BUG initialization. It cannot help a failure
-before then. Decoded meshes, textures, animation state and scene objects
+The initial opening and indexing of the archives still requires the original
+views. Early release prevents those views from overlapping later startup
+allocations. Decoded meshes, textures, animation state and scene objects
 remain under the engine's control. The five C2C archives require 898.25 MiB
 of system commit. The four base archives add 326.36 MiB of commit and use
 at most 16 MiB of views, freeing about 310.36 MiB more x86 address space.

@@ -409,6 +409,9 @@ void cvInternalGlobals::init()
 	SetUnhandledExceptionFilter(CustomFilter);
 #endif
 
+	// The archive catalogue is available before XML and renderer startup.
+	FpkRamStore::startFromSettings();
+
 	//
 	// These vars are used to initialize the globals.
 	//
@@ -3248,6 +3251,7 @@ void cvInternalGlobals::setIsBug()
 
 	::setIsBug();
 	if (getBugOptionBOOL("MainInterface__FPKRAMCache", true)) FpkRamStore::start();
+	else FpkRamStore::shutdown();
 	refreshOptionsBUG();
 	CvViewport::configureStartupOptions();
 }

@@ -261,6 +261,26 @@ namespace LandscapeCache {
         reinterpret_cast<void (__cdecl*)(void*)>(nativeDelete)(ptr);
     }
 
+    // Match the live executable layout, as in FpkRamStore. Check every range
+    // before reading instructions or redirecting any call.
+    constexpr DWORD codeAccess=PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY;
+    constexpr DWORD dataWrite=PAGE_READWRITE|PAGE_WRITECOPY;
+    constexpr DWORD dataRead=PAGE_READONLY|dataWrite;
+    static bool imageRange(const BYTE* image,const void* address,SIZE_T length,DWORD access) {
+        MEMORY_BASIC_INFORMATION region;
+        if (!VirtualQuery(address,&region,sizeof(region)) || region.AllocationBase!=image ||
+            region.Type!=MEM_IMAGE || region.State!=MEM_COMMIT ||
+            (region.Protect&PAGE_GUARD) || !(region.Protect&access)) return false;
+        const SIZE_T offset=UINT(address)-UINT(region.BaseAddress);
+        return length<=region.RegionSize-offset;
+    }
+
+    template<size_t N>
+    static bool matchesCode(const BYTE* image,UINT address,const char (&code)[N]) {
+        const void* p=reinterpret_cast<const void*>(address);
+        return imageRange(image,p,N-1,codeAccess) && !memcmp(p,code,N-1);
+    }
+
     struct Site {
         UINT address,target;
         const char* before;
@@ -271,7 +291,9 @@ namespace LandscapeCache {
             memcpy(reinterpret_cast<BYTE*>(address)+1,&offset,sizeof(offset));
         }
         bool matches(const BYTE* image) const {
-            const BYTE* p=image+(address-0x400000);
+            const BYTE* p=reinterpret_cast<const BYTE*>(address);
+            if (!imageRange(image,p-6,6+5+7,codeAccess) ||
+                !imageRange(image,reinterpret_cast<const void*>(target),1,codeAccess)) return false;
             DWORD offset;
             memcpy(&offset,p+1,sizeof(offset));
             return p[0]==0xe8 && address+5+offset==target &&
@@ -298,10 +320,14 @@ namespace LandscapeCache {
     static bool waterEnabled() {
         // Check the release sequence and the live RENDER_WATER lookup before
         // using either. Leave the rest of AMR available on a mismatch.
-        if (memcmp(reinterpret_cast<const void*>(0x47712d),
-                "\x3b\xf7\x74\x12\x56\xe8\x89\x5e\x05\x00\x56\xe8\x79\xd5\x47\x00\x83\xc4\x04\x89\x7b\x10",22) ||
-            memcmp(reinterpret_cast<const void*>(0x4cd077),
-                "\x68\x7c\xce\xc9\x00\xff\x15\x5c\x19\xbc\x00\x8b\xc8\xff\x15\xac\x1a\xbc\x00",19)) return false;
+        const BYTE* image=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+        if (!imageRange(image,reinterpret_cast<const void*>(0xbc195c),sizeof(void*),dataRead) ||
+            !imageRange(image,reinterpret_cast<const void*>(0xbc1aac),sizeof(void*),dataRead) ||
+            !imageRange(image,reinterpret_cast<const void*>(0x4ccfc0),1,codeAccess) ||
+            !matchesCode(image,0x47712d,
+                "\x3b\xf7\x74\x12\x56\xe8\x89\x5e\x05\x00\x56\xe8\x79\xd5\x47\x00\x83\xc4\x04\x89\x7b\x10") ||
+            !matchesCode(image,0x4cd077,
+                "\x68\x7c\xce\xc9\x00\xff\x15\x5c\x19\xbc\x00\x8b\xc8\xff\x15\xac\x1a\xbc\x00")) return false;
         using Globals=void* (__cdecl*)();
         using Define=int (__thiscall*)(void*,const char*);
         auto globals=*reinterpret_cast<Globals*>(0xbc195c);
@@ -384,9 +410,8 @@ namespace LandscapeCache {
         if (!dos || dos->e_magic!=IMAGE_DOS_SIGNATURE || DWORD(dos->e_lfanew)>0x1000) return false;
         const auto* nt=reinterpret_cast<const IMAGE_NT_HEADERS*>(image+dos->e_lfanew);
         if (nt->Signature!=IMAGE_NT_SIGNATURE || nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_I386 ||
-            nt->FileHeader.TimeDateStamp!=0x4a0c27e6 ||
-            nt->OptionalHeader.SizeOfImage!=0xc0a000 ||
-            memcmp(image+0x76d11,"\x89\x15\xcc\x25\xbe\x00\x8b\x54\x24\x20\x89\x2d\xc8\x25\xbe\x00",16)) return false;
+            !imageRange(image,reinterpret_cast<const void*>(0xbe25c8),2*sizeof(UINT),dataWrite) ||
+            !matchesCode(image,0x476d11,"\x89\x15\xcc\x25\xbe\x00\x8b\x54\x24\x20\x89\x2d\xc8\x25\xbe\x00")) return false;
         return true;
     }
 
@@ -428,7 +453,8 @@ namespace LandscapeCache {
     static bool installCamera() {
         const BYTE* image=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
         if (UINT(image)!=0x400000 || !compatible(image) ||
-            memcmp(reinterpret_cast<const void*>(0x45d530),"\x83\xec\x10\x8b\x88\xcc\x00\x00\x00\x8b\x44\x24\x1c",13)) return false;
+            !imageRange(image,reinterpret_cast<const void*>(0xc87340),sizeof(DWORD),dataRead) ||
+            !matchesCode(image,0x45d530,"\x83\xec\x10\x8b\x88\xcc\x00\x00\x00\x8b\x44\x24\x1c")) return false;
         constexpr UINT pages[]={0x45d000,0x469000,0x46a000,0x48c000,0x4d3000};
         static const bool hooked=redirectSites(image,cameraSites,pages);
         return hooked;
@@ -437,14 +463,17 @@ namespace LandscapeCache {
     static bool installGround() {
         // Verify the dirty bit, draw flag, texture lookup and camera ABI used
         // by the standalone pass before suppressing any scene registrations.
-        if (*reinterpret_cast<const UINT*>(0xad7368+0x28)!=0x9a9410 ||
-            memcmp(reinterpret_cast<const void*>(0x9a9452),"\x8b\x4f\x68\x3b\x4e\x70",6) ||
-            memcmp(reinterpret_cast<const void*>(0x4b8320),"\x80\x3d\x60\x75\xc8\x00\x00\x74\x5d",9) ||
-            memcmp(reinterpret_cast<const void*>(0x479a70),"\xa1\x40\x73\xc8\x00\x24\x02",7) ||
-            memcmp(reinterpret_cast<const void*>(0x4b8f50),"\xa1\x3c\x73\xc8\x00\x8b\x88\x8c\x00\x00\x00\x8b\x51\x1c\x8b\x42\x04",17) ||
+        const BYTE* image=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+        if (!imageRange(image,reinterpret_cast<const void*>(0xad7368+0x28),sizeof(UINT),dataRead) ||
+            !imageRange(image,reinterpret_cast<const void*>(0xc87560),1,dataWrite) ||
+            *reinterpret_cast<const UINT*>(0xad7368+0x28)!=0x9a9410 ||
+            !matchesCode(image,0x9a9452,"\x8b\x4f\x68\x3b\x4e\x70") ||
+            !matchesCode(image,0x4b8320,"\x80\x3d\x60\x75\xc8\x00\x00\x74\x5d") ||
+            !matchesCode(image,0x479a70,"\xa1\x40\x73\xc8\x00\x24\x02") ||
+            !matchesCode(image,0x4b8f50,"\xa1\x3c\x73\xc8\x00\x8b\x88\x8c\x00\x00\x00\x8b\x51\x1c\x8b\x42\x04") ||
             !installCamera()) return false;
         constexpr UINT pages[]={0x476000,0x477000,0x4be000,0x468000,0x4d3000,0x4d4000};
-        static const bool hooked=redirectSites(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)),groundSites,pages);
+        static const bool hooked=redirectSites(image,groundSites,pages);
         return hooked;
     }
 }

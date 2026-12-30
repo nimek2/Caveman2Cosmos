@@ -1,4 +1,4 @@
-# Adaptive Map Rendering
+# Adaptive Map Rendering and FastGPU renderers
 
 This optional x86 Direct3D 9 bridge pages terrain vertex buffers and native landscape data for Beyond the Sword 3.19 when the entire map is active. It works independently of FPK RAM Cache and graphical paging.
 
@@ -6,9 +6,17 @@ This optional x86 Direct3D 9 bridge pages terrain vertex buffers and native land
 
 1. Build the mod DLL with the matching BUG files. Build the bridge with `python Tools/GeometryCache/Build.py --lab <Build-directory> --output <output-directory>`. The script uses the local clang-cl, MSVC and Windows SDK layout specified in Build.py.
 2. With the game closed, place the generated `d3d9.dll` beside `Civ4BeyondSword.exe`. Leave any existing Direct3D wrapper and the Windows system DLL untouched. This bridge cannot share the local DLL name with another wrapper.
-3. Launch `Civ4BeyondSword.exe "mod= mods\Caveman2Cosmos"`. In BUG, enable **Adaptive Map Rendering**, disable **Dynamic Viewport** and restart the game. To stop using the cache, uncheck it and restart.
+3. Launch `Civ4BeyondSword.exe "mod= mods\Caveman2Cosmos"`. In BUG, disable **Dynamic Viewport** for the full map, choose the options below and restart the game.
 
-The existing BUG and INI key remains `GeometryCache`. The bridge reads `Mods\Caveman2Cosmos\UserSettings\BUG Main Interface.ini` before creating the device. The mod DLL confirms the options when BUG initializes. The cache defaults to off. Without the bridge the game uses native D3D9 buffers.
+The three options are independent on the full map.
+
+| BUG option | INI key | Default | Role |
+| --- | --- | --- | --- |
+| Adaptive Map Rendering | `GeometryCache` | Off | Pages terrain data and limits the active model area. |
+| FastGPU Terrain Renderer | `FastTerrainRedraw` | On | Draws terrain, water and scenery. With Dynamic Viewport it retains the previous material preloading behaviour. |
+| FastGPU Unit Renderer | `FastGPUUnitRenderer` | On | Draws animated unit flags. Unit models still use the game renderer. |
+
+The bridge reads `Mods\Caveman2Cosmos\UserSettings\BUG Main Interface.ini` before creating the device. The mod DLL confirms the options when BUG initializes. The cache defaults to off. Without the bridge the game uses native D3D9 buffers.
 
 ## AMR rivers, routes, forests and resources
 
@@ -83,6 +91,12 @@ Build and install `C2CMapCities.bin` alongside the other packs. Regenerate it wi
 The game DLL publishes building selections for revealed cities at handover and on changes, independently of native billboard residency. Layout depends on city coordinates, era, style, selection and nearby water. It uses no simulation RNG. The bridge keeps the lot descriptions and packs instances in model order into a shared GPU buffer after edits. A full replacement uses D3DLOCK_DISCARD to avoid waiting for the preceding draw. Moving the camera only selects draw ranges. The vertex shaders apply terrain heights, pose tracks and wrap translations. A separate pass draws particles with depth testing and no depth writes.
 
 World Builder, special wall overrides and unhandled buildings retain native support. A missing worker texture can use the NIF diffuse material. High walls replace the ordinary ring on the same lots. The engine keeps labels, globe markers, interactions, units and their own shaders. Older bridges receive selections through the original per-entity callback.
+
+## FastGPU Unit Renderer
+
+Build with `--bts` and install `C2CMapFlags.bin` alongside `d3d9.dll`. Regenerate the pack after changing the era flag art, idle clips or civilization decals. It contains the three NIF meshes, 64 samples per KF cycle and a texture atlas. Decal alpha controls the second player colour.
+
+The mod publishes the visible owner, colours and up to seven movement medallions for changed plots. Each era uses one instance stream. The vertex shader interpolates the two neighbouring poses, aligns the pole with the camera and samples the FastGPU terrain height field. With native terrain, the game supplies a height for each changed stack and the flag pass uses the world camera directly. The globe and bare map hide the pass. Without a compatible bridge or pack the game keeps native flags. A missing custom decal falls back for that plot alone.
 
 ## AMR water and shorelines
 

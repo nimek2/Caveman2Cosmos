@@ -68,9 +68,9 @@ static IDirect3D9* nativeFactory(UINT sdk) {
 
 // Reading the INI only decides whether to wrap the device. BUG in the mod
 // DLL confirms the option and full-map mode before any buffers are paged.
-static bool enabled=false;
+static bool enabled=false,paging=false,unitRenderer=false;
 extern "C" __declspec(dllexport) void __cdecl C2CGeometryCache1(bool requested) {
-    enabled=requested;
+    enabled=paging=requested;
 }
 
 template<class T,class Derived> struct Object : Forward<T> {
@@ -120,25 +120,28 @@ bool LandscapeCache::prepareGround(BYTE* scene) {
 
 void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
     Device* d=surfaceDevice;
-    if (!Grid::active || !Grid::scene || !d || !manager || !camera || d->terrain.lost ||
-        *reinterpret_cast<BYTE**>(manager+0x8c)!=Grid::scene ||
+    if (!d || !manager || !camera || d->terrain.lost ||
+        !*reinterpret_cast<BYTE**>(manager+0x8c) ||
+        (Grid::active && *reinterpret_cast<BYTE**>(manager+0x8c)!=Grid::scene) ||
         !(*reinterpret_cast<const DWORD*>(0xc87340)&2)) return;
     Guard guard(d->cs);
     MapGround& ground=d->ground;
     // NiCamera stores the world-to-clip matrix before the scene queue
     // is built. No query of the engine's visible objects is required.
     const float* clip=reinterpret_cast<const float*>(camera+0xac);
-    auto& patches=ground.patches;
-    if (!ground.active || !patches.select(clip)) return;
     const bool overview=clip[15]==1 && clip[14]==0;
+    const bool drawFlags=unitRenderer && !overview && d->flags.pending();
+    auto& patches=ground.patches;
+    const bool drawGround=Grid::active && ground.active && patches.select(clip);
+    if (!drawGround && (!drawFlags || !d->flags.view.nativeGround)) return;
     IDirect3DDevice9* device=d->actual;
     IDirect3DStateBlock9* saved=nullptr;
     if (FAILED(device->CreateStateBlock(D3DSBT_ALL,&saved))) return;
-    const bool drawn=ground.draw(device,d->surface,clip,overview);
+    const bool drawn=drawGround && ground.draw(device,d->surface,clip,overview);
     if (drawn) {
         d->boundTerrain=true;
         auto& frame=d->visible[d->landscapeFrame&1];
-        for (const auto& p:patches.origins) {
+        if (paging) for (const auto& p:patches.origins) {
             Footprint f={p.x,p.x+4*plotSize,p.y-4*plotSize,p.y};
             f.known=true;
             frame.push_back(f);
@@ -148,7 +151,9 @@ void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
             device->SetStreamSourceFreq(1,1);
             d->surface.draw(device,d->terrain,&patches,overview);
         }
-    } else d->surface.discard();
+    } else if (drawGround) d->surface.discard();
+    if (drawFlags && (drawn || d->flags.view.nativeGround))
+        d->flags.render(device,clip,d->surface);
     saved->Apply();
     saved->Release();
 }
@@ -172,7 +177,8 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapGround1(MapGround::Compose c
 extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
     UINT width,UINT height,float scale,UINT wrap,const DWORD* cells) {
     Device* d=surfaceDevice;
-    if (!d || (cells && (!enabled || !LandscapeCache::installed || d->terrain.disabled))) return 0;
+    if (!d || (cells && (!enabled || !LandscapeCache::installed || d->terrain.disabled ||
+        (!paging && !LandscapeCache::Grid::active)))) return 0;
     Guard guard(d->cs);
     return d->surface.update(d->actual,width,height,scale,wrap,cells);
 }
@@ -181,6 +187,15 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
 extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface3(
     UINT width,UINT height,float scale,UINT wrap,const DWORD* cells) {
     return C2CMapSurface2(width,height,scale,wrap,cells);
+}
+
+extern "C" __declspec(dllexport) bool __cdecl C2CMapFlags1(
+    int x,int y,const MapFlags::Style* main,const MapFlags::Style* offset,MapFlags::View* setup) {
+    Device* d=surfaceDevice;
+    if (!d || !unitRenderer || d->terrain.disabled) return false;
+    Guard guard(d->cs);
+    if (setup) setup->nativeGround=!LandscapeCache::Grid::active || !d->surface.texture;
+    return d->flags.apply(d->actual,x,y,main,offset,setup);
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapCities1(int x,int y,const MapCities::Selection* selection) {
@@ -263,12 +278,21 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapObjects1(
 
 static bool wrapped=false;
 extern "C" __declspec(dllexport) void __cdecl C2CLandscapeCache1(bool requested,bool nativePatches,float scale) {
-    enabled=requested;
+    enabled=paging=requested;
     if (requested && wrapped && nativePatches && !LandscapeCache::installed) {
         LandscapeCache::installed=LandscapeCache::install(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)),scale);
         if (!LandscapeCache::installed)
             OutputDebugStringA("C2C: unsupported landscape layout, keeping native arrays.\n");
     }
+}
+
+// BUG confirms the three independent choices after device creation.
+extern "C" __declspec(dllexport) bool __cdecl C2CFastGPU1(
+    bool adaptive,bool terrain,bool units,bool nativePatches,float scale) {
+    C2CLandscapeCache1(adaptive || terrain,nativePatches,scale);
+    paging=adaptive;
+    unitRenderer=units && wrapped && nativePatches && LandscapeCache::installCamera();
+    return unitRenderer;
 }
 
 struct Factory final : Object<IDirect3D9,Factory> {
@@ -290,8 +314,9 @@ extern "C" IDirect3D9* WINAPI Direct3DCreate9(UINT sdk) {
         reinterpret_cast<LPCSTR>(&Direct3DCreate9),&self)) return nullptr;
     IDirect3D9* api=nativeFactory(sdk);
     WCHAR path[MAX_PATH];
-    if (!api || !settingsPath(path) || !option(path,L"GeometryCache") ||
-        option(path,L"DynamicViewport",true)) return api;
+    if (!api || !settingsPath(path) || option(path,L"DynamicViewport",true) ||
+        (!option(path,L"GeometryCache") && !option(path,L"FastTerrainRedraw",true) &&
+         !option(path,L"FastGPUUnitRenderer",true))) return api;
     auto* wrapper=new(std::nothrow) Factory(api);
     return wrapper ? wrapper : api;
 }

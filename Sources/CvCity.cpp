@@ -19346,13 +19346,13 @@ void CvCity::getVisibleBuildings(std::list<BuildingTypes>& kChosenVisible, int& 
 		return;
 	}
 
-	if (LandscapeOverlays::enabled() && MapCityArt::reuse(*this, kChosenVisible))
+	if (MapCityArt::reuse(*this, kChosenVisible))
 	{
 		iChosenNumGenerics = 0;
 		return;
 	}
 	chooseMapBuildings(kChosenVisible, iChosenNumGenerics);
-	if (LandscapeOverlays::enabled()) MapCityArt::select(*this, kChosenVisible, iChosenNumGenerics);
+	MapCityArt::select(*this, kChosenVisible, iChosenNumGenerics);
 }
 
 void CvCity::chooseMapBuildings(std::list<BuildingTypes>& kChosenVisible, int& iChosenNumGenerics)

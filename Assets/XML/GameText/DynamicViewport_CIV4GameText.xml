@@ -72,12 +72,22 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FASTTERRAINREDRAW_TEXT</Tag>
-		<English>Fast Terrain Redraw (restart)</English>
-		<Polish>Fast Terrain Redraw (restart)</Polish>
+		<English>FastGPU Terrain Renderer (restart)</English>
+		<Polish>FastGPU Terrain Renderer (restart)</Polish>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FASTTERRAINREDRAW_HOVER</Tag>
-		<English>With Dynamic Viewport, prepares terrain materials in advance and spreads off-screen updates across frames to reduce stuttering while scrolling. With Adaptive Map Rendering, updates the four surrounding corners when a single plot changes terrain. Restart the game after changing this setting.</English>
-		<Polish>Przy włączonym Dynamic Viewport przygotowuje materiały terenu z wyprzedzeniem i rozkłada aktualizacje poza ekranem na kolejne klatki, ograniczając przycięcia podczas przewijania. Przy włączonym Adaptive Map Rendering zmiana terenu na jednym polu wymaga zwykle aktualizacji tylko czterech narożników. Po zmianie ustawienia uruchom grę ponownie.</Polish>
+		<English>Uses the C2C GPU renderer for terrain, water, rivers, roads and map scenery. With Dynamic Viewport, preloads terrain materials instead. Requires a restart.</English>
+		<Polish>Renderer GPU C2C rysuje teren, wodę, rzeki, drogi i elementy krajobrazu. Przy włączonym Dynamic Viewport ta opcja włącza wstępne ładowanie materiałów terenu. Wymaga ponownego uruchomienia gry.</Polish>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FASTGPUUNITRENDERER_TEXT</Tag>
+		<English>FastGPU Unit Renderer (restart)</English>
+		<Polish>FastGPU Unit Renderer (restart)</Polish>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FASTGPUUNITRENDERER_HOVER</Tag>
+		<English>Renders and animates unit flags on the GPU. Unit models still use the native renderer. Works with either terrain renderer and with Adaptive Map Rendering on or off. Requires the C2C d3d9.dll, the flag pack and Dynamic Viewport turned off. Restart the game after changing this setting.</English>
+		<Polish>Rysuje i animuje flagi jednostek na GPU. Modele jednostek nadal rysuje silnik gry. Działa z oboma rendererami terenu, niezależnie od Adaptive Map Rendering. Wymaga biblioteki d3d9.dll z C2C, pakietu flag i wyłączenia Dynamic Viewport. Po zmianie uruchom grę ponownie.</Polish>
 	</TEXT>
 </Civ4GameText>

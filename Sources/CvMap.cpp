@@ -17,6 +17,7 @@
 #include "TeamAdjacencyCache.h"
 #include "DiplomacyCostProfile.h"
 #include "WorldTurnRpc.h"
+#include "MapFlags.h"
 #include "AIPerf.h"
 #include "ExplorationFrontierCache.h"
 #include "CvGameCoreUtils.h"
@@ -1226,6 +1227,8 @@ void CvMap::updateFlagSymbolsInternal(bool bForce)
 	PROFILE_FUNC();
 	if (!bForce && SceneRedraw::state.active && this == &GC.getMap()
 		&& SceneRedraw::state.defer(SceneRedraw::FLAGS)) return;
+
+	if (!bForce && MapFlags::flush(*this)) return;
 
 	// Both refreshes of a minimap jump include every plot on the map.
 	// Offscreen flags fail the visibility test, but still consume their dirty bit.

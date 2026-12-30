@@ -104,7 +104,7 @@ namespace Mesh {
     static void __fastcall create(UINT* patch,const UINT* bank,UINT x,UINT y,UINT w,UINT h,UINT a,UINT b) {
         using Init=void (__thiscall*)(UINT*,UINT,UINT,UINT,UINT,UINT,UINT);
         reinterpret_cast<Init>(build)(patch,x,y,w,h,a,b);
-        if (!enabled || w!=patchSide || h!=patchSide) return;
+        if (!paging || w!=patchSide || h!=patchSide) return;
         BYTE** data=arrays(patch);
         if (!data || data[2] || (UINT(data[3])&0xffff)!=vertices) return;
         AcquireSRWLockExclusive(&lock);

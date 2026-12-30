@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MapSurface.h"
+#include "MapFlags.h"
 #include "MapGround.h"
 using VB = IDirect3DVertexBuffer9;
 struct Device;
@@ -12,6 +13,7 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     TerrainStore terrain;
     MapSurface surface;
     MapGround ground;
+    MapFlags flags;
     TerrainBuffer* proxies[1024]={};
     bool recording=false,recordsStream=false;
     UINT pinned=0;
@@ -28,7 +30,7 @@ struct Device final : Object<IDirect3DDevice9,Device> {
         D3DCAPS9 caps={};
         terrain.disabled=FAILED(p->GetDeviceCaps(&caps)) || !(caps.DevCaps2&D3DDEVCAPS2_STREAMOFFSET);
     }
-    ~Device() { if (surfaceDevice==this) surfaceDevice=nullptr; DeleteCriticalSection(&cs); }
+    ~Device() { flags.clear(); if (surfaceDevice==this) surfaceDevice=nullptr; DeleteCriticalSection(&cs); }
     TerrainBuffer*& bucket(VB* p) { return proxies[(UINT(p)>>4)%_countof(proxies)]; }
     TerrainBuffer* find(VB* p);
     HRESULT protectStream();
@@ -288,7 +290,7 @@ void Device::trimLandscape() {
 }
 
 HRESULT Device::Present(const RECT* src,const RECT* dst,HWND window,const RGNDATA* dirty) {
-    if (LandscapeCache::installed) {
+    if (paging && LandscapeCache::installed) {
         Guard guard(cs);
         const DWORD now=GetTickCount();
         // A moving camera can stay within the same GPU segment. Advance
@@ -320,6 +322,7 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
     surface.borders.lost();
     surface.borders.restart=true;
     surface.cities.lost();
+    flags.lost();
     surface.models.lost();
     surface.field.lost();
     ground.lost();
@@ -329,7 +332,7 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
     for (auto& frame:visible) frame.clear();
     locatePatch=false;
     trimmed=false;
-    if (LandscapeCache::installed) trimLandscape();
+    if (paging && LandscapeCache::installed) trimLandscape();
     HRESULT hr=actual->Reset(pp);
     terrain.lost=FAILED(hr);
     return hr;
@@ -337,7 +340,7 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
 
 HRESULT Device::CreateVertexBuffer(UINT n,DWORD usage,DWORD fvf,D3DPOOL pool,VB** out,HANDLE* share) {
     // Only full-map BtS terrain grids. GetDesc still reports the requested pool.
-    if (enabled && pool==D3DPOOL_MANAGED && usage==D3DUSAGE_WRITEONLY &&
+    if (paging && pool==D3DPOOL_MANAGED && usage==D3DUSAGE_WRITEONLY &&
         fvf==(D3DFVF_XYZ|D3DFVF_TEX2) && !share && out && n && !(n%gridBytes) && n<=16*gridBytes) {
         Guard lock(cs);
         if (auto* slot=terrain.reserve(n)) {

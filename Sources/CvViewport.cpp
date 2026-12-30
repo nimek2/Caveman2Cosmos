@@ -33,6 +33,7 @@
 #include "RollingUnitIndicatorReturn.h"
 #include "Stopwatch.h"
 #include "WorldTurnRpc.h"
+#include "MapFlags.h"
 #include "Win32.h"
 
 #include <cmath>
@@ -48,7 +49,7 @@ namespace DynamicViewportOptions
     bool fastTerrainRedraw() { return startup().captured && get().fastTerrainRedraw; }
 }
 
-namespace LandscapeOverlays { static void configure(); }
+namespace LandscapeOverlays { static void configure(bool adaptive, bool terrain, bool units); }
 
 void CvViewport::configureStartupOptions()
 {
@@ -68,19 +69,29 @@ void CvViewport::configureStartupOptions()
         HMODULE bridge = GetModuleHandleA("d3d9.dll");
         if (bridge)
         {
-            const bool requested = !options.settings.enabled && getBugOptionBOOL("MainInterface__GeometryCache", false);
+            const bool fullMap = !options.settings.enabled;
+            const bool adaptive = fullMap && getBugOptionBOOL("MainInterface__GeometryCache", false);
+            const bool terrain = fullMap && options.settings.fastTerrainRedraw;
+            const bool units = fullMap && getBugOptionBOOL("MainInterface__FastGPUUnitRenderer", true);
+            typedef bool (__cdecl *ConfigureRenderers)(bool, bool, bool, bool, float);
+            ConfigureRenderers render = reinterpret_cast<ConfigureRenderers>(GetProcAddress(bridge, "C2CFastGPU1"));
             typedef void (__cdecl *ConfigureLandscape)(bool, bool, float);
             ConfigureLandscape configure = reinterpret_cast<ConfigureLandscape>(GetProcAddress(bridge, "C2CLandscapeCache1"));
-            if (configure)
+            if (render)
             {
-                configure(requested, GC.isENABLE_NATIVE_EXE_PATCHES(), GC.getPLOT_SIZE());
-                if (requested) LandscapeOverlays::configure();
+                const bool flags = render(adaptive, terrain, units, GC.isENABLE_NATIVE_EXE_PATCHES(), GC.getPLOT_SIZE());
+                LandscapeOverlays::configure(adaptive, terrain, flags);
+            }
+            else if (configure)
+            {
+                configure(adaptive, GC.isENABLE_NATIVE_EXE_PATCHES(), GC.getPLOT_SIZE());
+                LandscapeOverlays::configure(adaptive, adaptive && terrain, false);
             }
             else
             {
                 typedef void (__cdecl *ConfigureGeometry)(bool);
                 ConfigureGeometry legacy = reinterpret_cast<ConfigureGeometry>(GetProcAddress(bridge, "C2CGeometryCache1"));
-                if (legacy) legacy(requested);
+                if (legacy) legacy(adaptive);
             }
         }
     }
@@ -1295,12 +1306,15 @@ namespace RollingCameraScroll
 #endif
 }
 
+#include "MapFlags.inl"
+
 namespace LandscapeOverlays
 {
 	// Hide ownership only at the EXE's culture mesh lookup. The minimap,
 	// Python and game logic must always see the real revealed owner.
 	const void* borderReader = NULL;
 	static bool requested = false;
+	static bool unitRenderer = false;
 	static const CvViewport* current = NULL;
 	static GraphicsPagingWindow::ViewArea area;
 	static bool full = false;
@@ -1455,7 +1469,7 @@ namespace LandscapeOverlays
 		if (artReady) return featureId(plot) != 0;
 		// The first terrain draw opens the model pack. Avoid constructing
 		// temporary native entities while the bridge is still loading it.
-		return pendingWonders && requested && upload && objectArt && improvementArt && CvPlot::isSurfaceLandmark(plot.getFeatureType());
+		return pendingWonders && upload && objectArt && improvementArt && CvPlot::isSurfaceLandmark(plot.getFeatureType());
 	}
 	bool surfaceBonus(BonusTypes type) { return artReady && unsigned(type) < bonuses.size() && bonuses[type]; }
 
@@ -1782,14 +1796,14 @@ namespace LandscapeOverlays
 		CvDLLEngineIFaceBase* engine = gDLL->getEngineIFace();
 		const int x = plot.getViewportX(), y = plot.getViewportY();
 		if (heights) invalidateSurface(plot, true);
-		if (textures && enabled() && RollingTerrainMaterials::ground && !WorldTurn::inSimulation()
+		if (textures && RollingTerrainMaterials::ground && !WorldTurn::inSimulation()
 			&& !CvMap::isSwitchInProgress() && !GC.viewportsEnabled() && GC.getMap().plot(x, y) == &plot
 			&& RollingTerrainMaterials::ground(NULL, x, y))
 		{
 			if (heights) engine->RebuildPlot(x, y, true, false);
 			return;
 		}
-		if (textures && enabled() && DynamicViewportOptions::fastTerrainRedraw()
+		if (textures && upload && DynamicViewportOptions::fastTerrainRedraw()
 			&& !GC.viewportsEnabled() && GC.getGame().isFinalInitialized()
 			&& !WorldTurn::inSimulation() && !CvMap::isSwitchInProgress()
 			&& GC.isENABLE_NATIVE_EXE_PATCHES() && GC.getMap().plot(x, y) == &plot
@@ -1801,6 +1815,7 @@ namespace LandscapeOverlays
 	void reset(const CvViewport* view)
 	{
 		if (view && view != current) return;
+		MapFlags::reset();
 		clearSavedModels();
 		MapCityArt::reset();
 		if (plotFog) plotFog(false);
@@ -2029,9 +2044,11 @@ namespace LandscapeOverlays
 		}
 	}
 
-	static void configure()
+	static void configure(bool adaptive, bool terrain, bool units)
 	{
-		requested = true;
+		requested = adaptive;
+		unitRenderer = units;
+		if (!terrain) return;
 #if defined(_WIN32) && defined(_M_IX86)
 		RollingTerrainMaterials::ground = reinterpret_cast<RollingTerrainMaterials::GroundBridge>(
 			GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapGround1"));
@@ -2058,7 +2075,7 @@ namespace LandscapeOverlays
 
 	static void update()
 	{
-		if (!enabled() || !GC.IsGraphicsInitialized() || !GC.getGame().isFinalInitialized()
+		if ((!enabled() && !upload && !unitRenderer) || !GC.IsGraphicsInitialized() || !GC.getGame().isFinalInitialized()
 			|| CvMap::isSwitchInProgress() || GC.getGame().getActiveTeam() == NO_TEAM) return;
 		const CvMap& map = GC.getMap();
 		const CvViewport* view = map.getCurrentViewport();
@@ -2068,12 +2085,20 @@ namespace LandscapeOverlays
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
 		updateBorders(!all && !globe);
+		if (unitRenderer) MapFlags::sync(map, !all, !globe && !gDLL->getInterfaceIFace()->isBareMapMode());
 		if (all) MapCityArt::display(false);
 		// Special views, fading exploration and the city screen can deliberately
 		// shade a visible plot differently from the active team visibility.
 		if (plotFog) plotFog(layers && !all && !globe && !surfaceDebug
 			&& !gDLL->getInterfaceIFace()->isCityScreenUp() && !gDLL->getInterfaceIFace()->isBareMapMode()
 			&& !GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY));
+		// Only AMR should page entities and limit the active area.
+		if (!enabled())
+		{
+			current = view;
+			MapCityArt::display(!all && !globe);
+			return;
+		}
 		static int savedTurn = -1;
 		static TeamTypes savedTeam = NO_TEAM;
 		if (all || globe || savedTurn != GC.getGame().getGameTurn() || savedTeam != GC.getGame().getActiveTeam()

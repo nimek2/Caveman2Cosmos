@@ -11,6 +11,7 @@ namespace MarchSight { void invalidate(const CvPlot* plot); }
 #include "AttackCandidateMemo.h"
 #include "SightGeometryCache.h"
 #include "WorldTurnRpc.h"
+#include "MapFlags.h"
 #include "SaveLoadDefaults.h"
 #include "FaunaMultitask.h"
 #include "PackedSaveRecord.h"
@@ -854,6 +855,7 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 	}
 	if (toHide & ECvPlotGraphics::UNIT)
 	{
+		MapFlags::remove(*this);
 		// Clearing graphics must not select/reload a model. During a viewport
 		// switch the unit entities have already been destroyed; with paging off,
 		// updateCenterUnit would bypass the layer mask and reload a NULL entity.
@@ -934,6 +936,7 @@ void CvPlot::updateGraphicEra()
 	if (m_graphics && m_graphics->route != NULL)
 		gDLL->getRouteIFace()->updateGraphicEra(m_graphics->route);
 
+	if (MapFlags::active() && getNumUnits()) setFlagDirty(true);
 	if (m_graphics && m_graphics->flag != NULL)
 		gDLL->getFlagEntityIFace()->updateGraphicEra(m_graphics->flag);
 }
@@ -1685,6 +1688,8 @@ bool CvPlot::setPagingGraphicsLimited(bool limited, bool fort)
 		return false;
 	}
 	m_pagingGraphicsLimited = limited;
+	if (limited) MapFlags::remove(*this);
+	else if (MapFlags::active() && getNumUnits()) setFlagDirty(true);
 	m_pagingFortVisible = limited && fort;
 	if (m_graphics && m_graphics->feature)
 	{
@@ -7300,6 +7305,7 @@ bool CvPlot::isFlagDirty() const
 void CvPlot::setFlagDirty(bool bNewValue)
 {
 	m_bFlagDirty = bNewValue;
+	if (bNewValue) MapFlags::mark(*this);
 }
 
 
@@ -11435,6 +11441,7 @@ void CvPlot::updateFlagSymbol()
 
 	if (!isGraphicsVisible(ECvPlotGraphics::UNIT))
 	{
+		MapFlags::remove(*this);
 		return;
 	}
 	PlayerTypes ePlayer = NO_PLAYER;
@@ -11467,6 +11474,13 @@ void CvPlot::updateFlagSymbol()
 	if (ePlayerOffset == ePlayer)
 	{
 		ePlayerOffset = NO_PLAYER;
+	}
+
+	if (MapFlags::supply(*this, m_pagingGraphicsLimited ? NO_PLAYER : ePlayer, ePlayerOffset))
+	{
+		if (m_graphics && m_graphics->flag) gDLL->getFlagEntityIFace()->destroy(m_graphics->flag);
+		if (m_graphics && m_graphics->offsetFlag) gDLL->getFlagEntityIFace()->destroy(m_graphics->offsetFlag);
+		return;
 	}
 
 	if (!m_graphics && ePlayer == NO_PLAYER && ePlayerOffset == NO_PLAYER) return;

@@ -211,7 +211,50 @@ namespace LandscapeCache {
         if (coastReady()) return 0;
         return reinterpret_cast<int (__stdcall*)(int,int)>(0x477ec0)(x,y);
     }
+    static bool waterEnabled() {
+        // Check the release sequence and the live RENDER_WATER lookup before
+        // using either. Leave the rest of AMR available on a mismatch.
+        if (memcmp(reinterpret_cast<const void*>(0x47712d),
+                "\x3b\xf7\x74\x12\x56\xe8\x89\x5e\x05\x00\x56\xe8\x79\xd5\x47\x00\x83\xc4\x04\x89\x7b\x10",22) ||
+            memcmp(reinterpret_cast<const void*>(0x4cd077),
+                "\x68\x7c\xce\xc9\x00\xff\x15\x5c\x19\xbc\x00\x8b\xc8\xff\x15\xac\x1a\xbc\x00",19)) return false;
+        using Globals=void* (__cdecl*)();
+        using Define=int (__thiscall*)(void*,const char*);
+        auto globals=*reinterpret_cast<Globals*>(0xbc195c);
+        auto define=*reinterpret_cast<Define*>(0xbc1aac);
+        return define(globals(),"RENDER_WATER")!=0;
+    }
+
+    // The scene owns an optional water node at +0x10. Both the animation
+    // tick and the shader parameter provider already accept an empty slot.
+    // On a rebuild dispose of an existing node exactly as the scene does.
+    static bool __fastcall replaceWater(BYTE* scene) {
+        if (!coastReady()) return false;
+        void*& node=*reinterpret_cast<void**>(scene+0x10);
+        if (node) {
+            reinterpret_cast<void (__stdcall*)(void*)>(0x4ccfc0)(node);
+            reinterpret_cast<void (__cdecl*)(void*)>(0x8f46b6)(node);
+            node=nullptr;
+        }
+        return true;
+    }
+    // Both scene initialization and full terrain rebuild pass the scene
+    // in EBX. Forward that same register on the original renderer path.
+    __declspec(naked) static void buildWater() {
+        __asm {
+            mov ecx,ebx
+            call replaceWater
+            test al,al
+            jnz done
+            mov eax,0x477110
+            jmp eax
+        done:
+            ret
+        }
+    }
     static const Site groundSites[]={
+        {0x476f1d,0x477110,"\x75\x31\x00\x00\x8b\xdf","\xe8\x69\x02\x00\x00\xff\x15",UINT(buildWater)},
+        {0x4776aa,0x477110,"\xe8\x29\x00\x00\x8b\xdd","\x8b\x6d\x08\x33\xf6\x39\x75",UINT(buildWater)},
         {0x4be239,0x477ec0,"\xb9\xfa\xff\xff\x55\x53","\xf7\xd0\x83\xe0\x0f\x74\x39",UINT(coastMask)},
         {0x4ba764,0x4ba7a0,"\xcc\xcc\x56\x8b\xf1\x56","\x8b\x44\x24\x08\x50\x56\xe8",UINT(buildGrids)},
         {0x4ba76f,0x4bac70,"\x8b\x44\x24\x08\x50\x56","\x8b\x4e\x04\xe8\x74\xcb\x43",UINT(attachGrids)},

@@ -53,8 +53,8 @@ struct MapGround {
             SUCCEEDED(d->SetTexture(D3DVERTEXTEXTURESAMPLER0,field.terrain)) &&
             SUCCEEDED(d->SetTexture(4,sheets)) && SUCCEEDED(d->SetTexture(5,details)) &&
             SUCCEEDED(d->SetTexture(6,layers));
-        const float fog[]={1.f/w,1.f/h,0,float(h)};
-        ok=ok && SUCCEEDED(d->SetTexture(7,nullptr)) && SUCCEEDED(d->SetPixelShaderConstantF(0,fog,1));
+        const float fog[12]={1.f/w,1.f/h,0,float(h)};
+        ok=ok && SUCCEEDED(d->SetTexture(7,nullptr)) && SUCCEEDED(d->SetPixelShaderConstantF(0,fog,3));
         for (DWORD s:{4ul,5ul,6ul,7ul,DWORD(D3DVERTEXTEXTURESAMPLER0)}) {
             DWORD filter=s>=6 ? D3DTEXF_POINT : D3DTEXF_LINEAR;
             ok=ok && SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter)) &&
@@ -120,12 +120,24 @@ struct MapGround {
         return compose(w,h,slots.data(),slots.size(),pixels.data(),nullptr,x,y);
     }
 
-    HRESULT draw(IDirect3DDevice9* d,MapHeights& field,UINT count,UINT start,UINT primitives,
-                 IDirect3DTexture9* mask,UINT wrap) {
+    HRESULT draw(IDirect3DDevice9* d,MapSurface& surface,UINT count,UINT start,UINT primitives) {
+        MapHeights& field=surface.field;
+        IDirect3DTexture9* mask=surface.texture;
+        const UINT wrap=surface.wrap;
         if (!apply && !open(d,field)) { lost(); return D3DERR_NOTAVAILABLE; }
         if (!field.upload(d,w,h) || !upload() || FAILED(restore->Capture())) return D3DERR_INVALIDCALL;
         HRESULT hr=apply->Apply();
-        if (SUCCEEDED(hr) && mask && plotVisibility) {
+        MapCoast& coast=surface.borders.coast;
+        if (SUCCEEDED(hr) && coast.active && (coast.groundOnly || !mask || !surface.models.active || surface.borders.overview)) {
+            // Scene initialization precedes the team mask. Reuse the native
+            // fog sampler and the free visibility slot in these terrain passes.
+            if (coast.open(d) && coast.water.sample(d)) {
+                const float sea[]={coast.water.elapsed(),coast.sea,-1,0};
+                d->SetPixelShaderConstantF(0,sea,1);
+                d->SetPixelShaderConstantF(1,coast.water.layers,2);
+            }
+        }
+        else if (SUCCEEDED(hr) && mask && plotVisibility) {
             const float grid[]={1.f/w,1.f/h,1,float(h)};
             if (wrap&1) d->SetSamplerState(7,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP);
             if (wrap&2) d->SetSamplerState(7,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);

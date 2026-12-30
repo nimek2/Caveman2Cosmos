@@ -64,13 +64,13 @@ Build and install `C2CMapCities.bin` alongside the other packs. Rebuild it after
 
 The bridge lays out lots by city coordinates, era, style and neighbouring water. Placement is deterministic and independent of the simulation RNG. Up to 128 layouts are retained for reuse unless more are simultaneously active. Only cities near submitted terrain patches contribute instances. Heights come from the shared terrain sampler.
 
-## AMR shorelines
+## AMR water and shorelines
 
-Build `C2CMapCoast.bin` with the other local caches. The bridge loads the two wave textures and their NIF animation keys. The sea plane shares visible patches with borders. Interpolated terrain height determines where foam meets land. Only the wave-specific tile art query is suppressed on a supported landscape. If the coast pack is absent BtS retains the original waves.
+Rebuild `C2CMapCoast.bin` with `--bts` and install it beside the matching bridge. The CST2 pack includes the original wave textures and NIF keys, the base water DDS with its mip levels and both layers from `XML/Misc/CIV4WaterPlaneInfos.xml`. Rebuild after changing these assets. A missing, incompatible or unreadable pack at scene creation leaves the native water and waves in place.
 
-## AMR water
+On a supported BtS 3.19 landscape with water enabled, AMR skips the native water node at scene creation and full terrain rebuild. The engine already skips animation and shader updates when the node is absent. Gameplay water flags, sea height and picking stay unchanged.
 
-With the coast pack installed, the same patch draw can render both the sea and the moving foam. The bridge recognizes the BtS 3.19 Water.fx shader pair, reuses its base texture, two animation transforms and opacity, and computes shoreline coverage from the shared height samples. The water shader uses the active team's visibility mask. The engine still sets up the native water pass. Its draws are skipped only after the shared draw succeeds in the same frame. Unrecognized shaders and views without a shared sea surface keep the native draws.
+In the main view, the shader projects shared terrain patches onto the sea plane, animates two texture layers and combines the water and foam with team visibility. Interpolated depth controls shoreline coverage. The overhead globe atlas and early frames before the team mask arrives use the ground shader with native fog and the same water parameters.
 
 ## Geometry buffer and I/O
 

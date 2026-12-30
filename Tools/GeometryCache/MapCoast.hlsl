@@ -1,5 +1,6 @@
 // Reproject the shared terrain triangles to the sea plane. Interpolating
 // signed depth gives the exact zero crossing of each terrain triangle.
+#include "MapWater.hlsl"
 #ifdef SURFACE_VERTEX
 #include "MapSample.hlsl"
 row_major float4x4 clipMatrix : register(c0);
@@ -8,7 +9,9 @@ float4 worldY : register(c5);
 float4 worldZ : register(c6);
 float4 grid : register(c7);
 float4 invHeight : register(c8);
-row_major float4x4 waterProjection : register(c9);
+float4 firstLayer : register(c9);
+float4 secondLayer : register(c10);
+float4 time : register(c11);
 
 void main(float3 vertex:POSITION, float2 origin:TEXCOORD0, out float4 pos:POSITION,
           out float3 samplePos:TEXCOORD0,out float4 uv:TEXCOORD1) {
@@ -16,7 +19,7 @@ void main(float3 vertex:POSITION, float2 origin:TEXCOORD0, out float4 pos:POSITI
     float2 tile=xy/grid.z+grid.xy*.5;
     float2 p=floor((float2(tile.x,grid.y-tile.y)+.5)*8+.5);
     samplePos=float3(tile,grid.w-sampleZ(p,invHeight.xy));
-    uv=mul(waterProjection,float4(xy,grid.w,1));
+    uv=seaUV(xy,grid.w,time.x,firstLayer,secondLayer);
     pos=mul(clipMatrix,float4(xy-float2(worldX.w,worldY.w),grid.w+.6-worldZ.w,1));
 }
 #else
@@ -49,22 +52,19 @@ float4 main(float3 samplePos:TEXCOORD0,float4 uv:TEXCOORD1) : COLOR0 {
     float across=dist/.085-.21-.19*sin(6.2831853*t);
     float4 state=tex2Dlod(surface,float4(samplePos.xy*inv.xy,0,0));
     float2 dx=ddx(uv.xy),dy=ddy(uv.xy),ex=ddx(uv.zw),ey=ddy(uv.zw);
-    clip(min(state.r-15.5/255,water.y>0 ? samplePos.z : min(across,1-across)));
+    clip(min(state.r-15.5/255,samplePos.z));
     float4 base=tex2Dlod(baseMap,float4(wave(s,across,baseValues.xyz,baseTimes.xy),0,0));
     float4 crest=tex2Dlod(crestMap,float4(wave(s,across,crestValues.xyz,crestTimes.xy),0,0));
     float4 c=lerp(base,crest,crest.a);
     c.a*=smoothstep(0,.12,across)*(1-smoothstep(.72,1,across));
     // Combine sea and foam before blending once over the seabed. The
     // submerged part of each triangle supplies its own coast fade.
-    [branch] if (water.y>0) {
-        float4 a=tex2Dgrad(waterMap,uv.xy,dx,dy),b=tex2Dgrad(waterMap,uv.zw,ex,ey);
-        float fade=smoothstep(0,.085,dist);
-        float3 sea=saturate((a.rgb+b.rgb)*.5+a.a*b.a*fade);
-        float weight=water.x*fade*(1-c.a);
-        c.rgb=(c.rgb*c.a+sea*weight)/max(c.a+weight,.0001);
-        c.a+=weight;
-        clip(c.a-.0001);
-    }
+    float4 a=tex2Dgrad(waterMap,uv.xy,dx,dy),b=tex2Dgrad(waterMap,uv.zw,ex,ey);
+    float fade=smoothstep(0,.085,dist);
+    float weight=water.w*fade*(1-c.a);
+    c.rgb=(c.rgb*c.a+seaColor(a,b,fade)*weight)/max(c.a+weight,.0001);
+    c.a+=weight;
+    clip(c.a-.0001);
     c.rgb*=plotFog(surface,samplePos.xy,inv.xy);
     return c;
 }

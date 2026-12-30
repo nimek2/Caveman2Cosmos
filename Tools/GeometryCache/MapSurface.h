@@ -105,7 +105,7 @@ struct MapSurface {
         const size_t before=models.blocks.size();
         if (models.ready(d,field)) {
             models.collect(d,placement);
-            if ((borders.active || borders.coast.active) && placement && models.blocks.size()!=before)
+            if ((borders.active || borders.coast.batched()) && placement && models.blocks.size()!=before)
                 borders.collect(d,vb,count,start,placement);
             return;
         }
@@ -163,7 +163,7 @@ struct MapSurface {
             && SUCCEEDED(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE));
         if (ready && models.active) {
             if (!models.render(d,field)) models.active=false;
-            if (models.active && (borders.active || borders.coast.active)) borders.finish(d,store,field,models,texture);
+            if (models.active && (borders.active || borders.coast.batched())) borders.finish(d,store,field,models,texture);
             if (models.active) cities.render(d,models,field,texture,borders.coast.sea);
             d->SetStreamSourceFreq(0,1);
             d->SetStreamSourceFreq(1,1);

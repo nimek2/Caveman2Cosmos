@@ -17,6 +17,7 @@ struct MapBorders {
     std::vector<Group> groups;
     UINT used=0,total=0,capacity=0;
     bool active=false,failed=false,restart=false;
+    bool overview=false;
     IDirect3DVertexDeclaration9* layout=nullptr;
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
@@ -29,6 +30,7 @@ struct MapBorders {
             groups[i].origins.clear();
         }
         used=total=0;
+        overview=false;
     }
     void lost() {
         discard();
@@ -77,9 +79,15 @@ struct MapBorders {
 
     template<class Buffer> void collect(IDirect3DDevice9* d,const Buffer& vb,UINT count,UINT start,
                                         const float* placement) {
+        if (overview) return;
         if (!total) {
             D3DMATRIX projection;
-            if (FAILED(d->GetTransform(D3DTS_PROJECTION,&projection)) || projection._44!=0) return;
+            if (FAILED(d->GetTransform(D3DTS_PROJECTION,&projection)) || projection._44!=0) {
+                // The globe atlas is drawn from above. Its water is shaded
+                // with the ground, without a second set of patch placements.
+                overview=true;
+                return;
+            }
         }
         UINT i=0;
         for (;i<used;++i) {
@@ -90,7 +98,7 @@ struct MapBorders {
         if (i==groups.size()) groups.emplace_back();
         Group& g=groups[i];
         if (i==used) {
-            if (FAILED(d->GetIndices(&g.ib)) || !g.ib) { failed=true; return; }
+            if (FAILED(d->GetIndices(&g.ib)) || !g.ib) { failed=true; coast.groundOnly=true; return; }
             g.page=vb.index; g.offset=vb.base; g.generation=vb.generation;
             g.start=start; g.count=count;
             ++used;
@@ -153,9 +161,8 @@ struct MapBorders {
         d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE,FALSE);
         d->SetRenderState(D3DRS_FOGENABLE,FALSE);
         d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
-        if (coast.active && models.wet) {
-            if (!coast.bind(d) || !drawPatches(d,store)) coast.active=false;
-            else if (coast.water.base) coast.water.drawn=true;
+        if (coast.batched() && models.wet) {
+            if (!coast.bind(d) || !drawPatches(d,store)) coast.groundOnly=true;
             d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
         }
         if (!active) return true;
@@ -183,7 +190,7 @@ struct MapBorders {
         if (!total) return;
         if ((active && !models.objects.network) || !field.terrain || !render(d,store,field,models,surface)) {
             failed=true;
-            coast.active=false;
+            coast.groundOnly=true;
         }
     }
 };

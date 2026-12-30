@@ -12,12 +12,14 @@ float4 mapSize : register(c13); // inverse plot size, half width, half height
 
 void main(float3 xyz:POSITION, float2 detailUV:TEXCOORD1,
           out float4 pos:POSITION, out float4 tile:TEXCOORD0,
-          out float4 illumination:TEXCOORD1, out float2 detail:TEXCOORD2) {
+          out float4 illumination:TEXCOORD1, out float2 detail:TEXCOORD2,
+          out float3 surface:TEXCOORD3) {
     float4 local=float4(xyz,1);
     float2 xy=mul(world,local).xy;
     tile.xy=mapSize.yz+xy*float2(mapSize.x,-mapSize.x);
     float2 samplePos=floor((tile.xy+.5)*8+.5);
     local.z=sampleZ(samplePos,invHeight.xy);
+    surface=float3(xy,local.z);
     pos=mul(clipMatrix,local);
     float4 p=float4(xy,dot(world[2],local),1);
     tile.zw=1/(mapSize.yz*2+1);
@@ -26,9 +28,12 @@ void main(float3 xyz:POSITION, float2 detailUV:TEXCOORD1,
 }
 #else
 #include "MapFog.hlsl"
+#include "MapWater.hlsl"
 sampler2D fogMap : register(s1);
 sampler2D visibilityMask : register(s7);
 float4 fogGrid : register(c0);
+float4 firstLayer : register(c1);
+float4 secondLayer : register(c2);
 sampler2D lightMap : register(s2);
 sampler2D sheets : register(s4);
 sampler2D detailMap : register(s5);
@@ -39,7 +44,7 @@ float2 orient(float2 v,float rotation) {
     return rotation>=2 ? -v : v;
 }
 
-float4 main(float4 tile:TEXCOORD0,float4 illumination:TEXCOORD1,float2 detail:TEXCOORD2) : COLOR0 {
+float4 main(float4 tile:TEXCOORD0,float4 illumination:TEXCOORD1,float2 detail:TEXCOORD2,float3 surface:TEXCOORD3) : COLOR0 {
     float2 corner=floor(tile.xy+.5);
     float2 offset=tile.xy-corner;
     float2 dx=ddx(tile.xy),dy=ddy(tile.xy),du=ddx(detail),dv=ddy(detail);
@@ -67,6 +72,15 @@ float4 main(float4 tile:TEXCOORD0,float4 illumination:TEXCOORD1,float2 detail:TE
         float3 grain=tex2Dgrad(detailMap,tex,du/float2(8,4),dv/float2(8,4)).rgb;
         float3 layer=saturate((base.rgb+grain+light)*visibility);
         color=lerp(color,layer,k==0 ? 1 : base.a);
+    }
+    float2 sx=ddx(surface.xy),sy=ddy(surface.xy);
+    [branch] if (fogGrid.z<0) {
+        float4 uv=seaUV(surface.xy,fogGrid.y,fogGrid.x,firstLayer,secondLayer);
+        float2 scale=float2(-secondLayer.x,secondLayer.x);
+        float4 a=tex2Dgrad(visibilityMask,uv.xy,sx*firstLayer.x,sy*firstLayer.x);
+        float4 b=tex2Dgrad(visibilityMask,uv.zw,sx*scale,sy*scale);
+        float fade=smoothstep(0,2,fogGrid.y-surface.z);
+        color=lerp(color,seaColor(a,b,fade)*visibility,fade*secondLayer.w);
     }
     return float4(color,1);
 }

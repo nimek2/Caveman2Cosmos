@@ -1,69 +1,33 @@
 #pragma once
 
-// Recognize only the legacy Water.fx pair whose registers are known. Keep
-// the two shader references across Reset (D3D9 shaders survive device loss).
+// Two world-space UV layers share a texture. The local pack stores the
+// scale, U/V rates and alpha from each WaterPlaneInfo, in that order.
 struct MapWater {
-    IDirect3DVertexShader9* vs=nullptr;
-    IDirect3DPixelShader9* ps=nullptr;
-    IDirect3DBaseTexture9* base=nullptr;
-    float uv[16]={},opacity[4]={};
-    bool bound=false,sampled=false,drawn=false;
+    IDirect3DTexture9* image=nullptr;
+    float layers[8]={};
+    DWORD start=GetTickCount();
+    void lost() { MapModels::release(image); }
+    bool open(IDirect3DDevice9* d,MapModels::File& file) {
+        if (!file.read(layers,sizeof(layers))) return false;
+        for (float value:layers) if (!std::isfinite(value)) return false;
+        return layers[0]>0 && layers[4]>0 && layers[7]>=0 && layers[7]<=1 && file.texture(d,&image);
+    }
+    float elapsed() const { return (GetTickCount()-start)*.001f; }
 
-    template<class T> static void identify(T* shader,T*& known,UINT bytes,UINT signature) {
-        DWORD code[160];
-        UINT len=0;
-        if (FAILED(shader->GetFunction(nullptr,&len)) || len!=bytes || len>sizeof(code) ||
-            FAILED(shader->GetFunction(code,&len)) || len!=bytes) return;
-        UINT hash=2166136261u;
-        for (UINT i=0;i<len/4;++i) hash=(hash^code[i])*16777619u;
-        if (hash==signature) {
-            shader->AddRef();
-            MapModels::release(known);
-            known=shader;
-        }
+    bool sample(IDirect3DDevice9* d) const {
+        return SUCCEEDED(d->SetSamplerState(7,D3DSAMP_MINFILTER,D3DTEXF_LINEAR)) &&
+            SUCCEEDED(d->SetSamplerState(7,D3DSAMP_MAGFILTER,D3DTEXF_LINEAR)) &&
+            SUCCEEDED(d->SetSamplerState(7,D3DSAMP_MIPFILTER,D3DTEXF_LINEAR)) &&
+            SUCCEEDED(d->SetSamplerState(7,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP)) &&
+            SUCCEEDED(d->SetSamplerState(7,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP)) &&
+            SUCCEEDED(d->SetSamplerState(7,D3DSAMP_SRGBTEXTURE,FALSE)) &&
+            SUCCEEDED(d->SetTexture(7,image));
     }
-    void lost() {
-        MapModels::release(base);
-        sampled=drawn=false;
-    }
-    ~MapWater() { lost(); MapModels::release(vs); MapModels::release(ps); }
-
-    // Reuse the game's water texture, phase transforms and opacity. Fetch
-    // once per water pass, before replacing any of the native draws.
-    bool capture(IDirect3DDevice9* d) {
-        if (!bound || !ps || !vs) return false;
-        IDirect3DPixelShader9* pixel=nullptr;
-        IDirect3DVertexShader9* vertex=nullptr;
-        bool match=SUCCEEDED(d->GetPixelShader(&pixel)) && pixel==ps &&
-            SUCCEEDED(d->GetVertexShader(&vertex)) && vertex==vs;
-        MapModels::release(pixel);
-        MapModels::release(vertex);
-        if (!match) return false;
-        if (!sampled) {
-            IDirect3DBaseTexture9* image=nullptr;
-            if (FAILED(d->GetTexture(0,&image)) || !image ||
-                FAILED(d->GetVertexShaderConstantF(7,uv,4)) ||
-                FAILED(d->GetPixelShaderConstantF(0,opacity,1))) {
-                MapModels::release(image);
-                lost();
-                return false;
-            }
-            MapModels::release(base);
-            base=image;
-            sampled=true;
-        }
-        return true;
-    }
-    bool bind(IDirect3DDevice9* d) {
-        float values[]={opacity[0],base ? 1.f : 0.f,0,0};
-        if (!base) return SUCCEEDED(d->SetPixelShaderConstantF(5,values,1));
-        d->SetSamplerState(7,D3DSAMP_MINFILTER,D3DTEXF_LINEAR);
-        d->SetSamplerState(7,D3DSAMP_MAGFILTER,D3DTEXF_LINEAR);
-        d->SetSamplerState(7,D3DSAMP_MIPFILTER,D3DTEXF_LINEAR);
-        d->SetSamplerState(7,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP);
-        d->SetSamplerState(7,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
-        d->SetSamplerState(7,D3DSAMP_SRGBTEXTURE,FALSE);
-        return SUCCEEDED(d->SetTexture(7,base)) && SUCCEEDED(d->SetVertexShaderConstantF(9,uv,4)) &&
-            SUCCEEDED(d->SetPixelShaderConstantF(5,values,1)) && SUCCEEDED(d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE));
+    bool bind(IDirect3DDevice9* d) const {
+        const float time[]={elapsed(),0,0,0};
+        return sample(d) && SUCCEEDED(d->SetVertexShaderConstantF(9,layers,2)) &&
+            SUCCEEDED(d->SetVertexShaderConstantF(11,time,1)) &&
+            SUCCEEDED(d->SetPixelShaderConstantF(5,layers+4,1)) &&
+            SUCCEEDED(d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE));
     }
 };

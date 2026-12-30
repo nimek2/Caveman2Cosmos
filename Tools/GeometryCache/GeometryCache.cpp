@@ -112,7 +112,8 @@ bool LandscapeCache::prepareGround(BYTE* scene) {
     d->surface.field.dirty=true;
     const bool ready=d->ground.build(d->actual,d->surface.field,scene);
     MapCoast& coast=d->surface.borders.coast;
-    coast.active=ready && coast.open(d->actual);
+    coast.active=ready && waterEnabled() && coast.open(d->actual);
+    coast.groundOnly=false;
     if (coast.active) coast.sea=*reinterpret_cast<float*>(scene+0x2c);
     return ready;
 }

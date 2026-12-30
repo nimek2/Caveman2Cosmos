@@ -281,8 +281,11 @@ float4 unitPS(float4 tex : TEXCOORD0, float4 color : TEXCOORD1, float2 material 
     float diffuse=saturate(dot(normal,sun.xyz)*rsqrt(max(1e-24,dot(normal,normal))));
     // Preserve the softer contrast of the living unit materials.
     float3 light=lerp(ambient.rgb+direct.rgb*diffuse,1,.55*color.a);
-    clip(max(c.a,material.y)-.39);
-    return float4(lerp(c.rgb,color.rgb,material.y*(1-c.a))*light,1);
+    // Team decals store the player-colour mask in alpha. Ordinary
+    // textures (e.g. a moving propeller) store actual coverage instead.
+    float opacity=max(c.a,material.y);
+    clip(opacity-1./255);
+    return float4(lerp(c.rgb,color.rgb,material.y*(1-c.a))*light,opacity);
 }
 
 

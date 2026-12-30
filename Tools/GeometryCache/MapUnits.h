@@ -1174,7 +1174,10 @@ struct FormationMesh {
         d->SetRenderState(D3DRS_ZENABLE,TRUE);
         d->SetRenderState(D3DRS_ZFUNC,D3DCMP_LESSEQUAL);
         d->SetRenderState(D3DRS_DEPTHBIAS,0);
-        d->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);
+        d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
+        d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
+        d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
+        d->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD);
         d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
         d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
         d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);
@@ -1218,9 +1221,6 @@ struct FormationMesh {
         d->SetVertexDeclaration(markDecl);
         d->SetVertexShader(markVS);
         d->SetPixelShader(markPS);
-        d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
-        d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
-        d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
         d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
         for (Model* m:groups) {
             Group& g=m->group;

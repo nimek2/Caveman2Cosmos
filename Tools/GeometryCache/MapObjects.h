@@ -7,7 +7,7 @@ struct ObjectArt {
         UINT model,stream,texture,first,count,start,faces,stage,material;
     };
     static constexpr UINT stride[]={16,24,40};
-    UINT groups=0, bonuses=0, rows=0, offset=0, ice=0;
+    UINT groups=0, bonuses=0, rows=0, offset=0, networkModels=0, ice=0;
     float sea=64;
     std::vector<Entry> directory;
     std::vector<Draw> draws;
@@ -108,7 +108,7 @@ struct ObjectArt {
             !file.upload(ib,h.indices*2)) return false;
         for (auto& t:textures) if (!file.texture(d,&t)) return false;
         if (!palette(d,file,rows,poses)) return false;
-        const UINT height=64*((offset+16)/16);
+        const UINT height=64*((networkModels+16)/16);
         if (FAILED(d->CreateTexture(64,height,1,D3DUSAGE_DYNAMIC,D3DFMT_R32F,D3DPOOL_DEFAULT,&cuts,nullptr))) return false;
         D3DLOCKED_RECT bits;
         if (FAILED(cuts->LockRect(0,&bits,nullptr,D3DLOCK_DISCARD))) return false;
@@ -129,13 +129,12 @@ struct ObjectArt {
         return 0;
     }
 
-    void select(std::vector<Bucket>& buckets,int x,int y,const DWORD* q,UINT seed) const {
+    void select(Builder& build,int x,int y,const DWORD* q,UINT seed) const {
         UINT id=(q[0]>>8)&255;
         if (id && id<=bonuses) {
             const UINT state=(q[0]&65536) ? ((q[0]&131072) ? 2 : 1) : 0;
             const bool city=(q[0]&262144)!=0;
-            auto& list=buckets[offset+groups*15+3*(id-1)+state].points;
-            list.push_back({x+(city?.81f:.5f),y+(city?.20f:.5f),city?.35f:1.f,
+            build.add(offset+groups*15+3*(id-1)+state,{x+(city?.81f:.5f),y+(city?.20f:.5f),city?.35f:1.f,
                             float((UINT(x)*37+UINT(y)*71)&127)/128,state==2?1.f:0.f});
         }
         // A shared corner may contain up to four different tree varieties.
@@ -155,7 +154,7 @@ struct ObjectArt {
             // across the seam. The full ice tile has eight authored variants.
             if (type==ice) type+=(seed^(seed>>16))%(bits==15 ? 8 : 3);
             if (type<=groups)
-                buckets[offset+15*(type-1)+bits-1].points.push_back({x+1.f,float(y),float(radii),float(clear),0});
+                build.add(offset+15*(type-1)+bits-1,{x+1.f,float(y),float(radii),float(clear),0});
         }
     }
 
@@ -182,10 +181,10 @@ struct ObjectArt {
                        && SUCCEEDED(d->SetRenderState(D3DRS_ALPHAREF,ref))));
     }
 
-    bool draw(IDirect3DDevice9* d,const std::vector<Bucket>& buckets,IDirect3DVertexBuffer9* instances,int wrap) {
+    bool draw(IDirect3DDevice9* d,const std::vector<Bucket>& buckets,int wrap) {
         if (visible.empty()) return true;
         const DWORD sampler=D3DVERTEXTEXTURESAMPLER1;
-        const float poseTime[]={1.f/rows,(GetTickCount()%64000)*.001f,1.f/(64*((offset+16)/16)),sea};
+        const float poseTime[]={1.f/rows,(GetTickCount()%64000)*.001f,1.f/(64*((networkModels+16)/16)),sea};
         if (FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER2,cuts)) ||
             FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER3,network)) ||
             FAILED(d->SetTexture(sampler,poses)) || FAILED(d->SetVertexShaderConstantF(10,poseTime,1)) ||
@@ -213,9 +212,7 @@ struct ObjectArt {
             }
             if (material!=part.material && !setMaterial(d,material=part.material)) return false;
             if (tex!=part.texture) d->SetTexture(1,textures[tex=part.texture]);
-            if (FAILED(d->SetStreamSource(1,instances,b.first*sizeof(Instance),sizeof(Instance))) ||
-                FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(b.points.size()))) ||
-                FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,part.first,0,part.count,part.start,part.faces))) return false;
+            if (!b.draw(d,part.first,part.count,part.start,part.faces)) return false;
         }
         return true;
     }

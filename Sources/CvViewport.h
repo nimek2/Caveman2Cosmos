@@ -40,6 +40,7 @@ namespace LandscapeOverlays
 	void deferUnitRelease(const CvUnit& unit);
 	void clearSavedModels();
 	void invalidateSurface(const CvPlot& plot, bool heights = false);
+	void invalidateBridges();
 	bool surfaceRoute(RouteTypes type);
 	bool surfaceRivers();
 	bool surfaceTileArt(const CvPlot& plot);

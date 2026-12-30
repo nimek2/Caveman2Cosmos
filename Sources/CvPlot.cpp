@@ -10338,6 +10338,16 @@ void CvPlot::setRevealedOwner(TeamTypes eTeam, PlayerTypes eNewValue)
 		if (eTeam == GC.getGame().getActiveTeam())
 		{
 			LandscapeOverlays::invalidateSurface(*this);
+			// The other endpoint can own a crossing affected by this team's technology.
+			if (LandscapeOverlays::surfaceRivers() && getRiverCrossingCount())
+			{
+				for (int i = 4; i < NUM_DIRECTION_TYPES; ++i)
+				{
+					if (!isRiverCrossing((DirectionTypes)i)) continue;
+					const CvPlot* other = plotDirection(getX(), getY(), (DirectionTypes)i);
+					if (other) LandscapeOverlays::invalidateSurface(*other);
+				}
+			}
 			updateMinimapColor();
 
 			if (GC.IsGraphicsInitialized())
@@ -10520,6 +10530,7 @@ void CvPlot::updateRiverCrossing(DirectionTypes eIndex)
 		}
 
 		m_abRiverCrossing[eIndex] = bValid;
+		LandscapeOverlays::invalidateSurface(*this);
 		WorkerRoadHops::invalidate();
 
 		changeRiverCrossingCount(isRiverCrossing(eIndex) ? 1 : -1);

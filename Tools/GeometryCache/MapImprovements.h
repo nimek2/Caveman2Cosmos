@@ -1,6 +1,6 @@
 #pragma once
 // Included in MapModels. Placement keys are absolute map indices. Camera
-// changes only append instances to the same batches as the other AMR art.
+// changes select ranges from the same buffers as the other AMR art.
 struct Improvements {
     struct Entry { char tag[96]; UINT first,count,moving; };
     struct Draw { UINT model,start,faces,state; };
@@ -152,9 +152,9 @@ struct Improvements {
             if (!strcmp(models[wonders[i]].tag+8,tag)) return i+1;
         return 0;
     }
-    void selectWonder(std::vector<Bucket>& buckets,UINT id,float x,float y,float sea) const {
+    void selectWonder(Builder& build,UINT id,float x,float y,float sea) const {
         if (id && id<=wonders.size())
-            buckets[offset+wonders[id-1]].points.push_back({x,y,0,0,sea});
+            build.add(offset+wonders[id-1],{x,y,0,0,sea});
     }
 
     UINT clearance(UINT key) const {
@@ -165,7 +165,7 @@ struct Improvements {
         return cut<0 ? 0 : (std::min)(cut/2+1,63);
     }
 
-    void select(std::vector<Bucket>& buckets,UINT key,float x,float y) const {
+    void select(Builder& build,UINT key,float x,float y) const {
         auto it=sites.find(key);
         if (it==sites.end()) return;
         const Site& a=it->second;
@@ -179,10 +179,10 @@ struct Improvements {
                 const UINT role=a.bank==9 ? 3 : a.bank>4 ? 2 : 1;
                 flags+=role*512;
             }
-            buckets[offset+id-1].points.push_back({x+layout.x,y+layout.y,rotation,float(flags),0});
+            build.add(offset+id-1,{x+layout.x,y+layout.y,rotation,float(flags),0});
         }
         auto part=[&](const FarmLayouts::Piece& p) {
-            buckets[offset+p.model-1].points.push_back({x+p.x/16384.f,y+p.y/16384.f,
+            build.add(offset+p.model-1,{x+p.x/16384.f,y+p.y/16384.f,
                                                         p.turn*45.f,float(a.flags),1});
         };
         for (auto& p:layout.pieces) part(p);
@@ -190,17 +190,17 @@ struct Improvements {
         if (farm.overlay) part({0,0,farm.overlay,0,0});
         if (farm.count) {
             const Instance field={x,y,float(farm.fields-farms.pieces),float(farm.count),float(farm.banks)};
-            buckets[crops].points.push_back(field);
-            if (farm.corn) buckets[crops+1].points.push_back(field);
+            build.add(crops,field);
+            if (farm.corn) build.add(crops+1,field);
         }
     }
     void prepare(const std::vector<Bucket>& buckets) {
         visible.clear();
         for (UINT i=0;i<draws.size();++i)
-            if (!buckets[offset+draws[i].model-1].points.empty()) visible.push_back(i);
+            if (!buckets[offset+draws[i].model-1].empty()) visible.push_back(i);
     }
-    bool draw(IDirect3DDevice9* d,const ObjectArt& art,const std::vector<Bucket>& buckets,IDirect3DVertexBuffer9* instances) {
-        if (visible.empty() && buckets[crops].points.empty()) return true;
+    bool draw(IDirect3DDevice9* d,const ObjectArt& art,const std::vector<Bucket>& buckets) {
+        if (visible.empty() && buckets[crops].empty()) return true;
         const DWORD clock=GetTickCount();
         const float time[]={1.f/rows,(clock%64000)*.001f,1.f/height,(clock%4096000)/4096000.f};
         if (FAILED(d->SetTexture(1,atlas)) || FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER1,poses))
@@ -211,28 +211,24 @@ struct Improvements {
             d->SetSamplerState(s,D3DSAMP_MAGFILTER,D3DTEXF_POINT);
             d->SetSamplerState(s,D3DSAMP_MIPFILTER,D3DTEXF_NONE);
         }
-        auto bind=[&](const Bucket& b) {
-            return SUCCEEDED(d->SetStreamSource(1,instances,b.first*sizeof(Instance),sizeof(Instance)))
-                && SUCCEEDED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(b.points.size())));
-        };
         d->SetRenderState(D3DRS_DEPTHBIAS,0);
-        if (!buckets[crops].points.empty()) {
+        if (!buckets[crops].empty()) {
             if (FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER2,leaves)) || FAILED(d->SetVertexShader(vertex[3]))
                 || FAILED(d->SetIndices(order)) || FAILED(d->SetVertexDeclaration(cropDecl))
                 || FAILED(d->SetStreamSource(0,slots,0,4))) return false;
             static const UINT states[]={0x038a1200,0x03461200,0x010512ed};
             for (UINT pass=0;pass<3;++pass) {
                 const Bucket& b=buckets[crops+(pass!=0)];
-                if (b.points.empty()) continue;
+                if (b.empty()) continue;
                 const UINT count=width[pass]*maxSlots;
                 const float desc[]={float(width[pass]),float(pass),0,0};
-                if (!ObjectArt::setMaterial(d,states[pass]) || !bind(b)
+                if (!ObjectArt::setMaterial(d,states[pass])
                     || FAILED(d->SetVertexShaderConstantF(9,desc,1))
-                    || FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,count,0,count/3))) return false;
+                    || !b.draw(d,0,count,0,count/3)) return false;
             }
         }
         if (FAILED(d->SetIndices(ib))) return false;
-        UINT stream=~0u,shader=~0u,state=~0u,last=0;
+        UINT stream=~0u,shader=~0u,state=~0u;
         for (UINT i:visible) {
             const Draw& p=draws[i];
             const Entry& model=models[p.model-1];
@@ -244,8 +240,7 @@ struct Improvements {
             }
             if (shader!=vs && FAILED(d->SetVertexShader(vertex[shader=vs]))) return false;
             if (state!=p.state && !ObjectArt::setMaterial(d,state=p.state)) return false;
-            if (last!=p.model && !bind(buckets[offset+(last=p.model)-1])) return false;
-            if (FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,model.first,0,model.count,p.start,p.faces))) return false;
+            if (!buckets[offset+p.model-1].draw(d,model.first,model.count,p.start,p.faces)) return false;
         }
         return true;
     }

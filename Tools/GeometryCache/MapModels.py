@@ -122,6 +122,28 @@ def catalogue(assets):
     for i, cell in enumerate(table):
         if not cell and (i >= 256 or i % 16):
             raise ValueError(('uncovered connections', i))
+    # The XML maps dense junctions (including N E S W) to D02, whose
+    # actual exits are all diagonal. A span at a cardinal edge then has no
+    # approach. Use the installed T and + junctions for each road family.
+    for style in range(1, len(STYLES)+1):
+        first = style*256
+        stem = re.sub(r'd02(?:-\d+)?\.nif$', '', table[first+85][0][0])
+        tee = variants.get(stem+'c05.nif')
+        cross = variants.get(stem+'d01.nif')
+        if not tee or not cross:
+            continue
+        table[first+85] = [(path, 0) for path in cross]
+        for turn in range(4):
+            # C05 is authored W N E. Rotate clockwise in route space.
+            shift = 2*turn
+            mask = ((21 >> shift) | (21 << (8-shift))) & 255
+            table[first+mask] = [(path, turn) for path in tee]
+        for mask in range(256):
+            # A diagonal with either orthogonal link already has a route
+            # via the neighbouring bank. Match the span ownership rule.
+            sides = mask & 0x55
+            redundant = (sides << 1) | (sides >> 1) | ((sides & 1) << 7)
+            table[first+mask] = table[first+(mask & ~redundant)]
     return table
 
 
@@ -168,8 +190,17 @@ def compile_models(bts, mod, output):
     paths = sorted({path for cell in table for path, _ in cell})
     textures, shapes, vertices, indices = [], [], bytearray(), bytearray()
     outlets = {}
+    network = len(paths)
+    misc = 'XML/Art/CIV4ArtDefines_Misc.xml'
+    xml = next(root/misc for root in assets.roots if (root/misc).is_file())
+    art = {field(node, 'Type'): node for node in ET.parse(xml).findall('.//{*}MiscArtInfo')}
+    scales = []
+    for name in ('ROUTE_BRIDGE', 'RAILROAD_BRIDGE', 'ROUTE_DOCK'):
+        paths.append(key(field(art[name], 'Path')))
+        scales.append(float(field(art[name], 'fScale')))
 
     for model, path in enumerate(paths):
+        crossing = model >= network
         river = '/rivers/' in path
         data = N.Data()
         data.read(io.BytesIO(assets.read(path)))
@@ -192,11 +223,19 @@ def compile_models(bts, mod, output):
             detail = index(p.detail_texture) if p.detail_texture.source else base
             kind = (1 if detail != base else 0) if river else 2
             first = len(vertices)//24
-            matrix = obj.get_transform()
+            if crossing:
+                kind = 3 + model - network
+            matrix = obj.get_transform(data.roots[0]) if crossing else obj.get_transform()
             colours = obj.data.vertex_colors
             edge = []
             for j, (point, uv) in enumerate(zip(obj.data.vertices, obj.data.uv_sets[0])):
                 v = point * matrix
+                if crossing:
+                    v *= scales[model-network]
+                # The road T mesh ends at +85 on its east arm, five units
+                # short of the tile edge. Extend only that terminal pair.
+                if path.endswith('/roadc05.nif') and abs(v.x-85) < .01:
+                    v.x = 90
                 rgba = 0xffffffff
                 if colours:
                     c = colours[j]
@@ -224,10 +263,12 @@ def compile_models(bts, mod, output):
         for path, turn in cell:
             choices.extend(struct.pack('<HBB', paths.index(path), turn, rotate(outlets.get(path, 0), turn)))
     with output.open('wb') as f:
-        f.write(struct.pack('<4s6I', b'AMR2', len(paths), len(shapes), len(textures),
+        f.write(struct.pack('<4s6I', b'AMR3', len(paths), len(shapes), len(textures),
                             len(choices)//4, len(vertices)//24, len(indices)//2))
         f.write(ranges + choices)
-        for shape in sorted(shapes):
+        # The animated riverbed covers road decals up to the actual banks.
+        # The three span models sit on top of both passes.
+        for shape in sorted(shapes, key=lambda s: (-1 if s[0] == 2 else s[0], s)):
             f.write(struct.pack('<8I2f', *shape))
         f.write(vertices)
         f.write(indices)
@@ -235,7 +276,8 @@ def compile_models(bts, mod, output):
             f.write(texture(assets.read(name)))
     print(len(paths), 'models,', len(shapes), 'meshes,', len(textures), 'textures,',
           sum(bool(s[8] or s[9]) for s in shapes), 'animated meshes,', output.stat().st_size, 'bytes')
-    return len(paths), shapes, vertices, indices, textures
+    # Preserve existing network IDs and the tree-cut and border atlas layout.
+    return network, [s for s in shapes if s[0] < 3], vertices, indices, textures
 
 
 if __name__ == '__main__':

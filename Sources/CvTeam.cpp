@@ -3420,6 +3420,7 @@ void CvTeam::changeBridgeBuildingCount(int iChange)
 
 		if (GC.IsGraphicsInitialized())
 		{
+			LandscapeOverlays::invalidateBridges();
 			gDLL->getEngineIFace()->MarkBridgesDirty();
 		}
 	}

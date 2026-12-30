@@ -87,7 +87,43 @@ struct MapModels {
         bool operator==(const Block& b) const { return x==b.x && y==b.y; }
     };
     struct Instance { float x,y,c,s,flow; };
-    struct Bucket { UINT first=0; std::vector<Instance> points; };
+    // The CPU keeps block ranges, never a second copy of world placements.
+    struct Slice { IDirect3DVertexBuffer9* vb; UINT first,count; };
+    struct Bucket {
+        std::vector<Slice> slices;
+        bool empty() const { return slices.empty(); }
+        void append(IDirect3DVertexBuffer9* vb,UINT first,UINT count) {
+            if (!empty() && slices.back().vb==vb && slices.back().first+slices.back().count==first)
+                slices.back().count+=count;
+            else slices.push_back({vb,first,count});
+        }
+        bool draw(IDirect3DDevice9* d,UINT base,UINT vertices,UINT start,UINT faces) const {
+            for (const Slice& s:slices) {
+                if (FAILED(d->SetStreamSource(1,s.vb,s.first*sizeof(Instance),sizeof(Instance))) ||
+                    FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|s.count)) ||
+                    FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,base,0,vertices,start,faces))) return false;
+            }
+            return true;
+        }
+    };
+    struct Builder {
+        struct Item { WORD model,block; Instance point; };
+        std::vector<Item> items;
+        WORD block=0;
+        void add(UINT model,Instance point) { items.push_back({WORD(model),block,point}); }
+    };
+    // 8x8 terrain patches per buffer. Sorting by model, then by patch
+    // lets neighbouring visible patches share a single instanced draw.
+    struct Page {
+        // Four bytes per nonempty model/patch. The running sum of counts
+        // gives the stream offset, including for skipped patches.
+        struct Run { WORD model; BYTE block,count; };
+        IDirect3DVertexBuffer9* vb=nullptr;
+        std::vector<Run> runs;
+        UINT64 wet=0,visible=0;
+        bool dirty=true;
+    };
+    std::map<std::pair<int,int>,Page> pages;
     struct File {
         HANDLE h=INVALID_HANDLE_VALUE;
         ~File() { if (h!=INVALID_HANDLE_VALUE) CloseHandle(h); }
@@ -143,7 +179,7 @@ struct MapModels {
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
     IDirect3DVertexDeclaration9* layout=nullptr;
-    IDirect3DVertexBuffer9 *vertices=nullptr,*instances=nullptr;
+    IDirect3DVertexBuffer9* vertices=nullptr;
     IDirect3DIndexBuffer9* indices=nullptr;
     std::vector<IDirect3DTexture9*> textures;
     std::vector<Shape> shapes;
@@ -152,7 +188,8 @@ struct MapModels {
     std::vector<Bucket> buckets;
     std::vector<Block> blocks,previous;
     std::vector<DWORD> map;
-    UINT capacity=0;
+    UINT networkModels=0;
+    bool spans=false,primed=false;
     int w=0,h=0,wrap=0;
     float scale=0,matrix[28]={};
     bool active=false;
@@ -169,9 +206,11 @@ struct MapModels {
         improvements.lost();
         networkDirty=true;
         release(vs); release(ps); release(layout);
-        release(vertices); release(instances); release(indices);
+        release(vertices); release(indices);
         for (auto& t:textures) release(t);
-        capacity=0;
+        for (auto& page:pages) release(page.second.vb);
+        pages.clear();
+        primed=false;
         previous.clear();
         blocks.clear();
     }
@@ -180,7 +219,9 @@ struct MapModels {
     bool load(IDirect3DDevice9* d) {
         File file;
         struct { char magic[4]; UINT models,parts,images,variants,points,indexCount; } head;
-        if (!file.open(L"C2CMapModels.bin") || !file.read(&head,sizeof(head)) || memcmp(head.magic,"AMR2",4) ||
+        if (!file.open(L"C2CMapModels.bin") || !file.read(&head,sizeof(head))) return false;
+        spans=!memcmp(head.magic,"AMR3",4);
+        if ((!spans && memcmp(head.magic,"AMR2",4)) || (spans && head.models<=3) ||
             !head.models || head.models>4096 || !head.parts || head.parts>8192 ||
             !head.images || head.images>128 || !head.variants || head.variants>65535 ||
             !head.points || head.points>1048576 || !head.indexCount || head.indexCount>4194304) return false;
@@ -192,15 +233,16 @@ struct MapModels {
         ranges.resize(13*256);
         choices.resize(head.variants);
         shapes.resize(head.parts);
+        networkModels=head.models-(spans ? 3 : 0);
         buckets.resize(head.models);
         textures.resize(head.images);
         if (!file.read(ranges.data(),ranges.size()*sizeof(Range)) ||
             !file.read(choices.data(),choices.size()*sizeof(Choice)) ||
             !file.read(shapes.data(),shapes.size()*sizeof(Shape))) return false;
         for (const Range& r:ranges) if (r.first+r.count>head.variants) return false;
-        for (const Choice& c:choices) if (c.model>=head.models || c.turn>=4) return false;
+        for (const Choice& c:choices) if (c.model>=networkModels || c.turn>=4) return false;
         for (const Shape& s:shapes) {
-            if (s.kind>2 || s.base>=head.images || s.detail>=head.images || s.model>=head.models ||
+            if (s.kind>(spans ? 5u : 2u) || s.base>=head.images || s.detail>=head.images || s.model>=head.models ||
                 s.first>=head.points || s.vertices>head.points-s.first ||
                 s.start>=head.indexCount || s.faces>(head.indexCount-s.start)/3) return false;
         }
@@ -233,6 +275,7 @@ struct MapModels {
         }
         if (!objects.active && !objects.attempted) {
             objects.offset=buckets.size();
+            objects.networkModels=networkModels;
             objects.attempted=true;
             if (objects.offset<=1023 && objects.open(d)) {
                 objects.active=true;
@@ -253,10 +296,30 @@ struct MapModels {
         if (!active) return;
         for (int i=0;i<w*h;++i) {
             DWORD cell=cells[i]&0xffffff00;
-            if (cell!=map[i]) { map[i]=cell; previous.clear(); networkDirty=true; }
+            const DWORD diff=cell^map[i];
+            map[i]=cell;
+            // The known bit is used only by the pixel shader. A new bridge
+            // policy or flow direction leaves the footprint atlas unchanged.
+            if (diff&~0x100000u) invalidate(i%w,i/w);
+            if (diff&0x0f0f1000u) networkDirty=true;
         }
     }
 
+    void invalidate(int x,int y) {
+        // Corner groups read the adjacent quadrant. Route links read all
+        // eight neighbours, including copies on a wrapped map boundary.
+        for (auto& entry:pages) {
+            Page& page=entry.second;
+            if (page.dirty) continue;
+            int dx=x-entry.first.first,dy=entry.first.second-y;
+            if (wrap&1) dx=((dx+1)%w+w)%w-1;
+            if (wrap&2) dy=((dy+1)%h+h)%h-1;
+            if (dx>=-1 && dx<=32 && dy>=-1 && dy<=32) {
+                page.dirty=true;
+                if (page.visible) previous.clear();
+            }
+        }
+    }
     DWORD cell(int x,int y,bool art=false) const {
         if (UINT(x)>=UINT(w)) {
             if (!(wrap&1)) return 0;
@@ -271,47 +334,68 @@ struct MapModels {
         const DWORD value=objects.cells[key];
         return value | ((value&(1u<<20)) ? improvements.clearance(key)<<21 : 0);
     }
-    UINT place(UINT slot,UINT seed,float x,float y,UINT flow,bool emit) {
+    UINT place(UINT slot,UINT seed,float x,float y,UINT flow,Builder* build) {
         const Range& r=ranges[slot];
         if (!r.count) return 0;
         const Choice& c=choices[r.first+seed%r.count];
-        if (!emit) return 4u*(c.model+1)+c.turn;
+        if (!build) return 4u*(c.model+1)+c.turn;
         static const float cosine[]={1,0,-1,0}, sine[]={0,1,0,-1};
         const float dir=flow && c.outlet && !(flow&c.outlet) ? -1.f : 1.f;
-        buckets[c.model].points.push_back({x,y,cosine[c.turn],sine[c.turn],dir});
+        build->add(c.model,{x,y,cosine[c.turn],sine[c.turn],dir});
         return 0;
     }
     static bool rail(UINT type) { return type==5 || (type>=7 && type<=11); }
     // Encode both NIF indices and quarter turns in one exact 24-bit value.
     // Use the very same variant selection for the draw and tree clearance.
-    UINT select(int x,int y,bool emit=true) {
+    UINT select(int x,int y,Builder* build) {
         // Choose the same variant on both copies of a wrapped seam.
         UINT seed=UINT((x%w+w)%w)*73856093u ^ UINT((y%h+h)%h)*19349663u;
         DWORD data=cell(x,y);
-        if (emit && objects.active && !objects.cells.empty()) {
+        if (build && objects.active && !objects.cells.empty()) {
             DWORD q[]={cell(x,y,true),cell(x+1,y,true),cell(x+1,y-1,true),cell(x,y-1,true)};
             if ((q[0]>>27) && improvements.active)
-                improvements.selectWonder(buckets,q[0]>>27,x+.5f,y+.5f,(data&4096) ? objects.sea : -1.f);
+                improvements.selectWonder(*build,q[0]>>27,x+.5f,y+.5f,(data&4096) ? objects.sea : -1.f);
             if ((q[0] & (1u<<20)) && improvements.active)
-                improvements.select(buckets,((y%h+h)%h)*w+(x%w+w)%w,x+.5f,y+.5f);
-            if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(buckets,x,y,q,seed);
+                improvements.select(*build,((y%h+h)%h)*w+(x%w+w)%w,x+.5f,y+.5f);
+            if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(*build,x,y,q,seed);
         }
         UINT packed=0;
-        UINT arms=(data>>16)&15, style=data>>24;
+        UINT arms=(data>>16)&15, style=(data>>24)&15;
         if (!arms && !style) return 0;
         if (arms) {
             UINT sea=((data>>12)&1) | ((cell(x+1,y)>>11)&2) |
                      ((cell(x+1,y-1)>>10)&4) | ((cell(x,y-1)>>9)&8);
-            packed=place(16*sea+arms,seed,x+1.f,float(y),(data>>8)&15,emit);
+            packed=place(16*sea+arms,seed,x+1.f,float(y),(data>>8)&15,build);
         }
         if (style && style<=12) {
             static const int dx[]={1,1,0,-1,-1,-1,0,1}, dy[]={0,1,1,1,0,-1,-1,-1};
             UINT mask=0;
             for (int j=0;j<8;++j) {
-                UINT neighbor=cell(x+dx[j],y+dy[j])>>24;
+                UINT neighbor=(cell(x+dx[j],y+dy[j])>>24)&15;
                 if (neighbor && (!rail(style) || rail(neighbor))) mask|=1<<j;
             }
-            packed|=place(256*style+mask,seed,x+.5f,y+.5f,0,emit)<<12;
+            packed|=place(256*style+mask,seed,x+.5f,y+.5f,0,build)<<12;
+            const UINT flags=(data>>28)|((data>>17)&112)|((data>>6)&128);
+            if (build && spans && flags) {
+                // N, NE, E, SE own the crossing once, including at the seam.
+                for (int i=0;i<4;++i) {
+                    const UINT mode=(flags>>(2*i))&3;
+                    if (!mode) continue;
+                    const int j=(2-i)&7;
+                    const UINT other=(cell(x+dx[j],y+dy[j])>>24)&15;
+                    if (!other) continue;
+                    // A connected L turn already supplies a bank crossing.
+                    if ((i&1) && ((cell(x+1,y)|cell(x,y+dy[j]))&0x0f000000)) continue;
+                    const float k=(i&1) ? .70710678f : 1.f;
+                    Instance point={x+.5f+dx[j]*.5f,y+.5f+dy[j]*.5f,dx[j]*k,-dy[j]*k,1.f};
+                    if (mode==1) build->add(networkModels+(rail(style)&&rail(other)),point);
+                    else {
+                        build->add(networkModels+2,point);
+                        point.c=-point.c; point.s=-point.s;
+                        build->add(networkModels+2,point);
+                    }
+                }
+            }
         }
         return packed;
     }
@@ -323,45 +407,85 @@ struct MapModels {
         if (FAILED(objects.network->LockRect(0,&out,nullptr,D3DLOCK_DISCARD))) return false;
         for (int y=0;y<h;++y) {
             float* row=reinterpret_cast<float*>(static_cast<BYTE*>(out.pBits)+out.Pitch*y);
-            for (int x=0;x<w;++x) row[x]=float(select(x,y,false));
+            for (int x=0;x<w;++x) row[x]=float(select(x,y,nullptr));
         }
         return SUCCEEDED(objects.network->UnlockRect(0));
     }
 
+    bool buildPage(IDirect3DDevice9* d,Page& page,int left,int top,Builder& build) {
+        build.items.clear();
+        page.wet=0;
+        for (WORD patch=0;patch<64;++patch) {
+            const int bx=left+4*(patch%8),by=top-4*(patch/8);
+            if (bx>w-1 || by<0) continue;
+            build.block=patch;
+            for (int j=0;j<4;++j) for (int i=0;i<4;++i) {
+                if (cell(bx+i,by-j)&0x1000) page.wet|=1ull<<patch;
+                select(bx+i,by-j,&build);
+            }
+        }
+        release(page.vb);
+        page.runs.clear();
+        auto& items=build.items;
+        if (!items.empty()) {
+            std::stable_sort(items.begin(),items.end(),[](const Builder::Item& a,const Builder::Item& b) {
+                return a.model<b.model;
+            });
+            if (FAILED(d->CreateVertexBuffer(UINT(items.size()*sizeof(Instance)),D3DUSAGE_WRITEONLY,
+                    0,D3DPOOL_DEFAULT,&page.vb,nullptr))) return false;
+            void* dst;
+            if (FAILED(page.vb->Lock(0,0,&dst,0))) return false;
+            for (UINT i=0;i<items.size();++i) {
+                const auto& item=items[i];
+                static_cast<Instance*>(dst)[i]=item.point;
+                if (!i || items[i-1].model!=item.model || items[i-1].block!=item.block || page.runs.back().count==255)
+                    page.runs.push_back({item.model,BYTE(item.block),0});
+                ++page.runs.back().count;
+            }
+            if (FAILED(page.vb->Unlock())) return false;
+        }
+        page.dirty=false;
+        return true;
+    }
+
     bool prepare(IDirect3DDevice9* d) {
-        if (previous==blocks) return true;
-        previous.clear();
         if (objects.active && networkDirty) {
             if (!uploadNetwork(d)) objects.lost();
             networkDirty=false;
         }
-        for (auto& b:buckets) b.points.clear();
-        wet=false;
-        for (Block p:blocks)
-            for (int j=0;j<4;++j) for (int i=0;i<4;++i) {
-                if (!wet && (cell(p.x+i,p.y-j)&0x1000)) wet=true;
-                select(p.x+i,p.y-j);
-            }
-        UINT count=0;
-        for (auto& b:buckets) { b.first=count; count+=b.points.size(); }
-        if (count>capacity) {
-            release(instances);
-            capacity=0;
-            const UINT n=(count+255)&~255u;
-            if (FAILED(d->CreateVertexBuffer(n*sizeof(Instance),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,
-                0,D3DPOOL_DEFAULT,&instances,nullptr))) return false;
-            capacity=n;
+        // Install all regions once at map handover, after the object mask
+        // arrives. Even the first jump to a distant plot can reuse its VB.
+        const bool prime=!primed && (!objects.active || !objects.cells.empty());
+        if (prime) {
+            for (int y=h;y>=0;y-=32) for (int x=-1;x<w;x+=32)
+                pages.try_emplace(std::make_pair(x,y));
+            primed=true;
         }
-        if (count) {
-            void* dst;
-            if (FAILED(instances->Lock(0,count*sizeof(Instance),&dst,D3DLOCK_DISCARD))) return false;
-            for (const auto& b:buckets) if (!b.points.empty())
-                memcpy(static_cast<Instance*>(dst)+b.first,b.points.data(),sizeof(Instance)*b.points.size());
-            if (FAILED(instances->Unlock())) return false;
+        if (!prime && previous==blocks) return true;
+        previous.clear();
+        for (auto& b:buckets) b.slices.clear();
+        for (auto& e:pages) e.second.visible=0;
+        for (Block p:blocks) {
+            const int dx=(p.x+1)&28,dy=(h-p.y)&28;
+            pages[{p.x-dx,p.y+dy}].visible|=1ull<<(2*dy+dx/4);
+        }
+        Builder build;
+        wet=false;
+        for (auto& e:pages) {
+            Page& page=e.second;
+            if (!page.visible && !prime) continue;
+            if (page.dirty && !buildPage(d,page,e.first.first,e.first.second,build)) return false;
+            if (!page.visible) continue;
+            if (page.wet&page.visible) wet=true;
+            UINT first=0;
+            for (const Page::Run& r:page.runs) {
+                if (page.visible&(1ull<<r.block)) buckets[r.model].append(page.vb,first,r.count);
+                first+=r.count;
+            }
         }
         objects.visible.clear();
         if (objects.active) for (UINT i=0;i<objects.draws.size();++i)
-            if (!buckets[objects.offset+objects.draws[i].model].points.empty()) objects.visible.push_back(i);
+            if (!buckets[objects.offset+objects.draws[i].model].empty()) objects.visible.push_back(i);
         if (improvements.active) improvements.prepare(buckets);
         previous=blocks;
         return true;
@@ -387,7 +511,7 @@ struct MapModels {
 
     bool render(IDirect3DDevice9* d,const MapHeights& field) {
         if (!prepare(d)) return false;
-        if (!instances) return true;
+        if (blocks.empty()) return true;
         const float grid[]={float(w),float(h),scale,(GetTickCount()%60000)*0.001f};
         const float inv[]={1.f/field.tw,1.f/field.th,(wrap&1)?1.f:0.f,(wrap&2)?1.f:0.f};
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;
@@ -407,7 +531,7 @@ struct MapModels {
         // Draw fields over terrain before the translucent river and road
         // passes. Those passes test depth but do not write it.
         if (objects.active && improvements.active) {
-            if (!improvements.draw(d,objects,buckets,instances)) improvements.lost();
+            if (!improvements.draw(d,objects,buckets)) improvements.lost();
             d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
             d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
             d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
@@ -423,7 +547,7 @@ struct MapModels {
         float material[4]={};
         for (const auto& s:shapes) {
             const Bucket& b=buckets[s.model];
-            if (b.points.empty()) continue;
+            if (b.empty()) continue;
             if (base!=s.base) d->SetTexture(1,textures[base=s.base]);
             if (detail!=s.detail) d->SetTexture(2,textures[detail=s.detail]);
             if (kind!=s.kind || material[0]!=s.drift[0] || material[1]!=s.drift[1]) {
@@ -432,14 +556,13 @@ struct MapModels {
                 d->SetVertexShaderConstantF(9,material,1);
                 d->SetPixelShaderConstantF(1,material,1);
                 const bool foam=kind==1;
+                d->SetRenderState(D3DRS_ZWRITEENABLE,kind>=3);
                 d->SetRenderState(D3DRS_SRCBLEND,foam ? D3DBLEND_ONE : D3DBLEND_SRCALPHA);
                 d->SetRenderState(D3DRS_DESTBLEND,foam ? D3DBLEND_ONE : D3DBLEND_INVSRCALPHA);
             }
-            if (FAILED(d->SetStreamSource(1,instances,b.first*sizeof(Instance),sizeof(Instance))) ||
-                FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(b.points.size()))) ||
-                FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,s.first,0,s.vertices,s.start,s.faces))) return false;
+            if (!b.draw(d,s.first,s.vertices,s.start,s.faces)) return false;
         }
-        if (objects.active && !objects.draw(d,buckets,instances,wrap)) objects.lost();
+        if (objects.active && !objects.draw(d,buckets,wrap)) objects.lost();
         return true;
     }
 };

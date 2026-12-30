@@ -1568,6 +1568,33 @@ namespace LandscapeOverlays
 		}
 	}
 
+	static bool crossingArt = false;
+	static volatile LONG bridgePolicyDirty = 0;
+
+	void invalidateBridges()
+	{
+		if (crossingArt && upload) InterlockedExchange(&bridgePolicyDirty, 1);
+	}
+
+	// Each undirected edge has one owner (N, NE, E, SE). Encode its
+	// river and technology state independently of the far end's route.
+	// The renderer checks both route styles and skips redundant diagonals.
+	static DWORD crossings(const CvPlot& p)
+	{
+		const PlayerTypes viewer = GC.getGame().getActivePlayer();
+		if (viewer == NO_PLAYER || !p.getRiverCrossingCount()) return 0;
+		DWORD flags = 0;
+		for (int i = 0; i < 4; ++i)
+		{
+			if (!p.isRiverCrossing((DirectionTypes)i)) continue;
+			CvPlot* other = plotDirection(p.getX(), p.getY(), (DirectionTypes)i);
+			if (other) flags |= (p.shouldDisplayBridge(other, viewer) ? 1u : 2u) << (2*i);
+		}
+		// Unused bits of style, river arms and flow. MapSurface strips
+		// these before the shared fog and terrain texture is sampled.
+		return ((flags & 15) << 28) | ((flags & 112) << 17) | ((flags & 128) << 6);
+	}
+
 	static DWORD surfaceCell(const CvPlot& p, TeamTypes team)
 	{
 		if (!p.isRevealed(team, true)) return 0;
@@ -1581,7 +1608,8 @@ namespace LandscapeOverlays
 		const DWORD style = routeStyle(p.getRevealedRouteType(team, true));
 		const bool visible = p.isVisible(team, true);
 		const DWORD state = borders ? ((visible ? 128 : 0) | DWORD(p.getRevealedOwner(team, true)+1)) : (visible ? 255 : 0);
-		return (style << 24) | ((16 | arms) << 16) | (flow << 8) | state;
+		return (style << 24) | ((16 | arms) << 16) | (flow << 8) | state
+			| (style && crossingArt ? crossings(p) : 0);
 	}
 
 	static void updateSurface(const CvMap& map)
@@ -1596,7 +1624,8 @@ namespace LandscapeOverlays
 		if (finishWonders) pendingWonders = false;
 		const bool handover = ready != artReady || improvements != improvementsReady || finishWonders;
 		improvementsReady = improvements;
-		if (!handover && !surfaceDirty && team == surfaceTeam && debug == surfaceDebug) return;
+		const bool policy = InterlockedExchange(&bridgePolicyDirty, 0) != 0;
+		if (!handover && !policy && !surfaceDirty && team == surfaceTeam && debug == surfaceDebug) return;
 		InterlockedExchange(&surfaceDirty, 0);
 		const bool rebuild = team != surfaceTeam || debug != surfaceDebug || cells.size() != map.numPlots() || handover;
 		surfaceTeam = team;
@@ -1614,12 +1643,21 @@ namespace LandscapeOverlays
 		unsigned first = cells.size(), last = 0;
 		for (unsigned block = 0; block < changed.size(); ++block)
 		{
-			if (!rebuild && !changed[block]) continue;
+			if (!rebuild && !policy && !changed[block]) continue;
 			const unsigned bits = rebuild ? ~0u : unsigned(InterlockedExchange(&changed[block], 0));
 			for (unsigned j = 0; j < 32 && block*32+j < cells.size(); ++j)
 			{
 				const unsigned i = block*32+j;
-				if (!(bits & (1u << j))) continue;
+				if (!(bits & (1u << j)))
+				{
+					if (policy && (cells[i] >> 24))
+					{
+						const DWORD next = surfaceCell(*map.plotByIndex(i), team);
+						if (next != cells[i]) maskOnly = false;
+						cells[i] = next;
+					}
+					continue;
+				}
 				const CvPlot& plot = *map.plotByIndex(i);
 				const DWORD oldCell = cells[i];
 				cells[i] = surfaceCell(plot, team);
@@ -1927,7 +1965,9 @@ namespace LandscapeOverlays
 			RollingTerrainMaterials::ground = NULL;
 		improvementArt = reinterpret_cast<ImprovementArt>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapImprovements1"));
 		objectArt = reinterpret_cast<ObjectArt>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapObjects1"));
-		upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface2"));
+		upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface3"));
+		crossingArt = upload != NULL;
+		if (!upload) upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface2"));
 		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? RollingCameraScroll::compatibleImage() : NULL;
 		const BYTE lookup[] = { 0x6A, 0x01, 0x51, 0x8B, 0xC8, 0xFF, 0x15, 0x58, 0x29, 0xBC, 0x00, 0x83, 0xF8, 0xFF };
 		if (image && !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup)))

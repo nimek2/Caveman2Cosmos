@@ -177,6 +177,12 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
     return d->surface.update(d->actual,width,height,scale,wrap,cells);
 }
 
+// Version 3 adds crossing flags in formerly unused bits of each cell.
+extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface3(
+    UINT width,UINT height,float scale,UINT wrap,const DWORD* cells) {
+    return C2CMapSurface2(width,height,scale,wrap,cells);
+}
+
 extern "C" __declspec(dllexport) bool __cdecl C2CMapCities1(int x,int y,const MapCities::Selection* selection) {
     Device* d=surfaceDevice;
     if (!d || !enabled) return false;
@@ -223,7 +229,7 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapImprovements1(
     if (!models.active || !models.objects.active || !models.improvements.active) return 0;
     if (x==-1 && y==-1) return 1;
     if (UINT(x)>=UINT(models.w) || UINT(y)>=UINT(models.h)) return 0;
-    models.previous.clear();
+    models.invalidate(x,y);
     return models.improvements.change(y*models.w+x,x,y,tag,type,bonus,era,style,flags,banks,yields);
 }
 
@@ -240,9 +246,10 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapObjects1(
     if (tag) return art.lookup(tag,variety);
     if (data) {
         if (count!=UINT(models.w*models.h)) return 0;
-        if (art.cells.size()!=count || memcmp(data,art.cells.data(),count*sizeof(DWORD))) {
-            art.cells.assign(data,data+count);
-            models.previous.clear();
+        if (art.cells.size()!=count) art.cells.assign(count,0);
+        for (UINT i=0;i<count;++i) if (art.cells[i]!=data[i]) {
+            art.cells[i]=data[i];
+            models.invalidate(i%models.w,i/models.w);
         }
     }
     return 1;

@@ -52,6 +52,13 @@ struct MapSurface {
     }
     ~MapSurface() { close(); }
 
+    // Keep the original texture layout for terrain, borders, fog and the
+    // procedural fallback. Only MapModels consumes the crossing bits.
+    static void copyMask(void* dst,const DWORD* data,UINT count) {
+        DWORD* out=static_cast<DWORD*>(dst);
+        for (UINT i=0;i<count;++i) out[i]=data[i]&0x0f1f1fffu;
+    }
+
     bool patch(UINT first,const DWORD* data,UINT count) {
         if (!texture || !data || !count || first>=w*h || count>w*h-first) return false;
         const UINT y=first/w,end=(first+count-1)/w;
@@ -61,7 +68,7 @@ struct MapSurface {
         if (FAILED(texture->LockRect(0,&r,&rect,0))) return false;
         for (UINT row=y;row<=end;++row) {
             const UINT x=first%w,n=(std::min)(w-x,count);
-            memcpy(static_cast<BYTE*>(r.pBits)+(row-y)*r.Pitch+(x-rect.left)*4,data,n*4);
+            copyMask(static_cast<BYTE*>(r.pBits)+(row-y)*r.Pitch+(x-rect.left)*4,data,n);
             first+=n; data+=n; count-=n;
         }
         return SUCCEEDED(texture->UnlockRect(0));
@@ -87,7 +94,7 @@ struct MapSurface {
         if (FAILED(texture->LockRect(0,&out,nullptr,0))) { close(); return 0; }
         occupied.resize(w*h);
         for (UINT y=0;y<h;y++) {
-            memcpy(static_cast<BYTE*>(out.pBits)+y*out.Pitch,data+y*w,w*4);
+            copyMask(static_cast<BYTE*>(out.pBits)+y*out.Pitch,data+y*w,w);
             // Each splat covers four quarter plots at a shared corner.
             const UINT below=y ? y-1 : ((wrap&2) ? h-1 : y);
             for (UINT x=0;x<w;x++) {

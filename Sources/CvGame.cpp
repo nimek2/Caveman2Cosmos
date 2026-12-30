@@ -6441,7 +6441,9 @@ void CvGame::doTurn()
 
 	testVictory();
 
-	gDLL->getEngineIFace()->SetDirty(GlobePartialTexture_DIRTY_BIT, true);
+	// AMR draws into the entire globe target. A partial camera would stretch
+	// the changed terrain patches across the whole world.
+	gDLL->getEngineIFace()->SetDirty(LandscapeOverlays::enabled() ? GlobeTexture_DIRTY_BIT : GlobePartialTexture_DIRTY_BIT, true);
 	gDLL->getEngineIFace()->DoTurn();
 
 	PROFILE_END(DOTURN1);

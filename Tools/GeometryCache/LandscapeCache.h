@@ -204,7 +204,15 @@ namespace LandscapeCache {
         if (Grid::active) return;
         reinterpret_cast<void (__stdcall*)(BYTE*)>(composeTerrain)(scene);
     }
+    // This tile-art query is private to the native crest builder. Never
+    // change isWater for terrain, resources, the simulation or picking.
+    static bool coastReady();
+    static int __stdcall coastMask(int x,int y) {
+        if (coastReady()) return 0;
+        return reinterpret_cast<int (__stdcall*)(int,int)>(0x477ec0)(x,y);
+    }
     static const Site groundSites[]={
+        {0x4be239,0x477ec0,"\xb9\xfa\xff\xff\x55\x53","\xf7\xd0\x83\xe0\x0f\x74\x39",UINT(coastMask)},
         {0x4ba764,0x4ba7a0,"\xcc\xcc\x56\x8b\xf1\x56","\x8b\x44\x24\x08\x50\x56\xe8",UINT(buildGrids)},
         {0x4ba76f,0x4bac70,"\x8b\x44\x24\x08\x50\x56","\x8b\x4e\x04\xe8\x74\xcb\x43",UINT(attachGrids)},
         {0x476cd4,composeTerrain,"\x8b\xe8\x53\x83\xc5\x01","\xe8\xb2\xef\x04\x00\x8b\x80",UINT(buildTerrain)},
@@ -279,7 +287,7 @@ namespace LandscapeCache {
     }
 
     static bool installGround() {
-        constexpr UINT pages[]={0x476000,0x477000,0x4ba000};
+        constexpr UINT pages[]={0x476000,0x477000,0x4ba000,0x4be000};
         static const bool hooked=redirectSites(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)),groundSites,pages);
         return hooked;
     }

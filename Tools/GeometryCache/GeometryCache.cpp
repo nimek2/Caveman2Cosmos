@@ -110,7 +110,15 @@ bool LandscapeCache::prepareGround(BYTE* scene) {
     if (!d || d->terrain.disabled) return false;
     Guard guard(d->cs);
     d->surface.field.dirty=true;
-    return d->ground.build(d->actual,d->surface.field,scene);
+    const bool ready=d->ground.build(d->actual,d->surface.field,scene);
+    MapCoast& coast=d->surface.borders.coast;
+    coast.active=ready && coast.open(d->actual);
+    if (coast.active) coast.sea=*reinterpret_cast<float*>(scene+0x2c);
+    return ready;
+}
+
+bool LandscapeCache::coastReady() {
+    return Grid::active && surfaceDevice && surfaceDevice->surface.borders.coast.active;
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapGround1(MapGround::Compose compose,int x,int y) {

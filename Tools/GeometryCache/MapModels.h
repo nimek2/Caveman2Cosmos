@@ -152,7 +152,7 @@ struct MapModels {
     template<class T> static void release(T*& p) { if (p) p->Release(); p=nullptr; }
 #include "MapObjects.h"
     ObjectArt objects;
-    bool networkDirty=true;
+    bool networkDirty=true,wet=false;
     void lost() {
         objects.lost();
         objects.attempted=false;
@@ -317,8 +317,12 @@ struct MapModels {
             networkDirty=false;
         }
         for (auto& b:buckets) b.points.clear();
+        wet=false;
         for (Block p:blocks)
-            for (int j=0;j<4;++j) for (int i=0;i<4;++i) select(p.x+i,p.y-j);
+            for (int j=0;j<4;++j) for (int i=0;i<4;++i) {
+                if (!wet && (cell(p.x+i,p.y-j)&0x1000)) wet=true;
+                select(p.x+i,p.y-j);
+            }
         UINT count=0;
         for (auto& b:buckets) { b.first=count; count+=b.points.size(); }
         if (count>capacity) {

@@ -58,6 +58,10 @@ The same build with `--bts` produces `C2CMapBorders.bin`. Place it beside the ex
 
 AMR uses the active team's revealed owner and visibility in the existing surface mask. The shader reads the four neighbouring owners, chooses the mask for the displayed river variant and places it on the shared terrain grids before native units. Camera movement only submits patch offsets. Fog and ownership changes can update the mask without regenerating model placements. The globe, WorldBuilder and installations without the required caches retain native borders. Minimap ownership still comes from the game.
 
+## AMR shorelines
+
+Build `C2CMapCoast.bin` with the other local caches. The bridge loads the two wave textures and their NIF animation keys. The sea plane shares visible patches with borders. Interpolated terrain height determines where foam meets land. Only the wave-specific tile art query is suppressed on a supported landscape. If the coast pack is absent BtS retains the original waves.
+
 ## Geometry buffer and I/O
 
 The cache accepts unshared, write-only managed buffers matching the terrain grid format. It keeps the original bytes in a temporary file that Windows deletes when the file closes. Stream zero uses up to four independent 1 MiB dynamic vertex buffers in `D3DPOOL_DEFAULT` per device. The bridge creates each buffer on first use. On a miss it reads at most 16 grids (36,288 bytes) into reusable scratch space and uploads them directly to the active buffer. Appends use `D3DLOCK_NOOVERWRITE`. A hit binds the existing buffer and offset without copying the data.

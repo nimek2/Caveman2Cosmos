@@ -1,10 +1,12 @@
 #pragma once
 #include "bordersVS.h"
+#include "MapCoast.h"
 #include "bordersPS.h"
 
 // Draw after the road and river models, before native units. Terrain pages
 // own all vertices. Only the XY offsets are streamed, once per visible patch.
 struct MapBorders {
+    MapCoast coast;
     struct Origin { float x,y; };
     struct Group {
         IDirect3DIndexBuffer9* ib=nullptr;
@@ -43,15 +45,18 @@ struct MapBorders {
     }
     ~MapBorders() { lost(); }
 
-    bool open(IDirect3DDevice9* d) {
-        MapModels::File file;
-        DWORD magic;
+    bool declaration(IDirect3DDevice9* d) {
         const D3DVERTEXELEMENT9 elements[]={
             {0,0,D3DDECLTYPE_FLOAT3,0,D3DDECLUSAGE_POSITION,0},
             {1,0,D3DDECLTYPE_FLOAT2,0,D3DDECLUSAGE_TEXCOORD,0},D3DDECL_END()};
+        return layout || SUCCEEDED(d->CreateVertexDeclaration(elements,&layout));
+    }
+    bool open(IDirect3DDevice9* d) {
+        MapModels::File file;
+        DWORD magic;
         return file.open(L"C2CMapBorders.bin") && file.read(&magic,4) && magic==0x31445242 &&
             file.texture(d,&sheets) && file.texture(d,&masks) &&
-            SUCCEEDED(d->CreateVertexDeclaration(elements,&layout)) &&
+            declaration(d) &&
             SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(bordersVS),&vs)) &&
             SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(bordersPS),&ps)) &&
             SUCCEEDED(d->CreateTexture(128,1,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&palette,nullptr));
@@ -113,12 +118,12 @@ struct MapBorders {
         }
         if (FAILED(offsets->Unlock())) return false;
 
-        const float grid[]={float(models.w),float(models.h),models.scale,0};
+        const float grid[]={float(models.w),float(models.h),models.scale,coast.sea};
         const float inv[]={1.f/field.tw,1.f/field.th,0,0};
-        const float step[]={1.f/models.w,1.f/models.h,0,0};
+        const float step[]={1.f/models.w,1.f/models.h,(GetTickCount()%4096000)*(.001f/4096),0};
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;
-        if (FAILED(d->SetVertexDeclaration(layout)) || FAILED(d->SetVertexShader(vs)) ||
-            FAILED(d->SetPixelShader(ps)) || FAILED(d->SetVertexShaderConstantF(0,models.matrix,7)) ||
+        if (!declaration(d) || FAILED(d->SetVertexDeclaration(layout)) ||
+            FAILED(d->SetVertexShaderConstantF(0,models.matrix,7)) ||
             FAILED(d->SetVertexShaderConstantF(7,grid,1)) || FAILED(d->SetVertexShaderConstantF(8,inv,1)) ||
             FAILED(d->SetPixelShaderConstantF(0,step,1)) || FAILED(d->SetTexture(z,field.terrain)) ||
             FAILED(d->SetTexture(0,surface)) || FAILED(d->SetTexture(1,models.objects.network)) ||
@@ -148,6 +153,14 @@ struct MapBorders {
         d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE,FALSE);
         d->SetRenderState(D3DRS_FOGENABLE,FALSE);
         d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
+        if (coast.active && models.wet) {
+            if (!coast.bind(d) || !drawPatches(d,store)) coast.active=false;
+        }
+        if (!active) return true;
+        return SUCCEEDED(d->SetVertexShader(vs)) && SUCCEEDED(d->SetPixelShader(ps)) && drawPatches(d,store);
+    }
+
+    bool drawPatches(IDirect3DDevice9* d,TerrainStore& store) {
         for (UINT i=0,first=0;i<used;++i) {
             const Group& g=groups[i];
             auto& page=store.segments[g.page];
@@ -166,6 +179,9 @@ struct MapBorders {
     void finish(IDirect3DDevice9* d,TerrainStore& store,const MapHeights& field,
                 const MapModels& models,IDirect3DTexture9* surface) {
         if (!total) return;
-        if (!models.objects.network || !field.terrain || !render(d,store,field,models,surface)) failed=true;
+        if ((active && !models.objects.network) || !field.terrain || !render(d,store,field,models,surface)) {
+            failed=true;
+            coast.active=false;
+        }
     }
 };

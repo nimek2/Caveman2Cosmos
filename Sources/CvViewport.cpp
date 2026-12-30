@@ -1384,6 +1384,19 @@ namespace LandscapeOverlays
 	static ImprovementArt improvementArt = NULL;
 	static bool improvementsReady = false;
 	static const DWORD ownedImprovement = 1u << 20;
+	// The object mask alone cannot distinguish a changed layout from a fog update.
+	// Keep the XML IDs instead of copying the strings passed to the renderer.
+	struct ImprovementPlacement
+	{
+		ImprovementTypes type;
+		BonusTypes bonus;
+		EraTypes era;
+		ArtStyleTypes style;
+		unsigned flags, banks;
+		int yields;
+		unsigned result;
+	};
+	static std::map<unsigned, ImprovementPlacement> improvementPlacements;
 	static int farmType, verticalType;
 	static bool artReady = false, pendingWonders = true;
 	// Bits 0..7 hold a corner group. Bits 27..31 hold a standalone wonder.
@@ -1513,7 +1526,7 @@ namespace LandscapeOverlays
 
 	// The bridge caches the result in world space until this plot changes.
 	// It returns bit 0 for a complete improvement, bit 1 for a combined crop.
-	static unsigned placeImprovement(const CvPlot& plot, TeamTypes team, ImprovementTypes type,
+	static unsigned placeImprovement(unsigned index, const CvPlot& plot, TeamTypes team, ImprovementTypes type,
 		bool worked, BonusTypes bonus, bool improved, bool bonusWorked)
 	{
 		const CvImprovementInfo& info = GC.getImprovementInfo(type);
@@ -1536,26 +1549,46 @@ namespace LandscapeOverlays
 			for (int i=0; i<NUM_YIELD_TYPES; ++i)
 				yields += visible ? plot.getYield((YieldTypes)i) : plot.calculateYield((YieldTypes)i, true);
 		}
-		return improvementArt(x, y, info.getArtDefineTag(), info.getType(),
+		const auto it = improvementPlacements.find(index);
+		if (it != improvementPlacements.end())
+		{
+			const ImprovementPlacement& last = it->second;
+			if (last.type == type && last.bonus == bonus && last.era == era && last.style == style
+				&& last.flags == flags && last.banks == banks && last.yields == yields)
+				return last.result;
+		}
+		const unsigned result = improvementArt(x, y, info.getArtDefineTag(), info.getType(),
 			bonus == NO_BONUS ? "NO_BONUS" : GC.getBonusInfo(bonus).getType(),
 			era >= 0 ? GC.getEraInfo(era).getType() : "",
 			style >= 0 ? GC.getArtStyleTypes(style).c_str() : "", flags, banks, yields);
+		// Cache both ownership bits, including crops that replace a separate bonus.
+		// Leave native fallbacks eligible for a later retry.
+		if (result & 1)
+		{
+			const ImprovementPlacement next = { type, bonus, era, style, flags, banks, yields, result };
+			improvementPlacements[index] = next;
+		}
+		else if (it != improvementPlacements.end()) improvementPlacements.erase(it);
+		return result;
 	}
 
-	static DWORD objectCell(const CvPlot& plot, TeamTypes team, DWORD old, bool& native)
+	static DWORD objectCell(unsigned index, const CvPlot& plot, TeamTypes team, bool& native)
 	{
 		const bool revealed = plot.isRevealed(team, true);
 		ImprovementTypes improvement = NO_IMPROVEMENT;
 		bool active = false;
 		if (improvementsReady && revealed) plot.getMapImprovementState(improvement, active);
-		if (improvementsReady && improvement == NO_IMPROVEMENT && (old & ownedImprovement))
+		if (improvementsReady && improvement == NO_IMPROVEMENT && (objects[index] & ownedImprovement))
+		{
+			improvementPlacements.erase(index);
 			improvementArt(plot.getX(), plot.getY(), NULL, NULL, NULL, NULL, NULL, 0, 0, 0);
+		}
 		if (!revealed) return 0;
 		BonusTypes type;
 		bool improved, worked;
 		plot.getMapBonusState(type, improved, worked);
 		const unsigned placed = improvement == NO_IMPROVEMENT ? 0 :
-			placeImprovement(plot, team, improvement, active, type, improved, worked);
+			placeImprovement(index, plot, team, improvement, active, type, improved, worked);
 		const RouteTypes route = plot.getRevealedRouteType(team, true);
 		native = (route != NO_ROUTE && !routeStyle(route))
 			|| (type != NO_BONUS && !surfaceBonus(type))
@@ -1648,6 +1681,7 @@ namespace LandscapeOverlays
 		surfaceDebug = debug;
 		if (rebuild)
 		{
+			improvementPlacements.clear();
 			prepareRoutes();
 			artReady = ready;
 			if (artReady) prepareArt();
@@ -1699,7 +1733,7 @@ namespace LandscapeOverlays
 						}
 					}
 					bool native = false;
-					const DWORD next = objectCell(plot, team, objects[i], native);
+					const DWORD next = objectCell(i, plot, team, native);
 					const DWORD flag = 1u << j;
 					if (native) nativeArt[block] |= flag;
 					else nativeArt[block] &= ~flag;
@@ -1776,6 +1810,7 @@ namespace LandscapeOverlays
 		layers = 0;
 		artReady = improvementsReady = false;
 		pendingWonders = true;
+		improvementPlacements.clear();
 		std::vector<DWORD>().swap(objects);
 		surfaceTeam = NO_TEAM;
 		std::vector<LONG>().swap(changed);

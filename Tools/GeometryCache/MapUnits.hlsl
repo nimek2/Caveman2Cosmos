@@ -230,6 +230,33 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
 // Reuse the resident instance stream. No CPU geometry is generated for
 // moving shadows, flight or the wake of a naval unit.
 float4 stamp : register(c13);
+// The selection and enemy NIFs share the unit pose texture layout.
+float4 ringPose(float frame,float row,float column)
+{
+    return tex2Dlod(poses,float4((fmod(frame,64)*3+column+.5)/192,row,0,0));
+}
+void unitRingVS(float4 v : POSITION, float4 layer : TEXCOORD0, float3 anchor : TEXCOORD1,
+                out float4 pos : POSITION, out float2 uv : TEXCOORD0, out float4 color : COLOR0)
+{
+    float frame=(layer.x<.66666 ? mode.y : mode.z)*64;
+    float i=floor(frame);
+    float4 mx=lerp(ringPose(i,layer.x,0),ringPose(i+1,layer.x,0),frac(frame));
+    float4 my=lerp(ringPose(i,layer.x,1),ringPose(i+1,layer.x,1),frac(frame));
+    float4 mz=lerp(ringPose(i,layer.x,2),ringPose(i+1,layer.x,2),frac(frame));
+    float3 localPos=float3(v.xy,1);
+    float2 tile=anchor.xy;
+    float2 r=clipMatrix[0].xy,u=clipMatrix[1].xy;
+    float2 center=(clipMatrix[1].w*float2(r.y,-r.x)-clipMatrix[0].w*float2(u.y,-u.x))/(r.x*u.y-r.y*u.x);
+    tile+=floor((center/grid.z-tile)/grid.xy+1)*grid.xy*layout.zw;
+    tile+=float2(dot(mx.xyw,localPos),dot(my.xyw,localPos))/grid.z;
+    // Keep the original pivot height on hill edges and sample uphill
+    // to keep the marker above the surface on the far side of the plot.
+    float z=mode.x>0 ? max(anchor.z,max(grid.w,ground(tile))) : anchor.z;
+    pos=mul(clipMatrix,float4((tile-.5*grid.xy)*grid.z,z+mz.w,1));
+    color=float4(layer.yzw,mz.z);
+    uv=v.zw;
+}
+
 void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : TEXCOORD5,
                 float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
                 float4 transition : TEXCOORD12, float4 event : TEXCOORD13, float4 timing : TEXCOORD14,
@@ -282,6 +309,12 @@ void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : T
 
 #else
 sampler2D atlas : register(s1);
+float4 unitRingPS(float2 uv : TEXCOORD0,float4 color : COLOR0) : COLOR0
+{
+    float4 c=tex2D(atlas,uv)*color;
+    clip(c.a-8.0/255.0);
+    return c;
+}
 float4 unitMarkPS(float3 uv : TEXCOORD0) : COLOR0
 {
     float4 c=tex2D(atlas,uv.xy);

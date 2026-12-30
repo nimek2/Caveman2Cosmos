@@ -179,6 +179,102 @@ def clips(assets, kfm, aircraft):
     return (idle, load(1010) if aircraft else fort), extra
 
 
+def selection_art(assets):
+    """Small independent block for the BtS selection and enemy presence rigs."""
+    import xml.etree.ElementTree as ET
+    from MapModels import texture
+    from Wildlife import FRAMES, local, keys
+
+    def definition(path, tag):
+        tree = ET.fromstring(assets.read(path))
+        return next(n for n in tree.iter() if n.findtext('{*}Type') == tag)
+
+    info = definition('xml/art/civ4artdefines_misc.xml', 'ART_UNITGROUP_GROUNDSELECTION')
+    enemy = definition('xml/misc/civ4effectinfos.xml', 'EFFECT_ENEMY_GLOW_UNIT')
+    nif = key(info.findtext('{*}NIF'))
+    fx = key(enemy.findtext('{*}Path'))
+    folder = nif.rpartition('/')[0] + '/'
+    events = animations(assets.read(info.findtext('{*}KFM')))
+
+    def layer(code):
+        name, index = events[code]
+        return sequence(assets, folder + name, index)
+
+    # KFM event 0 turns the whole marker. Events 1..4 switch the three
+    # dot meshes on and off using NiVisControllers (none, green, yellow, red).
+    clip = layer(0)
+    layers = {}
+    for code in range(1, 5):
+        for b in layer(code).controlled_blocks:
+            if isinstance(b.interpolator, N.NiBoolInterpolator) and b.interpolator.bool_value:
+                layers[key(b.get_node_name().decode())] = code-1
+    channels = {b.get_node_name().lower(): b.interpolator for b in clip.controlled_blocks
+                if isinstance(b.interpolator, N.NiTransformInterpolator)}
+    frames = np.arange(FRAMES)/FRAMES
+    duration = clip.stop_time-clip.start_time
+    meshes, images, poses = [None]*6, {}, [None]*6
+    for effect, path, entry in ((False, nif, info), (True, fx, enemy)):
+        model = N.Data()
+        model.read(io.BytesIO(assets.read(path)))
+        root = model.roots[0]
+        # The ground KFM uses its animated size. Applying the XML scale
+        # again makes the selection 30 percent wider than BtS on Sunlight.
+        scale = float(entry.findtext('{*}fScale')) if effect else 1.0
+        slot = 3
+        for shape in model.get_global_iterator():
+            if not isinstance(shape, N.NiTriShape):
+                continue
+            chain = root.find_chain(shape)[1:]
+            mat = next(p for p in shape.properties if isinstance(p, N.NiMaterialProperty))
+            tex = next(p.base_texture.source for p in shape.properties if isinstance(p, N.NiTexturingProperty))
+            name = key(tex.file_name.decode('latin1'))
+            if effect:
+                slot += 1
+                alpha = mat.controller
+                period = alpha.stop_time-alpha.start_time
+                times = alpha.start_time+frames*period
+                opacity = keys(alpha.interpolator.data.data.keys, times)
+            else:
+                slot = layers.get(key(chain[-2].name.decode()), 0)
+                times = clip.start_time+frames*duration
+                opacity = mat.alpha
+            image = 2 if effect else int(slot != 0)
+            if image not in images:
+                data = assets.read(path.rpartition('/')[0]+'/'+name) or assets.read('art/shared/'+name)
+                images[image] = texture(data)
+            transform = np.diag([scale, scale, scale, 1])
+            for node in chain:
+                track = (node.controller.interpolator if node.controller else None) if effect else channels.get(node.name.lower())
+                transform = transform @ local(node, track, times)
+            if not effect:
+                # Rotator is a sibling of the planes in Selection_Ground.
+                pivot = next(n for n in root.children[0].get_global_iterator()
+                             if getattr(n, 'name', None) == b'Rotator')
+                spin = local(pivot, channels[b'rotator'], times)
+                transform[:,:2,:] = spin[:,:2,:2] @ transform[:,:2,:]
+            # These are planar meshes. Preserve the animated opacity in the
+            # unused Z basis column of the existing 3x4 GPU palette.
+            transform[:, 2, 2] = opacity
+            poses[slot] = transform[:, :3, :].astype('<f2').tobytes()
+            tint = mat.diffuse_color
+            data = shape.data
+            points = np.array([(*p.as_list()[:2], *uv.as_list()) for p, uv in zip(data.vertices, data.uv_sets[0])])
+            # Split the large original planes along the height field. Retain
+            # the authored UVs, including the inset at the DDS edges.
+            tri = points[np.asarray(data.get_triangles())]
+            if data.num_vertices == 4:
+                for _ in range(3):
+                    a,b,c = tri.transpose(1,0,2)
+                    ab,bc,ca = (a+b)/2, (b+c)/2, (c+a)/2
+                    tri = np.concatenate([np.stack(t,axis=1) for t in
+                                          ((a,ab,ca),(ab,b,bc),(ca,bc,c),(ab,bc,ca))])
+            coords = tri.reshape(-1,4)
+            extra = np.tile([(slot+.5)/6,tint.r,tint.g,tint.b],(len(coords),1))
+            meshes[slot] = np.column_stack((coords,extra)).astype('<f4').tobytes()
+    header = struct.pack('<4s2f6I', b'RNG1', duration, period, *(len(m)//32 for m in meshes))
+    return header + b''.join(poses) + b''.join(meshes) + b''.join(images[i] for i in range(3))
+
+
 def movement_keys(assets, kfm):
     """Extract just the run sounds from the KFM, without opening the mesh."""
     records = []

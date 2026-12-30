@@ -79,6 +79,10 @@ namespace MapUnits
     static UnitMotion::SubmitWithEvents motionEvents;
     static UnitMotion::Special special;
     static UnitMotion::Action action;
+    static UnitMotion::ShowRings showRings;
+    static std::map<int,UnitMotion::Ring> enemyRings;
+    static UnitMotion::Ring selection;
+    static bool ringsDirty, noEnemyGlow;
     // Consumed great people, settlers and returning spies can outlive their
     // game entity on screen. Only XML art references survive submission.
     struct Presentation {
@@ -201,6 +205,7 @@ namespace MapUnits
         formation=bridge ? reinterpret_cast<UnitMotion::Place>(GetProcAddress(bridge,"C2CMapUnits1")) : NULL;
         motion=formation ? reinterpret_cast<UnitMotion::Submit>(GetProcAddress(bridge,"C2CMapMotion1")) : NULL;
         motionEvents=motion ? reinterpret_cast<UnitMotion::SubmitWithEvents>(GetProcAddress(bridge,"C2CMapMotion2")) : NULL;
+        showRings=formation ? reinterpret_cast<UnitMotion::ShowRings>(GetProcAddress(bridge,"C2CMapRings1")) : NULL;
         action=motion ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction1")) : NULL;
         special=motion ? reinterpret_cast<UnitMotion::Special>(GetProcAddress(bridge,"C2CMapSpecial1")) : NULL;
         duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
@@ -306,6 +311,10 @@ namespace MapUnits
         effects.clear();
         strikes.clear();
         presentations.clear();
+        if (showRings) showRings(NULL);
+        enemyRings.clear();
+        selection.style=UnitMotion::NoRing;
+        ringsDirty=true;
         changes.clear();
         owner=NULL;
     }
@@ -1275,6 +1284,61 @@ namespace MapUnits
         return adopt(&u,&p,*owner->getCurrentViewport(),gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS),true,0,0);
     }
 
+    static UnitMotion::Ring ringAt(const CvPlot& p,UnitMotion::RingStyle style)
+    {
+        const UnitMotion::Ring r={p.getViewportX(),p.getViewportY(),p.getPoint().z,style};
+        return r;
+    }
+
+    // Reuse the plot invalidations that already maintain the unit stacks.
+    // The executable also uses shouldShowEnemyGlow for off-screen indicators.
+    static void updateEnemyRing(int index,const CvPlot& p,TeamTypes team)
+    {
+        if (!noEnemyGlow && p.isInViewport() && p.isActiveVisible(false) && p.getNumUnits())
+        {
+            foreach_(CvUnit* u,p.units())
+            {
+                if (u->getTeam()!=team && !u->isCargo() && !u->isInvisible(team,false)
+                    && !u->isCombat() && !playing.count(u) && u->shouldShowEnemyGlow(team))
+                {
+                    enemyRings[index]=ringAt(p,UnitMotion::EnemyRing);
+                    ringsDirty=true;
+                    return;
+                }
+            }
+        }
+        if (enemyRings.erase(index)) ringsDirty=true;
+    }
+
+    static void syncRings(const CvViewport& view)
+    {
+        CvDLLInterfaceIFaceBase* ui=gDLL->getInterfaceIFace();
+        const bool hide=ui->isBareMapMode() || ui->isCityScreenUp() || ui->getShowInterface()==INTERFACE_HIDE_ALL;
+        static bool hidden=false;
+        UnitMotion::Ring next={};
+        const CvUnit* head=hide ? NULL : ui->getHeadSelectedUnit();
+        if (head && head->plot() && head->isInViewport() && !head->isDelayedDeath()
+            && !head->isCombat() && head->getGroup() && !head->getGroup()->isBusy()
+            && !playing.count(head) && !presenting(*head) && visible(*head,*head->plot()))
+            next=ringAt(*head->plot(),!head->canMove() ? UnitMotion::SpentMoves :
+                        head->hasMoved() ? UnitMotion::PartialMoves : UnitMotion::FullMoves);
+        if (!ringsDirty && hidden==hide && next.style==selection.style
+            && next.x==selection.x && next.y==selection.y && next.z==selection.z) return;
+        selection=next;
+        hidden=hide;
+        ringsDirty=false;
+        std::vector<UnitMotion::Ring> batch;
+        if (!hide)
+        {
+            if (next.style!=UnitMotion::NoRing) batch.push_back(next);
+            for (const auto& e:enemyRings) batch.push_back(e.second);
+        }
+        const UnitMotion::RingView frame={view.getGridWidth(),view.getGridHeight(),
+            GC.getMap().isWrapX() | (GC.getMap().isWrapY()<<1),GC.getPLOT_SIZE(),
+            batch.empty() ? NULL : &batch[0],unsigned(batch.size())};
+        if (!showRings(&frame)) showRings=NULL;
+    }
+
     void update(const CvMap& map,bool show)
     {
         if (!active() || WorldTurn::pending() || WorldTurn::inSimulation()) return;
@@ -1291,8 +1355,11 @@ namespace MapUnits
             owner=&map;
             viewer=team;
         }
-        if (changed || InterlockedExchange(&rescan,0))
+        const bool hideEnemies=showRings && gDLL->getGraphicOption(GRAPHICOPTION_NO_ENEMY_GLOW);
+        if (changed || InterlockedExchange(&rescan,0) || hideEnemies!=noEnemyGlow)
         {
+            noEnemyGlow=hideEnemies;
+            for (const auto& e:enemyRings) changes.insert(e.first);
             for (int i=0;i<MAX_PLAYERS;++i)
                 if (GET_PLAYER((PlayerTypes)i).isAlive())
                     foreach_(CvUnit* u,GET_PLAYER((PlayerTypes)i).units())
@@ -1342,6 +1409,11 @@ namespace MapUnits
                 }
                 mark(p);
             }
+        }
+        if (showRings)
+        {
+            for (int i:changes) updateEnemyRing(i,*map.plotByIndex(i),team);
+            syncRings(*map.getCurrentViewport());
         }
         if (changes.empty()) return;
         std::set<int> batch;

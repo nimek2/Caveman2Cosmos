@@ -11,6 +11,20 @@ namespace UnitMotion
         unsigned unitPages;
     };
     typedef void (__cdecl *SetDefaults)(const Defaults*);
+    // One marker per threatened plot, plus the head of the current selection.
+    enum RingStyle { NoRing, FullMoves, PartialMoves, SpentMoves, EnemyRing };
+    struct Ring {
+        int x,y;
+        float z;
+        RingStyle style;
+    };
+    struct RingView {
+        int width,height,wrap;
+        float step;
+        const Ring* rings;
+        unsigned count;
+    };
+    typedef bool (__cdecl *ShowRings)(const RingView*);
     struct Tile {
         const void* key;
         int x,y;

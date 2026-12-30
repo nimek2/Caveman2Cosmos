@@ -130,11 +130,12 @@ void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
     // is built. No query of the engine's visible objects is required.
     const float* clip=reinterpret_cast<const float*>(camera+0xac);
     const bool overview=clip[15]==1 && clip[14]==0;
+    const bool drawRings=unitRenderer && !overview && !d->rings.batch.empty();
     const bool drawUnits=unitRenderer && !overview && !d->units.groups.empty();
     const bool drawFlags=unitRenderer && !overview && d->flags.pending();
     auto& patches=ground.patches;
     const bool drawGround=Grid::active && ground.active && patches.select(clip);
-    if (!drawGround && !drawUnits && (!drawFlags || !d->flags.view.nativeGround)) return;
+    if (!drawGround && !drawUnits && !drawRings && (!drawFlags || !d->flags.view.nativeGround)) return;
     IDirect3DDevice9* device=d->actual;
     IDirect3DStateBlock9* saved=nullptr;
     if (FAILED(device->CreateStateBlock(D3DSBT_ALL,&saved))) return;
@@ -153,6 +154,8 @@ void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
             d->surface.draw(device,d->terrain,&patches,overview);
         }
     } else if (drawGround) d->surface.discard();
+    if (drawRings && (drawn || !Grid::active))
+        d->rings.draw(device,clip,d->surface);
     if (drawUnits && (drawn || !Grid::active))
         d->units.render(device,clip,d->surface);
     if (drawFlags && (drawn || d->flags.view.nativeGround))
@@ -201,6 +204,14 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapUnitReady1() {
     if (!d || !unitRenderer) return 0;
     Guard guard(d->cs);
     return unsigned(reinterpret_cast<uintptr_t>(d->units.requests.completed()));
+}
+
+extern "C" __declspec(dllexport) bool __cdecl C2CMapRings1(const UnitMotion::RingView* frame) {
+    Device* d=surfaceDevice;
+    if (!d || !unitRenderer) return false;
+    Guard guard(d->cs);
+    if (frame && !d->units.open()) return false;
+    return d->rings.set(d->actual,frame,d->units.requests.root);
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapUnits1(
@@ -363,6 +374,7 @@ extern "C" __declspec(dllexport) bool __cdecl C2CFastGPU1(
     C2CLandscapeCache1(adaptive || terrain,nativePatches,scale);
     paging=adaptive;
     unitRenderer=units && wrapped && nativePatches && LandscapeCache::installCamera();
+    if (!unitRenderer) RingHooks::enabled=0;
     return unitRenderer;
 }
 

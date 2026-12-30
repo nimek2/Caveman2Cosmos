@@ -3,6 +3,7 @@
 #include "MapSurface.h"
 #include "MapFlags.h"
 #include "MapUnits.h"
+#include "UnitRings.h"
 #include "MapGround.h"
 using VB = IDirect3DVertexBuffer9;
 struct Device;
@@ -16,6 +17,7 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     MapGround ground;
     MapFlags flags;
     FormationMesh units;
+    UnitRings rings;
     TerrainBuffer* proxies[1024]={};
     bool recording=false,recordsStream=false;
     UINT pinned=0;
@@ -335,6 +337,7 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
     surface.cities.lost();
     flags.lost();
     units.reset();
+    rings.reset();
     surface.models.lost();
     surface.field.lost();
     ground.lost();

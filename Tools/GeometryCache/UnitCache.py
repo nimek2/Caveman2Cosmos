@@ -8,7 +8,7 @@ import sys
 import time
 
 from MapModels import Assets
-from UnitArt import cook, combat_keys, movement_keys
+from UnitArt import cook, combat_keys, movement_keys, selection_art
 
 
 REQUEST = struct.Struct('<256s256s')
@@ -95,7 +95,12 @@ def main():
     logging.basicConfig(level=logging.ERROR)
     root = args.cache or args.bts/'d3d9.unitcache'
     root.mkdir(parents=True, exist_ok=True)
-    serve(Assets(args.bts, mod), root, args.once)
+    assets = Assets(args.bts, mod)
+    try:
+        publish(root/'selection.rng', selection_art(assets))
+    except Exception as exc:
+        print('Native unit markers:', exc, file=sys.stderr, flush=True)
+    serve(assets, root, args.once)
 
 
 if __name__ == '__main__':

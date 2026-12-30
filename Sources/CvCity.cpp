@@ -217,7 +217,8 @@ CvCity::CvCity()
 
 CvCity::~CvCity()
 {
-	if (getEntity()) MapCityArt::hide(*this);
+	// Persistent layouts are invalidated by setPlotCity on the renderer flush.
+	if (getEntity() && !MapCityArt::persistent()) MapCityArt::hide(*this);
 	if (getEntity() != NULL)
 	{
 		CvDLLEntity::removeEntity();			// remove entity from engine
@@ -1016,7 +1017,8 @@ void CvCity::setupGraphical()
 	CvDLLEntity::setup();
 
 	setInfoDirty(true);
-	setLayoutDirty(true);
+	// A new billboard requests the existing layout, without changing the city.
+	m_bLayoutDirty = true;
 }
 
 bool CvCity::ensureGraphicsEntity()
@@ -11151,6 +11153,11 @@ bool CvCity::isLayoutDirty() const
 void CvCity::setLayoutDirty(bool bNewValue)
 {
 	m_bLayoutDirty = bNewValue;
+	if (bNewValue && MapCityArt::persistent() && getX() >= 0 && getY() >= 0)
+	{
+		const CvPlot* p = plot();
+		if (p && p->getPlotCity() == this) LandscapeOverlays::invalidateSurface(*p);
+	}
 }
 
 
@@ -19216,17 +19223,42 @@ namespace MapCityArt
 	};
 	typedef bool (__cdecl *Bridge)(int, int, const Selection*);
 	static Bridge bridge = NULL;
+	static bool resident = false;
+	struct Residual
+	{
+		const CvCity* city;
+		std::vector<BuildingTypes> buildings;
+	};
+	// Only selections which the engine may request again, keyed by plot.
+	static std::map<int, Residual> residual;
+
+	bool persistent() { return resident; }
+	void reset()
+	{
+		residual.clear();
+		if (resident) bridge(-2, 0, NULL);
+	}
 
 	void configure()
 	{
 #if defined(_WIN32) && defined(_M_IX86)
-		bridge = reinterpret_cast<Bridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapCities1"));
+		bridge = reinterpret_cast<Bridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapCities2"));
+		resident = bridge != NULL;
+		if (!resident) bridge = reinterpret_cast<Bridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapCities1"));
 #endif
 	}
 
 	void hide(const CvCity& city)
 	{
-		if (bridge && city.getX() >= 0 && city.getY() >= 0) bridge(city.getX(), city.getY(), NULL);
+		if (!bridge || city.getX() < 0 || city.getY() < 0) return;
+		if (resident)
+		{
+			const int i = GC.getMap().plotNum(city.getX(), city.getY());
+			std::map<int, Residual>::iterator old = residual.find(i);
+			if (old == residual.end() || old->second.city != &city) return;
+			residual.erase(old);
+		}
+		bridge(city.getX(), city.getY(), NULL);
 	}
 
 	void display(bool enabled)
@@ -19234,20 +19266,20 @@ namespace MapCityArt
 		if (bridge) bridge(-1, enabled ? 1 : 0, NULL);
 	}
 
-	static void select(CvCity& city, std::list<BuildingTypes>& chosen, int& houses)
+	static bool select(CvCity& city, std::list<BuildingTypes>& chosen, int& houses)
 	{
-		if (!bridge || !city.getEntity() || !city.isRevealed(GC.getGame().getActiveTeam(), true)
+		if (!bridge || (!resident && !city.getEntity()) || !city.isRevealed(GC.getGame().getActiveTeam(), true)
 			|| city.isWallOverride() || gDLL->GetWorldBuilderMode())
 		{
 			hide(city);
-			return;
+			return false;
 		}
 		const EraTypes era = GET_PLAYER(city.getOwner()).getCurrentEra();
 		const ArtStyleTypes style = city.getArtStyleType();
 		if (era < 0 || style < 0 || style >= GC.getNumArtStyleTypes())
 		{
 			hide(city);
-			return;
+			return false;
 		}
 		std::vector<Building> items;
 		items.reserve(chosen.size());
@@ -19261,7 +19293,7 @@ namespace MapCityArt
 		const CvString styleName = GC.getArtStyleTypes(style);
 		const Selection s = { city.getOwner(), city.getID(), houses, GC.getEraInfo(era).getType(),
 			styleName.c_str(), items.empty() ? NULL : &items[0], unsigned(items.size()) };
-		if (!bridge(city.getX(), city.getY(), &s)) return;
+		if (!bridge(city.getX(), city.getY(), &s)) return false;
 		houses = 0;
 		unsigned i = 0;
 		for (std::list<BuildingTypes>::iterator it=chosen.begin(); it!=chosen.end(); )
@@ -19269,6 +19301,39 @@ namespace MapCityArt
 			if (items[i++].drawn) chosen.erase(it++);
 			else ++it;
 		}
+		return true;
+	}
+
+	// Called by the render-thread mask flush, including for distant cities.
+	void refresh(const CvPlot& p)
+	{
+		if (!resident) return;
+		const int i = GC.getMap().plotNum(p.getX(), p.getY());
+		CvCity* c = p.getPlotCity();
+		if (c && c->isRevealed(GC.getGame().getActiveTeam(), true) && !gDLL->GetWorldBuilderMode())
+		{
+			std::list<BuildingTypes> chosen;
+			int houses = 0;
+			c->chooseMapBuildings(chosen, houses);
+			if (select(*c, chosen, houses))
+			{
+				Residual& rest = residual[i];
+				rest.city = c;
+				rest.buildings.assign(chosen.begin(), chosen.end());
+				return;
+			}
+		}
+		if (residual.erase(i)) bridge(p.getX(), p.getY(), NULL);
+	}
+
+	static bool reuse(const CvCity& c, std::list<BuildingTypes>& chosen)
+	{
+		if (!resident || gDLL->GetWorldBuilderMode() || c.isWallOverride()
+			|| !c.isRevealed(GC.getGame().getActiveTeam(), true)) return false;
+		std::map<int, Residual>::const_iterator it = residual.find(GC.getMap().plotNum(c.getX(), c.getY()));
+		if (it == residual.end() || it->second.city != &c) return false;
+		chosen.insert(chosen.end(), it->second.buildings.begin(), it->second.buildings.end());
+		return true;
 	}
 }
 
@@ -19281,6 +19346,17 @@ void CvCity::getVisibleBuildings(std::list<BuildingTypes>& kChosenVisible, int& 
 		return;
 	}
 
+	if (LandscapeOverlays::enabled() && MapCityArt::reuse(*this, kChosenVisible))
+	{
+		iChosenNumGenerics = 0;
+		return;
+	}
+	chooseMapBuildings(kChosenVisible, iChosenNumGenerics);
+	if (LandscapeOverlays::enabled()) MapCityArt::select(*this, kChosenVisible, iChosenNumGenerics);
+}
+
+void CvCity::chooseMapBuildings(std::list<BuildingTypes>& kChosenVisible, int& iChosenNumGenerics)
+{
 	const int iShowFlags = GC.getSHOW_BUILDINGS_LEVEL();
 	std::vector<BuildingTypes> kVisible;
 
@@ -19356,7 +19432,6 @@ void CvCity::getVisibleBuildings(std::list<BuildingTypes>& kChosenVisible, int& 
 	{
 		kChosenVisible.push_back(kVisible[i]);
 	}
-	if (LandscapeOverlays::enabled()) MapCityArt::select(*this, kChosenVisible, iChosenNumGenerics);
 }
 
 static int natGetDeterministicRandom(int iMin, int iMax, int iSeedX, int iSeedY)

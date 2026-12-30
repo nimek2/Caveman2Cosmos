@@ -26,12 +26,12 @@ struct MapHeights {
         dirty=true;
     }
     ~MapHeights() { lost(); }
-    static bool supported(IDirect3DDevice9* d,const D3DCAPS9& caps) {
+    static bool supported(IDirect3DDevice9* d,const D3DCAPS9& caps,D3DFORMAT format=D3DFMT_R32F) {
         IDirect3D9* api=nullptr;
         D3DDISPLAYMODE mode;
         if (FAILED(d->GetDisplayMode(0,&mode)) || FAILED(d->GetDirect3D(&api))) return false;
         HRESULT hr=api->CheckDeviceFormat(caps.AdapterOrdinal,caps.DeviceType,mode.Format,
-            D3DUSAGE_QUERY_VERTEXTEXTURE,D3DRTYPE_TEXTURE,D3DFMT_R32F);
+            D3DUSAGE_QUERY_VERTEXTEXTURE,D3DRTYPE_TEXTURE,format);
         api->Release();
         return SUCCEEDED(hr);
     }
@@ -93,8 +93,10 @@ struct MapModels {
         std::vector<Slice> slices;
         bool empty() const { return slices.empty(); }
         void append(IDirect3DVertexBuffer9* vb,UINT first,UINT count) {
-            if (!empty() && slices.back().vb==vb && slices.back().first+slices.back().count==first)
-                slices.back().count+=count;
+            // A small gap in the same model consists entirely of instances
+            // rejected by the patch frustum. Let hardware clipping handle it.
+            if (!empty() && slices.back().vb==vb && first-slices.back().first-slices.back().count<=8)
+                slices.back().count=first+count-slices.back().first;
             else slices.push_back({vb,first,count});
         }
         bool draw(IDirect3DDevice9* d,UINT base,UINT vertices,UINT start,UINT faces) const {
@@ -183,6 +185,10 @@ struct MapModels {
     IDirect3DIndexBuffer9* indices=nullptr;
     std::vector<IDirect3DTexture9*> textures;
     std::vector<Shape> shapes;
+    struct Part { UINT batch,start,count; };
+    std::vector<std::vector<Part>> parts;
+    IDirect3DTexture9* triangles=nullptr;
+    float inverseRows=0;
     std::vector<Range> ranges;
     std::vector<Choice> choices;
     std::vector<Bucket> buckets;
@@ -206,7 +212,8 @@ struct MapModels {
         improvements.lost();
         networkDirty=true;
         release(vs); release(ps); release(layout);
-        release(vertices); release(indices);
+        release(vertices); release(indices); release(triangles);
+        parts.clear(); inverseRows=0;
         for (auto& t:textures) release(t);
         for (auto& page:pages) release(page.second.vb);
         pages.clear();
@@ -216,6 +223,77 @@ struct MapModels {
     }
     ~MapModels() { lost(); }
 
+    // SM3 has no multi-draw. Group meshes with the same material and
+    // animation, and fetch each instance's own triangle list in the VS.
+    // Bounds on padding keep a short road from paying for a whole junction.
+    bool batchNetwork(IDirect3DDevice9* d,File& file,UINT points,UINT count) {
+        const UINT width=1024,rows=(count+width/2-1)/(width/2);
+        UINT longest=0;
+        for (const auto& s:shapes) longest=(std::max)(longest,3*s.faces);
+        if (!longest || longest>65535 || rows>4096) return false;
+        IDirect3DTexture9* stage=nullptr;
+        if (FAILED(d->CreateTexture(width,rows,1,0,D3DFMT_A32B32G32R32F,D3DPOOL_DEFAULT,&triangles,nullptr)) ||
+            FAILED(d->CreateTexture(width,rows,1,0,D3DFMT_A32B32G32R32F,D3DPOOL_SYSTEMMEM,&stage,nullptr))) return false;
+        struct Vertex { float x,y,z,u,v; DWORD color; };
+        std::vector<Vertex> src(points);
+        std::vector<WORD> order(count);
+        D3DLOCKED_RECT rect;
+        bool ok=file.read(src.data(),points*sizeof(Vertex)) && file.read(order.data(),count*2)
+            && SUCCEEDED(stage->LockRect(0,&rect,nullptr,0));
+        std::vector<Shape> grouped;
+        parts.resize(buckets.size());
+        if (ok) {
+            for (const Shape& s:shapes) {
+                const UINT n=3*s.faces;
+                for (UINT i=s.start;i<s.start+n;++i) {
+                    if (order[i]>=s.vertices) { ok=false; break; }
+                    const Vertex& v=src[s.first+order[i]];
+                    float* row=reinterpret_cast<float*>(static_cast<BYTE*>(rect.pBits)+i/512*rect.Pitch)+8*(i%512);
+                    row[0]=v.x; row[1]=v.y; row[2]=v.z; row[3]=v.u; row[4]=v.v;
+                    row[5]=float(v.color&65535); row[6]=float(v.color>>16); row[7]=0;
+                }
+                if (!ok || !n) continue;
+                UINT group=0;
+                for (;group<grouped.size();++group) {
+                    const Shape& g=grouped[group];
+                    if (g.kind==s.kind && g.base==s.base && g.detail==s.detail &&
+                        g.drift[0]==s.drift[0] && g.drift[1]==s.drift[1] &&
+                        sizeClass(g.vertices)==sizeClass(n)) break;
+                }
+                if (group==grouped.size()) {
+                    Shape batch=s;
+                    batch.model=group; batch.first=batch.start=0;
+                    batch.vertices=n;
+                    grouped.push_back(batch);
+                }
+                Shape& batch=grouped[group];
+                batch.vertices=(std::max)(batch.vertices,n);
+                batch.faces=batch.vertices/3;
+                parts[s.model].push_back({group,s.start,n});
+            }
+            ok=SUCCEEDED(stage->UnlockRect(0)) && ok && SUCCEEDED(d->UpdateTexture(stage,triangles));
+        }
+        stage->Release();
+        if (!ok || grouped.size()>buckets.size()) return false;
+        std::vector<Vertex> ids(longest);
+        for (UINT i=0;i<longest;++i) { ids[i].x=float(i); order[i]=WORD(i); }
+        void* dst;
+        if (FAILED(d->CreateVertexBuffer(longest*sizeof(Vertex),D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vertices,nullptr)) ||
+            FAILED(d->CreateIndexBuffer(longest*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&indices,nullptr)) ||
+            FAILED(vertices->Lock(0,0,&dst,0))) return false;
+        memcpy(dst,ids.data(),longest*sizeof(Vertex));
+        if (FAILED(vertices->Unlock()) || FAILED(indices->Lock(0,0,&dst,0))) return false;
+        memcpy(dst,order.data(),longest*2);
+        if (FAILED(indices->Unlock())) return false;
+        shapes.swap(grouped);
+        inverseRows=1.f/rows;
+        return true;
+    }
+    static UINT sizeClass(UINT n) {
+        UINT limit=192;
+        while (limit<n) limit*=2;
+        return limit;
+    }
     bool load(IDirect3DDevice9* d) {
         File file;
         struct { char magic[4]; UINT models,parts,images,variants,points,indexCount; } head;
@@ -255,10 +333,16 @@ struct MapModels {
         };
         if (FAILED(d->CreateVertexDeclaration(decl,&layout)) ||
             FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(modelsVS),&vs)) ||
-            FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(modelsPS),&ps)) ||
-            FAILED(d->CreateVertexBuffer(head.points*24,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vertices,nullptr)) ||
-            FAILED(d->CreateIndexBuffer(head.indexCount*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&indices,nullptr)) ||
-            !file.upload(vertices,head.points*24) || !file.upload(indices,head.indexCount*2)) return false;
+            FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(modelsPS),&ps))) return false;
+        const DWORD meshStart=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
+        if (!MapHeights::supported(d,caps,D3DFMT_A32B32G32R32F) || !batchNetwork(d,file,head.points,head.indexCount)) {
+            // Retain the original indexed path on devices without float4 fetch.
+            release(triangles); release(vertices); release(indices); parts.clear();
+            if (SetFilePointer(file.h,meshStart,nullptr,FILE_BEGIN)!=meshStart ||
+                FAILED(d->CreateVertexBuffer(head.points*24,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vertices,nullptr)) ||
+                FAILED(d->CreateIndexBuffer(head.indexCount*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&indices,nullptr)) ||
+                !file.upload(vertices,head.points*24) || !file.upload(indices,head.indexCount*2)) return false;
+        }
         for (auto& t:textures) if (!file.texture(d,&t)) return false;
         return true;
     }
@@ -315,8 +399,10 @@ struct MapModels {
             if (wrap&1) dx=((dx+1)%w+w)%w-1;
             if (wrap&2) dy=((dy+1)%h+h)%h-1;
             if (dx>=-1 && dx<=32 && dy>=-1 && dy<=32) {
+                // Flush edits together, even outside the current camera.
+                // A later jump must never inherit a deferred rebuild.
                 page.dirty=true;
-                if (page.visible) previous.clear();
+                previous.clear();
             }
         }
     }
@@ -334,6 +420,11 @@ struct MapModels {
         const DWORD value=objects.cells[key];
         return value | ((value&(1u<<20)) ? improvements.clearance(key)<<21 : 0);
     }
+    void emit(Builder& build,UINT id,Instance p,UINT octant) const {
+        if (!triangles) { build.add(id,p); return; }
+        for (const Part& part:parts[id])
+            build.add(part.batch,{p.x,p.y,float(part.start),float(part.count),p.flow*(octant+1)});
+    }
     UINT place(UINT slot,UINT seed,float x,float y,UINT flow,Builder* build) {
         const Range& r=ranges[slot];
         if (!r.count) return 0;
@@ -341,7 +432,7 @@ struct MapModels {
         if (!build) return 4u*(c.model+1)+c.turn;
         static const float cosine[]={1,0,-1,0}, sine[]={0,1,0,-1};
         const float dir=flow && c.outlet && !(flow&c.outlet) ? -1.f : 1.f;
-        build->add(c.model,{x,y,cosine[c.turn],sine[c.turn],dir});
+        emit(*build,c.model,{x,y,cosine[c.turn],sine[c.turn],dir},2*c.turn);
         return 0;
     }
     static bool rail(UINT type) { return type==5 || (type>=7 && type<=11); }
@@ -388,11 +479,12 @@ struct MapModels {
                     if ((i&1) && ((cell(x+1,y)|cell(x,y+dy[j]))&0x0f000000)) continue;
                     const float k=(i&1) ? .70710678f : 1.f;
                     Instance point={x+.5f+dx[j]*.5f,y+.5f+dy[j]*.5f,dx[j]*k,-dy[j]*k,1.f};
-                    if (mode==1) build->add(networkModels+(rail(style)&&rail(other)),point);
+                    const UINT octant=(i+6)&7;
+                    if (mode==1) emit(*build,networkModels+(rail(style)&&rail(other)),point,octant);
                     else {
-                        build->add(networkModels+2,point);
+                        emit(*build,networkModels+2,point,octant);
                         point.c=-point.c; point.s=-point.s;
-                        build->add(networkModels+2,point);
+                        emit(*build,networkModels+2,point,octant^4);
                     }
                 }
             }
@@ -473,7 +565,6 @@ struct MapModels {
         wet=false;
         for (auto& e:pages) {
             Page& page=e.second;
-            if (!page.visible && !prime) continue;
             if (page.dirty && !buildPage(d,page,e.first.first,e.first.second,build)) return false;
             if (!page.visible) continue;
             if (page.wet&page.visible) wet=true;
@@ -544,7 +635,14 @@ struct MapModels {
             || FAILED(d->SetPixelShader(ps)) || FAILED(d->SetStreamSource(0,vertices,0,24))
             || FAILED(d->SetIndices(indices))) return false;
         UINT base=~0u,detail=~0u,kind=~0u;
-        float material[4]={};
+        float material[4]={0,0,0,inverseRows};
+        const DWORD meshSampler=D3DVERTEXTEXTURESAMPLER1;
+        if (triangles) {
+            if (FAILED(d->SetTexture(meshSampler,triangles))) return false;
+            d->SetSamplerState(meshSampler,D3DSAMP_MINFILTER,D3DTEXF_POINT);
+            d->SetSamplerState(meshSampler,D3DSAMP_MAGFILTER,D3DTEXF_POINT);
+            d->SetSamplerState(meshSampler,D3DSAMP_MIPFILTER,D3DTEXF_NONE);
+        }
         for (const auto& s:shapes) {
             const Bucket& b=buckets[s.model];
             if (b.empty()) continue;

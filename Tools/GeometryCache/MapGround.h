@@ -4,7 +4,7 @@
 
 // Terrain type IDs are local to the running mod. The DLL resolves the art
 // names and the four visible neighbours. The GPU blends all six possible
-// layers in the same draw, using the native clip, light and fog transforms.
+// layers in the same draw, using the native clip and fog transforms.
 struct MapGround {
     struct Slot { char tag[96]; DWORD location; };
     using Compose=bool (__cdecl*)(int,int,const Slot*,unsigned,DWORD*,void*,int,int);
@@ -64,7 +64,7 @@ struct MapGround {
             SUCCEEDED(d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE)) &&
             SUCCEEDED(d->SetRenderState(D3DRS_FOGENABLE,FALSE)) &&
             SUCCEEDED(d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE));
-        for (DWORD s:{1ul,2ul,4ul,5ul,6ul,7ul,DWORD(D3DVERTEXTEXTURESAMPLER0)}) {
+        for (DWORD s:{1ul,4ul,5ul,6ul,7ul,DWORD(D3DVERTEXTEXTURESAMPLER0)}) {
             DWORD filter=s>=6 ? D3DTEXF_POINT : D3DTEXF_LINEAR;
             ok=ok && SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter)) &&
                 SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MINFILTER,filter)) &&
@@ -129,8 +129,7 @@ struct MapGround {
         return compose(w,h,slots.data(),slots.size(),pixels.data(),nullptr,x,y);
     }
 
-    // NiSourceTexture -> renderer data -> current D3D texture. Both
-    // textures belong to BtS and can be replaced during a device reset.
+    // Special views and decaying fog still need the current BtS fog texture.
     static IDirect3DTexture9* texture(const BYTE* scene,UINT slot,float& width,float& height) {
         const UINT* table=*reinterpret_cast<UINT* const*>(scene+slot);
         if (!table || !table[1]) return nullptr;
@@ -138,8 +137,7 @@ struct MapGround {
         if (source[0]!=0xacd0f0 || !source[9]) return nullptr;
         UINT* data=reinterpret_cast<UINT*>(source[9]);
         if (data[0]!=0xad7368 || data[1]!=table[1] || !data[20] || !data[21] || !data[22]) return nullptr;
-        // The material binder used to publish dirty NiPixelData. Reading
-        // the D3D handle alone would leave the initial white light map.
+        // The native material binder used to publish changed fog pixels.
         const UINT* pixels=reinterpret_cast<const UINT*>(source[14]);
         if (pixels && pixels[26]!=data[28])
             reinterpret_cast<void (__thiscall*)(void*)>(0x9a9410)(data);
@@ -152,19 +150,15 @@ struct MapGround {
         if (!apply && !open(d,field)) { lost(); return false; }
         if (!field.upload(d,w,h) || !upload()) return false;
         const BYTE* scene=LandscapeCache::Grid::scene;
-        float fw=1,fh=1,lw=1,lh=1;
-        auto fog=texture(scene,0x1c,fw,fh);
-        auto light=texture(scene,0x18,lw,lh);
-        // Four fog texels per plot. The light projection includes the
-        // extra half-plot on each edge of the terrain height field.
+        float fw=1,fh=1;
+        const bool useMask=surface.texture && plotVisibility && surface.models.active
+            && !overview && !surface.borders.coast.groundOnly;
+        auto fog=useMask ? nullptr : texture(scene,0x1c,fw,fh);
         const float step=LandscapeCache::plotSize;
-        const float lighting[]={
-            4/(step*fw),0,0,2*w/fw, 0,-4/(step*fh),0,2*h/fh,
-            10.f*w/((w+1)*step*lw),0,0,5*w/lw, 0,-10.f*h/((h+1)*step*lh),0,5*h/lh,
-            2,0,0,0};
+        const float projection[]={
+            4/(step*fw),0,0,2*w/fw, 0,-4/(step*fh),0,2*h/fh, 2,0,0,0};
         if (FAILED(apply->Apply()) || FAILED(d->SetVertexShaderConstantF(0,clip,4)) ||
-            FAILED(d->SetVertexShaderConstantF(7,lighting,5)) ||
-            FAILED(d->SetTexture(1,fog)) || FAILED(d->SetTexture(2,light))) return false;
+            FAILED(d->SetVertexShaderConstantF(7,projection,3)) || FAILED(d->SetTexture(1,fog))) return false;
 
         auto& models=surface.models;
         const float identity[]={1,0,0,0,0,1,0,0,0,0,1,0};

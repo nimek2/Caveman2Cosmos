@@ -42,7 +42,7 @@ Varying treeVS(float4 v : POSITION, float2 uv : TEXCOORD0, float4 placement : TE
         o.position=project(tile,poseTime.w+grid.z*local.z);
         o.tex=float4(uv,0,0);
         o.fog=tile/grid.xy;
-        o.shade=float2(-v.w/1024,1);
+        o.shade=float2((-v.w/1024)*siteLight(tile),1);
         return o;
     }
     float2 offset=root/(128*180.);
@@ -68,7 +68,7 @@ Varying treeVS(float4 v : POSITION, float2 uv : TEXCOORD0, float4 placement : TE
     o.position=hide>.5 ? float4(0,0,-1,1) : project(placement.xy+local.xy,z);
     o.tex=float4(uv,0,0);
     o.fog=trunk/grid.xy;
-    o.shade=float2(.88+.18*saturate(local.z*4),1);
+    o.shade=float2((.88+.18*saturate(local.z*4))*siteLight(trunk),1);
     return o;
 }
 
@@ -102,7 +102,7 @@ Varying resource(float4 v,float2 uv,float4 placement,bool rigid) {
     float row=floor(tile/16);
     o.tex=float4(uv,tile-row*16,row);
     o.fog=placement.xy/grid.xy;
-    o.shade=float2(light,opacity);
+    o.shade=float2(light*siteLight(placement.xy),opacity);
     return o;
 }
 

@@ -192,6 +192,12 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapCities1(int x,int y,const Ma
     return surface.cities.select(d->actual,surface.models,x,y,selection);
 }
 
+// The v2 producer publishes all revealed cities, including those that
+// currently lack a native entity. Billboard paging leaves their lots intact.
+extern "C" __declspec(dllexport) bool __cdecl C2CMapCities2(int x,int y,const MapCities::Selection* selection) {
+    return C2CMapCities1(x,y,selection);
+}
+
 // Use native visibility for special displays and older game DLLs.
 extern "C" __declspec(dllexport) void __cdecl C2CMapFog1(bool usePlots) {
     if (surfaceDevice) surfaceDevice->ground.plotVisibility=usePlots;

@@ -736,13 +736,36 @@ void CvPlot::releasePlotBuilder()
 void CvPlot::setLandscapeModels(bool visible, bool retain)
 {
 	const ECvPlotGraphics::type lines = ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER;
+	// Keep visibility bits ready for an edit or loss of the AMR pass.
+	// A camera change alone has no native layout work on an owned tile.
+	// Standalone native features stay resident. Only tree tiles leave
+	// the scene with the model window. Do not skip an initial feature load.
+	const bool owned = !GC.isGraphicalPaging() && LandscapeOverlays::ownsModels(*this)
+		&& !(m_graphics && (m_graphics->builder || m_graphics->river || m_graphics->route))
+		&& (getFeatureType() == NO_FEATURE || LandscapeOverlays::surfaceTileArt(*this)
+			|| ((m_visibleGraphics & ECvPlotGraphics::FEATURE) && !LandscapeOverlays::treeArt(*this)));
 	if (visible)
 	{
 		// The feature layer can still be resident after its builder was released.
 		const ECvPlotGraphics::type layers = lines | ECvPlotGraphics::FEATURE | ECvPlotGraphics::UNIT;
-		const bool alreadyVisible = (m_visibleGraphics & layers) == layers;
-		setRequireGraphicsVisible(layers, true);
-		if (alreadyVisible) setLayoutDirty(true);
+		if (owned)
+		{
+			m_requiredVisibleGraphics |= lines | ECvPlotGraphics::FEATURE;
+			m_visibleGraphics |= lines | ECvPlotGraphics::FEATURE;
+			if (!isUnit())
+			{
+				m_requiredVisibleGraphics |= ECvPlotGraphics::UNIT;
+				m_visibleGraphics |= ECvPlotGraphics::UNIT;
+				return;
+			}
+			setRequireGraphicsVisible(ECvPlotGraphics::UNIT, true);
+		}
+		else
+		{
+			const bool alreadyVisible = (m_visibleGraphics & layers) == layers;
+			setRequireGraphicsVisible(layers, true);
+			if (alreadyVisible) setLayoutDirty(true);
+		}
 		// Restore the cached center and active animations. Selecting a unit
 		// or changing the center restores the rest of a stack on demand.
 		if (isActiveVisible(false))
@@ -763,6 +786,12 @@ void CvPlot::setLandscapeModels(bool visible, bool retain)
 		{
 			foreach_(CvUnit* unit, units())
 				LandscapeOverlays::deferUnitRelease(*unit);
+		}
+		if (owned)
+		{
+			m_requiredVisibleGraphics &= ~lines;
+			m_visibleGraphics &= ~lines;
+			return;
 		}
 		if (retain && m_graphics && !m_pagingGraphicsLimited && (m_graphics->river || m_graphics->builder))
 			LandscapeOverlays::saveModels(*this, m_graphics->river, m_graphics->builder, !m_bPlotLayoutDirty && !isLayoutStateDifferent());

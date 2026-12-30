@@ -1,4 +1,4 @@
-# Landscape Cache
+# Adaptive Map Rendering
 
 This optional x86 Direct3D 9 bridge pages terrain vertex buffers and native landscape data for Beyond the Sword 3.19 when the entire map is active. It works independently of FPK RAM Cache and graphical paging.
 
@@ -18,7 +18,9 @@ With a matching DLL and native landscape support, AMR sends the renderer one mas
 
 Rebuild `C2CMapModels.bin`, `C2CMapObjects.bin` and `C2CMapBorders.bin` together for bridge and dock support (AMR3). The road catalogue uses the original T and four-way junctions to align approaches with the crossing. Its new model IDs also index the tree and border masks. Older AMR2 catalogues still draw roads and rivers. The game DLL packs crossing decisions for N, NE, E and SE into the existing mask using `CvPlot::shouldDisplayBridge`. The renderer checks the revealed route at the other end and skips diagonals already served by an orthogonal connection. Road decals go down first, then the animated river, then the road bridge, rail bridge or pair of docks from `CIV4ArtDefines_Misc.xml`. The span samples both banks independently.
 
-AMR uploads the world placements to static GPU buffers in 32 by 32 plot regions at map handover. Moving the camera selects ranges for visible 4 by 4 patches. A placement change marks the affected regions, including neighbours across a wrapped seam, for replacement on their next draw. Heights, fog and animation time are sampled separately. The CPU retains range descriptors and the source masks for updates and device resets.
+AMR uploads the world placements to static GPU buffers in 32 by 32 plot regions at map handover. Moving the camera selects ranges for visible 4 by 4 patches. A placement change marks affected regions, including neighbours across a wrapped seam, for replacement together before the next terrain draw. This includes offscreen regions. Heights, fog and animation time are sampled separately. The CPU retains range descriptors and the source masks for updates and device resets.
+
+On devices with full-float RGBA vertex texture fetch the bridge groups network meshes by material, scrolling rates, pass and size class. Each instance selects its own triangle range. Hardware clipping discards padding and short gaps between submitted ranges of the same model. Other devices use the original indexed meshes.
 
 The second cache needs the matching road and river catalogue. It contains tree groups, resource meshes, three resource states, material settings, animation poses and road and river footprints. AMR passes a second 32-bit value per plot with the revealed art and state. The vertex shader applies wind and tests each trunk against the rotated footprints and a small opening for improvements, cities and resources. Footprints are rasterized at 64 samples per plot edge with a two-sample margin. Resource animation uses compatible idle and worked clips. Missing or incompatible clips leave a static pose.
 
@@ -36,7 +38,7 @@ Rebuild the same pack after changing feature XML or natural wonder assets. Up to
 
 The same local build with `--bts` also produces `C2CMapGround.bin`. Put it beside the executable and rebuild it when terrain art definitions or DDS files change. The matching DLL and bridge use this pass on the full map with native landscape support, Shader Model 3 and a device that can handle the 4096 x 2048 blend atlas. The installed blend sheets retain their tile sizes. The separate detail atlas uses 256 x 256 cells.
 
-The native camera, depth and light remain in use. In normal play the ground shader interpolates the four neighbouring visibility samples from the team mask. Special views and decaying fog keep engine shading. The native fog allocation remains available for other engine consumers. Before the first terrain draw the DLL resolves the four neighbouring plots, XML ordering, relief and texture variation for each corner. The engine receives a single shared base material. The AMR pixel shader blends up to six layers per corner in the same draw. A texture edit updates four corners and their wrapped duplicates. Changes share one upload before the next draw. The fast redraw option still controls the native fallback when the ground cache is missing or unsupported.
+The native camera and depth buffer remain in use. The AMR shaders share directional relief lighting derived from adjacent samples of the GPU height grid. They no longer read a native terrain light texture. The engine still owns lighting for native units and other scene objects. In normal play the ground shader interpolates the four neighbouring visibility samples from the team mask. Special views and decaying fog keep engine shading. The native fog allocation remains available for other engine consumers. Before the first terrain draw the DLL resolves the four neighbouring plots, XML ordering, relief and texture variation for each corner. The engine receives a single shared base material. The AMR pixel shader blends up to six layers per corner in the same draw. A texture edit updates four corners and their wrapped duplicates. Changes share one upload before the next draw. The fast redraw option still controls the native fallback when the ground cache is missing or unsupported.
 
 The AMR terrain pass requires R32F vertex texture fetch. On compatible BtS 3.19 scenes the bridge skips native terrain patch creation, scene registration and mesh generation. The landscape container, height samples and fog remain available to the engine for picking, overlays and other consumers. A missing ground pack or incompatible executable keeps the native path.
 
@@ -72,9 +74,11 @@ AMR uses the active team's revealed owner and visibility in the existing surface
 
 ## AMR city art
 
-Build and install `C2CMapCities.bin` alongside the other packs. Rebuild it after changing building art, city L-system rules or textures. It contains static NIF parts, placement rules and a compressed atlas. The DLL submits only the buildings selected for the viewing team. Missing art, animated structures and special wall overrides keep their native renderer. City labels, interactions and the globe remain native.
+Build and install `C2CMapCities.bin` alongside the other packs. Regenerate it with `--bts` after changing building art, city L-system rules, textures, controllers or emitters. CTY2 adds embedded NIF animation tracks and particle schedules to the model catalogue and compressed atlas. The bridge also reads static CTY1 packs.
 
-The bridge lays out lots by city coordinates, era, style and neighbouring water. Placement is deterministic and independent of the simulation RNG. Up to 128 layouts are retained for reuse unless more are simultaneously active. Only cities near submitted terrain patches contribute instances. Heights come from the shared terrain sampler.
+The game DLL publishes building selections for revealed cities at handover and on changes, independently of native billboard residency. Layout depends on city coordinates, era, style, selection and nearby water. It uses no simulation RNG. The bridge keeps the lot descriptions and packs instances in model order into a shared GPU buffer after edits. A full replacement uses D3DLOCK_DISCARD to avoid waiting for the preceding draw. Moving the camera only selects draw ranges. The vertex shaders apply terrain heights, pose tracks and wrap translations. A separate pass draws particles with depth testing and no depth writes.
+
+World Builder, special wall overrides and unhandled buildings retain native support. A missing worker texture can use the NIF diffuse material. High walls replace the ordinary ring on the same lots. The engine keeps labels, globe markers, interactions, units and their own shaders. Older bridges receive selections through the original per-entity callback.
 
 ## AMR water and shorelines
 

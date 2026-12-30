@@ -1,10 +1,30 @@
 // Material constants come from NiTextureTransformController and NiTexturingProperty.
 #ifdef SURFACE_VERTEX
 #include "MapHeight.hlsl"
+sampler2D triangles : register(s1);
 void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
           float4 placement : TEXCOORD1, float direction : TEXCOORD2,
           out float4 position : POSITION, out float4 tex : TEXCOORD0,
-          out float2 fog : TEXCOORD1, out float4 color : COLOR0) {
+          out float2 fog : TEXCOORD1, out float4 color : TEXCOORD2) {
+    [branch] if (material.w>0) {
+        if (v.x>=placement.w) {
+            position=float4(0,0,-1,1); tex=0; fog=0; color=0; return;
+        }
+        float index=placement.z+v.x;
+        float2 at=float2(frac(index/512)+.5/1024,(floor(index/512)+.5)*material.w);
+        float4 a=tex2Dlod(triangles,float4(at,0,0));
+        float4 b=tex2Dlod(triangles,float4(at+float2(1./1024,0),0,0));
+        v=a.xyz;
+        uv=float2(a.w,b.x);
+        float2 hi=floor(b.yz/256),lo=b.yz-hi*256;
+        tint=float4(lo.y,hi.x,lo.x,hi.y)/255;
+        float turn=abs(direction)-1;
+        float2 axis=turn<4 ? float2(1,0) : float2(-1,0);
+        if (fmod(turn,4)>=2) axis=float2(-axis.y,axis.x);
+        if (fmod(turn,2)>0) axis=.70710678*float2(axis.x-axis.y,axis.x+axis.y);
+        placement.zw=axis;
+        direction=sign(direction);
+    }
     // Each dock already has an offset in its NIF. The second instance
     // reverses the axis to reach the opposite bank.
     float2 rotated = v.xy*placement.z + float2(v.y,-v.x)*placement.w;
@@ -24,14 +44,14 @@ void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
     float2 xy = (tile-0.5*grid.xy)*grid.z - float2(worldX.w,worldY.w);
     position = mul(clipMatrix,float4(xy,z+v.z*grid.z/180-worldZ.w,1));
     tex = uv.xyxy + float4(frac(material.x*grid.w*direction),0,frac(material.y*grid.w*direction),0);
-    color = tint;
+    color = float4(tint.rgb*siteLight(tile),tint.a);
 }
 #else
 sampler2D mapData : register(s0);
 sampler2D baseMap : register(s1);
 sampler2D detailMap : register(s2);
 float4 material : register(c1);
-float4 main(float4 tex : TEXCOORD0, float2 fog : TEXCOORD1, float4 color : COLOR0) : COLOR0 {
+float4 main(float4 tex : TEXCOORD0, float2 fog : TEXCOORD1, float4 color : TEXCOORD2) : COLOR0 {
     float4 state = tex2D(mapData,fog);
     clip(state.r-15.5/255);
     float4 base = tex2D(baseMap,tex.xy)*color;

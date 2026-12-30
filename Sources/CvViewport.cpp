@@ -1401,6 +1401,14 @@ namespace LandscapeOverlays
 	static std::vector<DWORD> cells;
 	static std::vector<LONG> changed;
 	static std::vector<BYTE> routeStyles;
+	static std::vector<DWORD> nativeArt;
+
+	bool ownsModels(const CvPlot& plot)
+	{
+		if (!artReady || !improvementsReady || (layers & 3) != 3) return false;
+		const unsigned i = GC.getMap().plotNum(plot.getX(), plot.getY());
+		return i/32 < nativeArt.size() && !(nativeArt[i/32] & (1u << (i%32)));
+	}
 
 	static BYTE routeStyle(RouteTypes type)
 	{
@@ -1534,7 +1542,7 @@ namespace LandscapeOverlays
 			style >= 0 ? GC.getArtStyleTypes(style).c_str() : "", flags, banks, yields);
 	}
 
-	static DWORD objectCell(const CvPlot& plot, TeamTypes team, DWORD old)
+	static DWORD objectCell(const CvPlot& plot, TeamTypes team, DWORD old, bool& native)
 	{
 		const bool revealed = plot.isRevealed(team, true);
 		ImprovementTypes improvement = NO_IMPROVEMENT;
@@ -1548,6 +1556,10 @@ namespace LandscapeOverlays
 		plot.getMapBonusState(type, improved, worked);
 		const unsigned placed = improvement == NO_IMPROVEMENT ? 0 :
 			placeImprovement(plot, team, improvement, active, type, improved, worked);
+		const RouteTypes route = plot.getRevealedRouteType(team, true);
+		native = (route != NO_ROUTE && !routeStyle(route))
+			|| (type != NO_BONUS && !surfaceBonus(type))
+			|| (improvement != NO_IMPROVEMENT && !(placed & 1));
 		const DWORD id = surfaceBonus(type) && !(placed & 2) ? bonuses[type] : 0;
 		return ((placed & 1) ? ownedImprovement : 0) | featureId(plot) | (id << 8) | (improved << 16) | (worked << 17)
 			| (plot.isCity() << 18) | ((plot.getRevealedImprovementType(team, true)!=NO_IMPROVEMENT) << 19);
@@ -1622,7 +1634,11 @@ namespace LandscapeOverlays
 		const bool finishWonders = pendingWonders && (ready ||
 			(!cells.empty() && (!layers || !objectArt || !objectArt(NULL, -3, NULL, 0))));
 		if (finishWonders) pendingWonders = false;
-		const bool handover = ready != artReady || improvements != improvementsReady || finishWonders;
+		static bool editing = false;
+		const bool editor = gDLL->GetWorldBuilderMode();
+		const bool handover = ready != artReady || improvements != improvementsReady || finishWonders
+			|| (MapCityArt::persistent() && editing != editor);
+		editing = editor;
 		improvementsReady = improvements;
 		const bool policy = InterlockedExchange(&bridgePolicyDirty, 0) != 0;
 		if (!handover && !policy && !surfaceDirty && team == surfaceTeam && debug == surfaceDebug) return;
@@ -1638,7 +1654,10 @@ namespace LandscapeOverlays
 			objects.resize(artReady ? map.numPlots() : 0);
 			cells.resize(map.numPlots());
 			changed.assign((cells.size()+31)/32, 0);
+			nativeArt.assign(changed.size(), 0);
+			MapCityArt::reset();
 		}
+		std::vector<const CvPlot*> cityUpdates;
 		bool maskOnly = borders && layers && !rebuild && !heightsDirty;
 		unsigned first = cells.size(), last = 0;
 		for (unsigned block = 0; block < changed.size(); ++block)
@@ -1669,7 +1688,21 @@ namespace LandscapeOverlays
 				}
 				if (artReady)
 				{
-					const DWORD next = objectCell(plot, team, objects[i]);
+					if (MapCityArt::persistent() && (plot.isCity() || (objects[i] & (1u<<18))))
+						cityUpdates.push_back(&plot);
+					if (MapCityArt::persistent() && !rebuild && ((oldCell ^ cells[i]) & 0x101000))
+					{
+						for (int dir = 0; dir < NUM_DIRECTION_TYPES; ++dir)
+						{
+							const CvPlot* p = plotDirection(plot.getX(), plot.getY(), (DirectionTypes)dir);
+							if (p && p->isCity()) cityUpdates.push_back(p);
+						}
+					}
+					bool native = false;
+					const DWORD next = objectCell(plot, team, objects[i], native);
+					const DWORD flag = 1u << j;
+					if (native) nativeArt[block] |= flag;
+					else nativeArt[block] &= ~flag;
 					const bool transfer = ((objects[i] ^ next) & ownedImprovement) != 0;
 					if (objects[i] != next) maskOnly = false;
 					objects[i] = next;
@@ -1683,10 +1716,17 @@ namespace LandscapeOverlays
 			}
 		}
 		// Ownership and fog do not affect the network meshes or object instances.
-		if (maskOnly && (first > last || borders(first, &cells[first], last-first+1))) return;
+		if (maskOnly && (first > last || borders(first, &cells[first], last-first+1)))
+		{
+			for (size_t i = 0; i < cityUpdates.size(); ++i) MapCityArt::refresh(*cityUpdates[i]);
+			return;
+		}
 		const unsigned old = layers;
 		layers = upload(map.getGridWidth(), map.getGridHeight(), GC.getPLOT_SIZE(),
 			map.isWrapX() | (map.isWrapY() << 1) | (InterlockedExchange(&heightsDirty, 0) << 2), &cells[0]);
+		if (!layers) MapCityArt::reset();
+		else
+			for (size_t i = 0; i < cityUpdates.size(); ++i) MapCityArt::refresh(*cityUpdates[i]);
 		if (artReady && (!layers || !objectArt(NULL, -1, &objects[0], objects.size())))
 			artReady = false;
 		if (old != layers || handover || ready != artReady)
@@ -1728,6 +1768,7 @@ namespace LandscapeOverlays
 	{
 		if (view && view != current) return;
 		clearSavedModels();
+		MapCityArt::reset();
 		if (plotFog) plotFog(false);
 		MapCityArt::display(false);
 		if (layers && upload) upload(0, 0, 0, 0, NULL);
@@ -1777,7 +1818,7 @@ namespace LandscapeOverlays
 
 	static void releaseCity(CvCity& city)
 	{
-		MapCityArt::hide(city);
+		if (!MapCityArt::persistent()) MapCityArt::hide(city);
 		city.setVisible(false);
 		city.removeEntity();
 		city.destroyEntity();

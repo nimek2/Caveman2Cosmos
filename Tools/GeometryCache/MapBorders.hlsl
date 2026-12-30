@@ -9,11 +9,12 @@ float4 worldZ : register(c6);
 float4 grid : register(c7);
 float4 invHeight : register(c8);
 
-void main(float3 xyz:POSITION, float2 origin:TEXCOORD0, out float4 pos:POSITION, out float2 tile:TEXCOORD0) {
+void main(float3 xyz:POSITION, float2 origin:TEXCOORD0, out float4 pos:POSITION, out float2 tile:TEXCOORD0,out float light:TEXCOORD1) {
     float2 limit=.5*grid.xy*grid.z;
     float2 xy=clamp(origin+xyz.xy,-limit,limit);
     tile=xy/grid.z+grid.xy*.5;
     float2 p=floor((float2(tile.x,grid.y-tile.y)+.5)*8+.5);
+    light=1+.35*reliefLight(p,invHeight.xy,1/grid.z);
     float z=max(64,sampleZ(p,invHeight.xy))+.025*grid.z;
     pos=mul(clipMatrix,float4(xy-float2(worldX.w,worldY.w),z-worldZ.w,1));
 }
@@ -38,7 +39,7 @@ void candidate(float id,float4 owners,float4 sea,float river,float2 uv,inout flo
     if (id>0 && alpha>best) { best=alpha; player=id; }
 }
 
-float4 main(float2 tile:TEXCOORD0) : COLOR0 {
+float4 main(float2 tile:TEXCOORD0,float light:TEXCOORD1) : COLOR0 {
     float2 corner=floor(tile+.5);
     float2 nw=(corner+float2(-.5,.5))*inv.xy;
     float4 a=cell(nw),b=cell(nw+float2(inv.x,0));
@@ -70,6 +71,6 @@ float4 main(float2 tile:TEXCOORD0) : COLOR0 {
     candidate(owners.w,owners,sea,river,uv,best,player);
     float3 color=tex2Dlod(palette,float4((player+.5)/128,.5,0,0)).rgb;
     float stroke=smoothstep(.6,.95,best);
-    return float4(color*lerp(1,.85,stroke)*fog,best*lerp(1,.95,stroke)*known);
+    return float4(color*lerp(1,.85,stroke)*fog*light,best*lerp(1,.95,stroke)*known);
 }
 #endif

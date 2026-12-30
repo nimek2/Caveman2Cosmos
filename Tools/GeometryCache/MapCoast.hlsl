@@ -14,12 +14,12 @@ float4 secondLayer : register(c10);
 float4 time : register(c11);
 
 void main(float3 vertex:POSITION, float2 origin:TEXCOORD0, out float4 pos:POSITION,
-          out float3 samplePos:TEXCOORD0,out float4 uv:TEXCOORD1) {
+          out float4 samplePos:TEXCOORD0,out float4 uv:TEXCOORD1) {
     float2 limit=.5*grid.xy*grid.z;
     float2 xy=clamp(origin+vertex.xy,-limit,limit);
     float2 tile=xy/grid.z+grid.xy*.5;
     float2 p=floor((float2(tile.x,grid.y-tile.y)+.5)*8+.5);
-    samplePos=float3(tile,grid.w-sampleZ(p,invHeight.xy));
+    samplePos=float4(tile,grid.w-sampleZ(p,invHeight.xy),reliefLight(p,invHeight.xy,1/grid.z));
     uv=seaUV(xy,grid.w,time.x,firstLayer,secondLayer);
     pos=mul(clipMatrix,float4(xy-float2(worldX.w,worldY.w),grid.w+.6-worldZ.w,1));
 }
@@ -44,8 +44,8 @@ float2 wave(float s,float across,float3 values,float2 times) {
     return float2(s+shift,across*.35);
 }
 
-float4 main(float3 samplePos:TEXCOORD0,float4 uv:TEXCOORD1) : COLOR0 {
-    float3 u=ddx(samplePos),v=ddy(samplePos);
+float4 main(float4 samplePos:TEXCOORD0,float4 uv:TEXCOORD1) : COLOR0 {
+    float3 u=ddx(samplePos.xyz),v=ddy(samplePos.xyz);
     float2 grad=float2(u.z*v.y-v.z*u.y,v.z*u.x-u.z*v.x);
     float dist=samplePos.z*abs(u.x*v.y-v.x*u.y)/max(length(grad),1e-7);
     float s=dot(samplePos.xy,float2(2,1));
@@ -66,7 +66,7 @@ float4 main(float3 samplePos:TEXCOORD0,float4 uv:TEXCOORD1) : COLOR0 {
     c.rgb=(c.rgb*c.a+seaColor(a,b,fade)*weight)/max(c.a+weight,.0001);
     c.a+=weight;
     clip(c.a-.0001);
-    c.rgb*=plotFog(surface,samplePos.xy,inv.xy);
+    c.rgb*=plotFog(surface,samplePos.xy,inv.xy)*(1+.3*samplePos.w);
     return c;
 }
 #endif

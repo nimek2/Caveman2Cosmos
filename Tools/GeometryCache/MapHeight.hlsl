@@ -7,6 +7,11 @@ float4 layout : register(c8);
 float4 material : register(c9);
 #include "MapSample.hlsl"
 
+float siteLight(float2 tile) {
+    float2 sampleTile=lerp(tile,frac(tile/grid.xy)*grid.xy,layout.zw);
+    float2 p=floor((float2(sampleTile.x,grid.y-sampleTile.y)+.5)*8+.5);
+    return 1+reliefLight(p,layout.xy,1/grid.z);
+}
 float ground(float2 tile) {
     float2 fog=tile/grid.xy;
     float2 sampleTile = lerp(tile,frac(fog)*grid.xy,layout.zw);

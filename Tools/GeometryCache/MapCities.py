@@ -1,10 +1,14 @@
 """Bake local city NIFs and L-system lot rules for AMR. Adapted from SceneArt."""
+from hashlib import sha256
 import io
 import struct
 import xml.etree.ElementTree as ET
 from PIL import Image
 from MapModels import Assets, N, key
 from MapObjects import dds
+from CityMotion import motion, particles
+from NaturalWonders import legacy_mesh
+import numpy as np
 
 
 class Catalog:
@@ -14,6 +18,8 @@ class Catalog:
         self.models = []
         self.vertices, self.indices = bytearray(), bytearray()
         self.tiles = {}
+        self.tracks = {}
+        self.effects = []
         self.atlas = Image.new('RGBA', (4096, 4096))
 
     def texture(self, path, shape):
@@ -25,12 +31,14 @@ class Catalog:
         leaf = name.split('/')[-1]
         alpha = any(isinstance(p, N.NiAlphaProperty) for p in shape.properties)
         for ref in (path.rsplit('/', 1)[0]+'/'+leaf, name, 'art/shared/'+leaf):
-            label = ref, alpha
-            if label in self.tiles:
-                return self.tiles[label]
             raw = self.assets.read(ref)
             if not raw:
                 continue
+            # Different building folders often contain identical DDS files.
+            # Keep a slot per image and alpha policy in the fixed 32x32 atlas.
+            label = sha256(raw).digest(), alpha
+            if label in self.tiles:
+                return self.tiles[label]
             index = len(self.tiles)
             if index >= 1024:
                 return None
@@ -45,9 +53,15 @@ class Catalog:
             return self.tiles[label]
         return None
 
-    def model(self, points, faces):
+    def track(self, row):
+        if len(row) != 256*8 or len(self.tracks) >= 2048:
+            raise ValueError('Invalid city pose palette')
+        return self.tracks.setdefault(row, len(self.tracks))
+
+    def model(self, points, faces, effects):
         if not faces or len(points) > 65535:
             return 0
+        self.effects.append(effects)
         self.models.append((len(self.vertices)//24, len(points), len(self.indices)//2, len(faces)//3))
         self.vertices.extend(b''.join(struct.pack('<6f', *p) for p in points))
         self.indices.extend(struct.pack('<%dH' % len(faces), *faces))
@@ -85,32 +99,52 @@ def city_paths(mod):
 def building(art, path, root, span):
     points, indices = [], []
     for shape in root.get_global_iterator():
-        if isinstance(shape, (N.NiTimeController, N.NiSkinInstance, N.NiBillboardNode)):
-            return 0
         if not isinstance(shape, (N.NiTriShape, N.NiTriStrips)) or b'shadow' in shape.name.lower():
             continue
-        if shape.flags & 1:
+        if shape.flags & 1 and not any(isinstance(c, N.NiVisController) for c in shape.get_controllers()):
             continue
         d = shape.data
-        if not d or not d.uv_sets or len(points)+len(d.vertices) > 6400:
+        if not d or not d.vertices:
+            continue
+        if not d.uv_sets and shape.name.lower().startswith(b'bone'):
+            continue  # Exported rig helpers are not part of the visible mesh.
+        if len(points)+len(d.vertices) > 65535:
             return 0
-        tile = art.texture(path, shape)
+        tile = art.texture(path, shape) if d.uv_sets else None
         if tile is None:
-            return 0
+            # Some workers have no local skin DDS. Keep the authored material
+            # on these submeshes instead of dropping the entire building.
+            material = next((p for p in shape.properties if isinstance(p, N.NiMaterialProperty)), None)
+            if not material:
+                return 0
+            rgb = material.diffuse_color
+            color = tuple(max(0, min(255, round(c*255))) for c in (rgb.r, rgb.g, rgb.b))
+            if color not in art.tiles:
+                i = len(art.tiles)
+                if i >= 1024:
+                    return 0
+                art.tiles[color] = i
+                x, y = (i % 32)*128, (i // 32)*128
+                art.atlas.paste(color+(255,), (x, y, x+128, y+128))
+            tile = art.tiles[color]
         # Layout replaces only the translation of the named root. Preserve
         # its basis and all child transforms in authored model units.
         m = (shape.get_transform(root) * root.get_transform()
              if shape != root else root.get_transform()).as_list()
+        tracks = motion(art, root, shape, m) if span is None else None
         first = len(points)
         for i, v in enumerate(d.vertices):
             xyz = [v.x*m[0][j]+v.y*m[1][j]+v.z*m[2][j]+m[3][j]-root.translation.as_list()[j]
                    for j in range(3)]
-            uv = d.uv_sets[0][i]
+            uv = d.uv_sets[0][i] if d.uv_sets else None
             light = .89
             if d.has_normals:
                 n = d.normals[i]
                 light = .72 + .32*max(0., .36*n.x-.45*n.y+.82*n.z)
-            points.append((*xyz, tile*2+light, uv.u, uv.v))
+            code = tile*2+light
+            if tracks and tracks[i]:
+                code = -(tracks[i]*2048+code)
+            points.append((*xyz, code, uv.u if uv else .5, uv.v if uv else .5))
         for face in d.get_triangles():
             indices.extend(first+i for i in face)
     if points and span is not None:
@@ -120,34 +154,42 @@ def building(art, path, root, span):
         mx, my = (min(xs)+max(xs))*.5, (min(ys)+max(ys))*.5
         scale = 50*span/(max(xs)-min(xs)) if span and max(xs)>min(xs) else 1.
         points = [((x-mx)*scale, (y-my)*scale, z*scale, *uv) for x,y,z,*uv in points]
-    return art.model(points, indices)
+    fx = particles(art, path, root, points, indices) if span is None else 0
+    return art.model(points, indices, fx)
 
 
 def cities(art, mod):
     # Unsupported pieces remain in the engine selection.
     for path, parts, span in city_paths(mod):
         raw = art.assets.read(path)
-        if not raw or (not parts and len(raw) > 300000):
+        if not raw:
             continue
         nif = N.Data()
         try:
-            nif.read(io.BytesIO(raw))
+            nif.read(io.BytesIO(legacy_mesh(raw)))
         except (ValueError, TypeError, IndexError, struct.error):
             continue
         if parts:
             nodes = {o.name.decode('latin1').lower(): o for o in nif.get_global_iterator()
                      if isinstance(o, N.NiNode)}
             selected = ((path+'::'+part, nodes[part]) for part in sorted(parts) if part in nodes)
-        elif len(nif.roots) == 1 and isinstance(nif.roots[0], N.NiAVObject):
-            selected = [(path, nif.roots[0])]
         else:
-            continue
+            # Some exports list orphan properties and shape data as extra
+            # roots. They do not represent additional scene hierarchies.
+            roots = [r for r in nif.roots if isinstance(r, N.NiAVObject)]
+            if len(roots) != 1:
+                continue
+            selected = [(path, roots[0])]
         for name, root in selected:
             if len(art.vertices)+len(art.indices) > 32 * 1024 * 1024:
                 return
             if len(name) >= 244 or name in art.paths:
                 continue
-            model = building(art, path, root, span)
+            try:
+                model = building(art, path, root, span)
+            except (ValueError, IndexError, np.linalg.LinAlgError, OverflowError) as error:
+                print('Native city art:', path, error)
+                continue
             if model:
                 art.paths[name] = model
 
@@ -177,11 +219,13 @@ def rules(art, mod):
                     post = art.paths.get(key(values.get('szPostArtFile', '')), 0)
                     if not all(spans):
                         continue
-                elif path:
+                elif path and key(path) != 'art/empty.nif':
                     model = art.paths.get(key(path), 0)
                     if not model:
                         continue
-                water = int(values.get('szSpecialLayout') in ('Water', 'Coast'))
+                water = {'Water': 1, 'Coast': 2}.get(values.get('szSpecialLayout'), 0)
+                if key(path) == 'art/empty.nif':
+                    water = 3  # Explicit XML suppression, not a missing model.
             else:
                 continue
             strings = [v.encode('latin1') for v in (name, attrs.get('Era', ''), attrs.get('ArtStyle', ''))]
@@ -198,11 +242,14 @@ def compile_cities(bts, mod, output):
     if not lots or not art.models:
         raise ValueError('No city art')
     with output.open('wb') as f:
-        f.write(struct.pack('<4s4I', b'CTY1', len(art.models), len(lots), len(art.vertices), len(art.indices)))
+        f.write(struct.pack('<4s4I', b'CTY2', len(art.models), len(lots), len(art.vertices), len(art.indices)))
         for name, model in art.paths.items():
             f.write(struct.pack('<244s4I', name.encode('latin1'), *art.models[model-1]))
         f.writelines(lots)
+        f.write(struct.pack('<I', len(art.tracks)))
+        f.write(struct.pack('<%dI' % len(art.effects), *art.effects))
+        f.writelines(art.tracks)
         f.write(art.vertices)
         f.write(art.indices)
         f.write(dds(art.atlas, 5))
-    print(len(art.models), 'static city models,', len(lots), 'placement rules')
+    print(len(art.models), 'city models,', len(lots), 'placement rules,', len(art.tracks), 'tracks,', sum(bool(n) for n in art.effects), 'particle models')

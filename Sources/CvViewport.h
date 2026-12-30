@@ -23,6 +23,9 @@ namespace MapCityArt
 	void configure();
 	void hide(const CvCity& city);
 	void display(bool enabled);
+	bool persistent();
+	void reset();
+	void refresh(const CvPlot& plot);
 }
 
 namespace LandscapeOverlays
@@ -44,6 +47,7 @@ namespace LandscapeOverlays
 	bool surfaceRoute(RouteTypes type);
 	bool surfaceRivers();
 	bool surfaceTileArt(const CvPlot& plot);
+	bool ownsModels(const CvPlot& plot);
 	bool surfaceBonus(BonusTypes type);
 	bool surfaceImprovement(const CvPlot& plot);
 	void reset(const CvViewport* view = NULL);

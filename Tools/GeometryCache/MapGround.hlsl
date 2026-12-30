@@ -1,17 +1,16 @@
 // Reuse the local grid across terrain patches. Keep the clip transform and
-// original per-frame light and visibility maps. No terrain-specific UVs.
+// original visibility transform. No terrain-specific UVs.
 #ifdef SURFACE_VERTEX
 #include "MapSample.hlsl"
 float4 invHeight : register(c14);
 row_major float4x4 clipMatrix : register(c0);
 row_major float2x4 fogTransform : register(c7);
-row_major float2x4 lightTransform : register(c9);
-float4 repeatDetail : register(c11);
+float4 repeatDetail : register(c9);
 float4 mapSize : register(c13); // inverse plot size, half width, half height
 
 void main(float3 xyz:POSITION, float2 origin:TEXCOORD0,
           out float4 pos:POSITION, out float4 tile:TEXCOORD0,
-          out float4 illumination:TEXCOORD1, out float2 detail:TEXCOORD2,
+          out float3 illumination:TEXCOORD1, out float2 detail:TEXCOORD2,
           out float3 surface:TEXCOORD3) {
     float2 limit=mapSize.yz/mapSize.x;
     float2 xy=clamp(origin+xyz.xy,-limit,limit);
@@ -24,7 +23,7 @@ void main(float3 xyz:POSITION, float2 origin:TEXCOORD0,
     float4 p=float4(surface,1);
     pos=mul(clipMatrix,p);
     tile.zw=1/(mapSize.yz*2+1);
-    illumination=float4(mul(fogTransform,p),mul(lightTransform,p));
+    illumination=float3(mul(fogTransform,p),reliefLight(samplePos,invHeight.xy,mapSize.x));
     detail=detailUV*repeatDetail.x;
 }
 #else
@@ -35,7 +34,6 @@ sampler2D visibilityMask : register(s7);
 float4 fogGrid : register(c0);
 float4 firstLayer : register(c1);
 float4 secondLayer : register(c2);
-sampler2D lightMap : register(s2);
 sampler2D sheets : register(s4);
 sampler2D detailMap : register(s5);
 sampler2D layers : register(s6);
@@ -45,11 +43,11 @@ float2 orient(float2 v,float rotation) {
     return rotation>=2 ? -v : v;
 }
 
-float4 main(float4 tile:TEXCOORD0,float4 illumination:TEXCOORD1,float2 detail:TEXCOORD2,float3 surface:TEXCOORD3) : COLOR0 {
+float4 main(float4 tile:TEXCOORD0,float3 illumination:TEXCOORD1,float2 detail:TEXCOORD2,float3 surface:TEXCOORD3) : COLOR0 {
     float2 corner=floor(tile.xy+.5);
     float2 offset=tile.xy-corner;
     float2 dx=ddx(tile.xy),dy=ddy(tile.xy),du=ddx(detail),dv=ddy(detail);
-    float3 light=tex2D(lightMap,illumination.zw).rgb-1;
+    float light=-.5+.42*illumination.z;
     float3 visibility;
     [branch] if (fogGrid.z>0)
         visibility=plotFog(visibilityMask,float2(tile.x,fogGrid.w-tile.y),fogGrid.xy);

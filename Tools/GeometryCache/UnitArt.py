@@ -175,6 +175,34 @@ def clips(assets, kfm, aircraft):
     return (idle, load(1010) if aircraft else fort), extra
 
 
+def movement_keys(assets, kfm):
+    """Extract just the run sounds from the KFM, without opening the mesh."""
+    records = []
+    raw = assets.read(kfm)
+    for code, (file, index) in (animations(raw) if raw else {}).items():
+        if code % 1000 != 10:
+            continue
+        try:
+            clip = sequence(assets, kfm.rpartition('/')[0]+'/'+file, index)
+        except CLIP_ERRORS:
+            continue
+        if not clip or not clip.text_keys or clip.stop_time <= clip.start_time:
+            continue
+        for keyframe in clip.text_keys.text_keys:
+            if not clip.start_time <= keyframe.time <= clip.stop_time:
+                continue
+            seconds = keyframe.time - clip.start_time
+            for line in keyframe.value.splitlines():
+                kind, _, tags = line.strip().partition(b':')
+                if kind.lower() != b'sound':
+                    continue
+                for tag in tags.split(b','):
+                    tag = tag.strip().upper()
+                    if len(tag) < 96 and tag.startswith(b'AS3D_'):
+                        records.append(struct.pack('<If3f96s', code, seconds, 0, 0, 0, tag))
+    return b''.join(records[:512])
+
+
 def combat_keys(assets, name, kfm):
     """Sample each emitter at its KF text key, in the skin's local plot space."""
     model = N.Data()

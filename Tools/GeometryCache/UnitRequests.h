@@ -83,12 +83,12 @@ struct UnitRequests {
             CloseHandle(f);
         }
     };
-    void requestKeys(Keys& keys,const Key& key) {
+    void requestKeys(Keys& keys,const Key& key,bool movement=false) {
         Request request;
         if (root.empty() || key.second.empty() || !describe(key,request)) return;
         auto stem=root+name(request);
-        keys.path=stem+L".evt";
-        if (!exists(keys.path)) publish(stem+L".keys",request);
+        keys.path=stem+(movement ? L".run" : L".evt");
+        if (!exists(keys.path)) publish(stem+(movement ? L".steps" : L".keys"),request);
     }
     std::wstring find(const Key& key,const void* plot) {
         Request request;

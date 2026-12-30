@@ -97,11 +97,12 @@ namespace UnitMotion
         float x,y,z,angle;
         char tag[96];
     };
-    // A caller-owned buffer populated synchronously at battle submission.
+    // A caller-owned buffer populated synchronously at motion or battle submission.
     struct Events {
         unsigned advance,count,capacity;
         Cue* cues;
     };
     typedef bool (__cdecl *FightWithEvents)(const Duel*,Events*);
+    typedef bool (__cdecl *SubmitWithEvents)(const void*,const Request*,Events*,unsigned* start);
     typedef bool (__cdecl *Submit)(const void*, const Request*);
 }

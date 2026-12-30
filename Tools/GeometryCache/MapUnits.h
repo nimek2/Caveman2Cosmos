@@ -197,7 +197,7 @@ struct FormationMesh {
         }
     };
     struct Model {
-        UnitRequests::Keys keys;
+        UnitRequests::Keys keys,steps;
         bool requestedKeys=false;
         std::wstring external;
         UnitRequests::Key externalKey;
@@ -584,7 +584,9 @@ struct FormationMesh {
                 model->indexActions(air);
                 if (!air && !role && !model->requestedKeys && !model->clips.empty()) {
                     model->requestedKeys=true;
-                    requests.requestKeys(model->keys,model->external.empty() ? it->first : model->externalKey);
+                    const auto& key=model->external.empty() ? it->first : model->externalKey;
+                    requests.requestKeys(model->keys,key);
+                    if (model->action(10)>=0) requests.requestKeys(model->steps,key,true);
                 }
             }
             const UINT j=first+i, row=j/cols, width=(std::min)(cols,total-row*cols);
@@ -869,6 +871,52 @@ struct FormationMesh {
     static float clipRow(const Model& m,int action) {
         return action<0 ? -1.f : float(m.h.rows+action*(m.h.rows/2));
     }
+    // Invert the shader clock frac(phase + cycles*t) at submission time.
+    // Use the lead figure once per formation, including partial first/last
+    // strides. No per-frame animation or positional audio updates are needed.
+    void runSounds(UnitMotion::Events& out,const Stack& s,const UnitMotion::Actor& a,
+                   const Figure& f,UINT index,float begin,float duration,float cycles,bool returning=false) {
+        const Model& m=*f.model;
+        const int run=m.action(10);
+        if (run<0 || !(cycles>0 && cycles<=4096) || !(duration>0)) return;
+        if (!m.steps.path.empty())
+            f.model->steps.load({path(a.nif[index]),path(a.kfm[index] ? a.kfm[index] : "")});
+        const auto& v=f.data;
+        const auto& clip=m.clips[run];
+        const bool route=s.rounds.empty();
+        const Point& origin=route ? s.path.back() : s.path.front();
+        for (const auto& key:m.steps.entries) {
+            if (key.code!=clip.code || !(key.seconds>=0 && key.seconds<=clip.seconds)
+                || key.tag[95] || strncmp(key.tag,"AS3D_",5)) continue;
+            const float delta=key.seconds/clip.seconds-v.phase;
+            for (float offset=delta-floorf(delta);offset<cycles;offset+=1.f) {
+                if (out.count>=out.capacity) return;
+                const float t=offset/cycles;
+                const UINT ms=UINT(begin+t*duration+.5f);
+                if (ms>=s.duration || ms>=begin+duration) break;
+                float progress=route ? (f.style.smooth ? t*t*(3-2*t) : t)*fabsf(v.segments)
+                                     : v.approach*(returning ? 1-t : t);
+                const UINT i=(std::min)(UINT(progress),UINT(s.path.size()-2));
+                const Point& p=s.path[i];
+                const Point& q=s.path[i+1];
+                const float dx=q.x-p.x,dy=q.y-p.y;
+                auto& cue=out.cues[out.count++];
+                cue.side=s.side;
+                cue.milliseconds=ms;
+                cue.x=p.x-origin.x+dx*(progress-i);
+                cue.y=p.y-origin.y+dy*(progress-i);
+                cue.z=(p.slot-origin.slot+(q.slot-p.slot)*(progress-i))/step;
+                if (!route && v.flank!=0) {
+                    const float shift=v.flank*(returning ? 1-t : t)/sqrtf(dx*dx+dy*dy);
+                    cue.x-=dy*shift;
+                    cue.y+=dx*shift;
+                }
+                cue.angle=0;
+                memcpy(cue.tag,key.tag,sizeof(cue.tag));
+            }
+        }
+    }
+
     // Schedule once per battle. The caller resolves audio and particle IDs
     // on the graphics thread, only for keys that become due while visible.
     static void emit(UnitMotion::Events& out,const Stack& s,const Figure& f,int action,
@@ -970,6 +1018,15 @@ struct FormationMesh {
                 v.hit=other.ranged && other.style[0].deathDelay>0 ?
                     (std::min)(.85f,other.style[0].deathDelay*1000.f/(6*plan.slice)) : .46f;
                 if (!events || v.soldier<0 || events->count==events->capacity) continue;
+                if (v.approach>0 && v.interval>0) {
+                    const UINT previous=engage ? plan.rounds[engage-1].alive[s.side] : s.regular;
+                    const float crossing=v.melee>0 ? 2.f : 4.f;
+                    if (n==(naval ? previous : 1) && n<=previous)
+                        runSounds(*events,s,a,f,n-1,v.melee*plan.slice,crossing*plan.slice,crossing*v.interval);
+                    const UINT survivors=plan.rounds[plan.count-1].alive[s.side];
+                    if (!v.hold && survivors && n==(naval ? survivors : 1))
+                        runSounds(*events,s,a,f,n-1,(4+6*plan.count)*plan.slice,6*plan.slice,6*v.interval,true);
+                }
                 if (!m.keys.path.empty())
                     f.model->keys.load({path(a.nif[n-1]),path(a.kfm[n-1] ? a.kfm[n-1] : "")});
                 if (m.keys.entries.empty()) continue;
@@ -1000,10 +1057,16 @@ struct FormationMesh {
         s=std::move(next);
         publish(s);
     }
-    bool move(IDirect3DDevice9* d,const void* key,const UnitMotion::Request* q) {
+    bool move(IDirect3DDevice9* d,const void* key,const UnitMotion::Request* q,
+              UnitMotion::Events* events,unsigned* start) {
         if (!q) { erase(key); return true; }
         Stack next;
         if (!prepare(d,*q,next)) return false;
+        if (start) *start=next.start;
+        if (events && !next.figures.empty() && !next.flyby.action && !next.sequence.count) {
+            const auto& lead=next.figures.front();
+            runSounds(*events,next,*q->actor,lead,0,0,float(next.duration),-lead.data.frame);
+        }
         install(next);
         return true;
     }

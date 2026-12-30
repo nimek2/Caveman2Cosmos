@@ -76,6 +76,7 @@ namespace MapUnits
     typedef std::map<const CvUnit*,Playback> Playing;
     static Playing playing;
     static UnitMotion::Submit motion;
+    static UnitMotion::SubmitWithEvents motionEvents;
     static UnitMotion::Fight duel;
     static UnitMotion::FightWithEvents battleEvents;
     struct PendingCue {
@@ -170,6 +171,7 @@ namespace MapUnits
         HMODULE bridge=enable ? GetModuleHandleA("d3d9.dll") : NULL;
         formation=bridge ? reinterpret_cast<UnitMotion::Place>(GetProcAddress(bridge,"C2CMapUnits1")) : NULL;
         motion=formation ? reinterpret_cast<UnitMotion::Submit>(GetProcAddress(bridge,"C2CMapMotion1")) : NULL;
+        motionEvents=motion ? reinterpret_cast<UnitMotion::SubmitWithEvents>(GetProcAddress(bridge,"C2CMapMotion2")) : NULL;
         duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
         battleEvents=duel ? reinterpret_cast<UnitMotion::FightWithEvents>(GetProcAddress(bridge,"C2CMapBattle2")) : NULL;
         typedef bool (__cdecl *Flight)(float,float,float,float);
@@ -900,9 +902,24 @@ namespace MapUnits
             const DWORD duration=DWORD(seconds*1000.f+.5f);
             const UnitMotion::Request request={view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE(),
                 duration,unsigned(tiles.size()),tiles.empty() ? NULL : &tiles[0],&actor};
-            if (tiles.size()==path.size() && motion(&u,&request))
+            // Only this graphics thread submits routes. Reuse the scratch
+            // space and copy the due keys before calling back into BtS.
+            static UnitMotion::Cue cues[128];
+            UnitMotion::Events events={0,0,128,cues};
+            const bool sounds=motionEvents && !gDLL->getAudioDisabled();
+            unsigned start=0;
+            if (tiles.size()==path.size() && (sounds ? motionEvents(&u,&request,&events,&start) : motion(&u,&request)))
             {
-                takeOver(u,path,GetTickCount()+duration);
+                const DWORD now=sounds ? start : GetTickCount();
+                const DWORD end=now+duration;
+                for (unsigned i=0;i<events.count && i<events.capacity;++i)
+                {
+                    const UnitMotion::Cue& cue=cues[i];
+                    if (cue.milliseconds>=duration) continue;
+                    PendingCue item={&u,end,cue};
+                    effects.insert(std::make_pair(now+cue.milliseconds,item));
+                }
+                takeOver(u,path,end);
                 playing[&u].route=true;
                 movementSound(u,*path.front(),false);
                 return true;

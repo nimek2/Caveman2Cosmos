@@ -382,23 +382,23 @@ struct MapModels {
             DWORD cell=cells[i]&0xffffff00;
             const DWORD diff=cell^map[i];
             map[i]=cell;
-            // The known bit is used only by the pixel shader. A new bridge
-            // policy or flow direction leaves the footprint atlas unchanged.
+            // A crossing can change the road model and tree clearance
+            // on both banks. Flow direction only affects animation.
             if (diff&~0x100000u) invalidate(i%w,i/w);
-            if (diff&0x0f0f1000u) networkDirty=true;
+            if ((diff&0x0f0f1000u) || crossings(diff)) networkDirty=true;
         }
     }
 
     void invalidate(int x,int y) {
-        // Corner groups read the adjacent quadrant. Route links read all
-        // eight neighbours, including copies on a wrapped map boundary.
+        // The opposite corner of a junction also checks its far bank.
+        const int radius=2;
         for (auto& entry:pages) {
             Page& page=entry.second;
             if (page.dirty) continue;
             int dx=x-entry.first.first,dy=entry.first.second-y;
-            if (wrap&1) dx=((dx+1)%w+w)%w-1;
-            if (wrap&2) dy=((dy+1)%h+h)%h-1;
-            if (dx>=-1 && dx<=32 && dy>=-1 && dy<=32) {
+            if (wrap&1) dx=((dx+radius)%w+w)%w-radius;
+            if (wrap&2) dy=((dy+radius)%h+h)%h-radius;
+            if (dx>=-radius && dx<32+radius && dy>=-radius && dy<32+radius) {
                 // Flush edits together, even outside the current camera.
                 // A later jump must never inherit a deferred rebuild.
                 page.dirty=true;
@@ -436,6 +436,33 @@ struct MapModels {
         return 0;
     }
     static bool rail(UINT type) { return type==5 || (type>=7 && type<=11); }
+    static UINT crossings(DWORD data) {
+        return (data>>28)|((data>>17)&112)|((data>>6)&128);
+    }
+    // Four connected plots can meet at their common corner using the
+    // original diagonal XML models. Decide for all four together so an
+    // exit never points at a neighbour that kept the straight approach.
+    UINT junction(int x,int y,UINT style,UINT mask) const {
+        x=(x%w+w)%w; y=(y%h+h)%h;
+        // Stagger pairs on alternating rows. Leave unpaired edges alone.
+        int i=(x^(y>>1))&1, j=y&1;
+        x-=i; y-=j;
+        if (x<0 || x+1>=w || y+1>=h) return mask;
+        for (int v=y;v<=y+1;++v) for (int u=x;u<=x+1;++u) {
+            const DWORD tile=cell(u,v);
+            if (((tile>>24)&15)!=style || crossings(tile)) return mask;
+            // N, NE, E, SE belong to this plot. Check the other banks too.
+            if ((v==y && (crossings(cell(u,v-1))&3)) ||
+                ((u==x || v==y) && (crossings(cell(u-1,v-1))&12)) ||
+                (u==x && (crossings(cell(u-1,v))&48)) ||
+                ((u==x || v>y) && (crossings(cell(u-1,v+1))&192))) return mask;
+        }
+        // Keep outward links, replacing the two inner edges with one
+        // diagonal per plot. Order is SW, SE, NW, NE.
+        static const UINT outward[]={0x70,0xc1,0x1c,0x07}, inward[]={2,8,128,32};
+        const int k=i+2*j;
+        return (mask&outward[k])|inward[k];
+    }
     // Encode both NIF indices and quarter turns in one exact 24-bit value.
     // Use the very same variant selection for the draw and tree clearance.
     UINT select(int x,int y,Builder* build) {
@@ -465,8 +492,9 @@ struct MapModels {
                 UINT neighbor=(cell(x+dx[j],y+dy[j])>>24)&15;
                 if (neighbor && (!rail(style) || rail(neighbor))) mask|=1<<j;
             }
-            packed|=place(256*style+mask,seed,x+.5f,y+.5f,0,build)<<12;
-            const UINT flags=(data>>28)|((data>>17)&112)|((data>>6)&128);
+            const UINT flags=crossings(data);
+            if (!flags) mask=junction(x,y,style,mask);
+            packed|=place(256*style+mask,seed^(seed>>16),x+.5f,y+.5f,0,build)<<12;
             if (build && spans && flags) {
                 // N, NE, E, SE own the crossing once, including at the seam.
                 for (int i=0;i<4;++i) {

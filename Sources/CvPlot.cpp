@@ -11604,8 +11604,9 @@ void CvPlot::refreshCenterUnit(bool updateMini)
 	{
 		if (newCenterUnit && !CvPlotPaging::landmarksOnly() && !LandscapeOverlays::outsideUnitModels(*this))
 		{
-			// The native animation queue may still reference this model during Fluid.
-			newCenterUnit->reloadEntity(true, WorldTurn::playerControl());
+			// The EXE can resolve a pending center while iterating its entity list.
+			// Replacing a ready model there also drops any queued movement.
+			newCenterUnit->reloadEntity(true, LandscapeOverlays::enabled() || WorldTurn::playerControl());
 		}
 		m_pCenterUnit = newCenterUnit;
 

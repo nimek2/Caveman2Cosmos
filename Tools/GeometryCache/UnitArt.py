@@ -78,7 +78,8 @@ class Atlas:
 def mesh(nif, name, atlas, formation):
     vertices, indices, skins = [], [], []
     roots = nif.roots if isinstance(nif,N.Data) else [nif]
-    for shape in nif.get_global_iterator():
+    # Bone LOD controllers and the scene tree can both reference a shape.
+    for shape in dict.fromkeys(nif.get_global_iterator()):
         if not isinstance(shape, (N.NiTriShape, N.NiTriStrips)) or not shape.data or shape.flags & 1:
             continue
         data = shape.data
@@ -108,7 +109,9 @@ def mesh(nif, name, atlas, formation):
         first = len(vertices)
         skins.append((first,shape,parent,transform))
         for i, v in enumerate(data.vertices):
-            x, y, z = xyz(v, 1)
+            # For skinned shapes the skin already maps mesh space to bone
+            # space. Avoid applying and inverting the parent transform.
+            x, y, z = (v.x, v.y, v.z) if shape.skin_instance else xyz(v, 1)
             light = .9
             if data.has_normals:
                 a, b, c = xyz(data.normals[i], 0)
@@ -327,8 +330,8 @@ def cook(assets, name, kfm, attach=''):
         weights = [[] for _ in vertices]
         bones = []
         for start, shape, root, transform in shapes:
-            inverse = np.linalg.inv(basis @ np.array(transform.as_list()).T)
             skin = shape.skin_instance
+            inverse = np.linalg.inv(basis if skin else basis @ np.array(transform.as_list()).T)
             if skin:
                 for bone, group in zip(skin.bones, skin.data.bone_list):
                     if not group.vertex_weights:
@@ -424,7 +427,8 @@ def cook(assets, name, kfm, attach=''):
                                      points[mask])*(wt[mask,None,None,None]/255.)
         low, high = sample.min(axis=(0,1,2)),sample.max(axis=(0,1,2))
         span = max(high-low)
-        if span < .01 or span > 12:
+        # XML fScale is applied at instancing (up to 60 on small animals).
+        if not 0 < span <= 12:
             raise ValueError('unusable bounds')
         origin = (low+high)*.5
         origin[2] = low[2]

@@ -77,6 +77,17 @@ namespace MapUnits
     static Playing playing;
     static UnitMotion::Submit motion;
     static UnitMotion::Fight duel;
+    static UnitMotion::FightWithEvents battleEvents;
+    struct PendingCue {
+        const CvUnit* unit;
+        DWORD end;
+        UnitMotion::Cue cue;
+    };
+    // All outstanding keys are within a single mission (at most 60 s).
+    struct Earlier {
+        bool operator()(DWORD a,DWORD b) const { return LONG(a-b)<0; }
+    };
+    static std::multimap<DWORD,PendingCue,Earlier> effects;
     typedef unsigned (__cdecl *Completed)();
     static Completed completed;
     static void cancel(const CvUnit* u)
@@ -160,6 +171,7 @@ namespace MapUnits
         formation=bridge ? reinterpret_cast<UnitMotion::Place>(GetProcAddress(bridge,"C2CMapUnits1")) : NULL;
         motion=formation ? reinterpret_cast<UnitMotion::Submit>(GetProcAddress(bridge,"C2CMapMotion1")) : NULL;
         duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
+        battleEvents=duel ? reinterpret_cast<UnitMotion::FightWithEvents>(GetProcAddress(bridge,"C2CMapBattle2")) : NULL;
         typedef bool (__cdecl *Flight)(float,float,float,float);
         Flight flight=formation ? reinterpret_cast<Flight>(GetProcAddress(bridge,"C2CAirSettings")) : NULL;
         aircraft=flight && flight(GC.getDefineFLOAT("AIR_IDLE_HEIGHT"),GC.getDefineFLOAT("AIR_PATROL_HEIGHT"),
@@ -258,6 +270,7 @@ namespace MapUnits
         moving.clear();
         paths.clear();
         playing.clear();
+        effects.clear();
         changes.clear();
         owner=NULL;
     }
@@ -707,7 +720,8 @@ namespace MapUnits
     static bool gesture(const CvMissionDefinition& mission)
     {
         const MissionTypes type=mission.getMissionType();
-        if (type!=MISSION_BOMBARD && type!=MISSION_PILLAGE && type!=MISSION_SURRENDER) return false;
+        if (type!=MISSION_BOMBARD && type!=MISSION_RANGE_ATTACK && type!=MISSION_PILLAGE
+            && type!=MISSION_SURRENDER && type!=MISSION_CAPTURED) return false;
         CvUnit* u=mission.getUnit(type==MISSION_SURRENDER ? BATTLE_UNIT_DEFENDER : BATTLE_UNIT_ATTACKER);
         const CvViewport* view=GC.getCurrentViewport();
         if (!u || !movable(*u) || !visible(*u,*u->plot()) || playing.count(u) || !view
@@ -722,6 +736,9 @@ namespace MapUnits
         if (!actor.sequence.count) return false;
         const CvPlot* p=u->plot();
         actor.params[0]=(4-u->getFacingDirection(false))*.785398163f;
+        const CvPlot* target=mission.getPlot();
+        if ((type==MISSION_RANGE_ATTACK || type==MISSION_BOMBARD) && target && target!=p)
+            actor.params[0]=atan2f(float(dxWrap(target->getX()-p->getX())),float(dyWrap(p->getY()-target->getY())));
         const UnitMotion::Tile tile={p,p->getViewportX(),p->getViewportY(),actor.ground};
         const UnitMotion::Tile tiles[]={tile,tile};
         const DWORD duration=DWORD(seconds*1000.f+.5f);
@@ -781,13 +798,59 @@ namespace MapUnits
         }
         plan.rounds=&rounds[0];
         plan.count=unsigned(rounds.size());
-        if (!duel(&plan)) return false;
-        const DWORD end=GetTickCount()+plan.milliseconds;
+        std::vector<UnitMotion::Cue> cues(battleEvents ? 256 : 0);
+        UnitMotion::Events events={unsigned(definition.isAdvanceSquare()),0,unsigned(cues.size()),cues.empty() ? NULL : &cues[0]};
+        if (!(battleEvents ? battleEvents(&plan,&events) : duel(&plan))) return false;
+        const DWORD now=GetTickCount();
+        const DWORD end=now+plan.milliseconds;
+        for (unsigned i=0;i<events.count && i<cues.size();++i)
+        {
+            const UnitMotion::Cue& cue=cues[i];
+            if (cue.side>1 || cue.milliseconds>=plan.milliseconds) continue;
+            PendingCue item={units[cue.side],end,cue};
+            effects.insert(std::make_pair(now+cue.milliseconds,item));
+        }
         Path path;
         path.push_back(units[0]->plot());
         path.push_back(units[1]->plot());
         for (CvUnit* u:units) takeOver(*u,path,end);
         return true;
+    }
+
+    // Consume authored KF keys only when due. Never evaluate a skeleton
+    // on the game thread, or emit a stale effect after cancellation.
+    static void playEffects()
+    {
+        const DWORD now=GetTickCount();
+        while (!effects.empty() && LONG(now-effects.begin()->first)>=0)
+        {
+            const DWORD due=effects.begin()->first;
+            const PendingCue item=effects.begin()->second;
+            effects.erase(effects.begin());
+            const auto it=playing.find(item.unit);
+            if (now-due>250 || it==playing.end() || it->second.end!=item.end
+                || LONG(item.end-now)<=0 || CvPlotPaging::landmarksOnly()) continue;
+            const Playback& state=it->second;
+            const CvUnit* unit=GET_PLAYER(state.owner).getUnit(state.id);
+            if (unit!=item.unit || unit->getEntity()!=state.handle || !unit->plot()
+                || !visible(*unit,*state.path.front()) || !visible(*unit,*state.path.back())) continue;
+            const UnitMotion::Cue& key=item.cue;
+            NiPoint3 pos=unit->plot()->getPoint();
+            pos.x+=key.x*GC.getPLOT_SIZE();
+            pos.y+=key.y*GC.getPLOT_SIZE();
+            pos.z+=key.z*GC.getPLOT_SIZE();
+            if (!strncmp(key.tag,"AS3D_",5) && !gDLL->getAudioDisabled())
+            {
+                const int id=gDLL->getAudioTagIndex(key.tag,AUDIOTAG_3DSCRIPT);
+                if (id>=0) gDLL->Do3DSound(id,pos);
+            }
+            else if (!strncmp(key.tag,"EFFECT_",7))
+            {
+                const int id=GC.getInfoTypeForString(key.tag,true);
+                if (id>=0 && id<GC.getNumEffectInfos() && !strcmp(GC.getEffectInfo(id).getType(),key.tag))
+                    gDLL->getEngineIFace()->TriggerEffect(EffectTypes(id),pos,key.angle);
+            }
+        }
     }
 
     static void movementSound(CvUnit& unit,const CvPlot& p,bool end)
@@ -977,12 +1040,14 @@ namespace MapUnits
                 {
                     const auto path=paths.find(old->first);
                     if (path!=paths.end() && !path->second.empty()) mark(path->second.back());
+                    if (path==paths.end() && old->first->plot()) mark(old->first->plot());
                     paths.erase(old->first);
                     moving.erase(old);
                 }
                 else if (LONG(nextCheck-old->second)>0) nextCheck=old->second;
             }
         }
+        if (!effects.empty()) playEffects();
         // The worker publishes immutable model blocks. Only plots which
         // asked for the finished block need to reconsider their native model.
         static DWORD nextPoll=0;

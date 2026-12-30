@@ -175,6 +175,50 @@ def clips(assets, kfm, aircraft):
     return (idle, load(1010) if aircraft else fort), extra
 
 
+def combat_keys(assets, name, kfm):
+    """Sample each emitter at its KF text key, in the skin's local plot space."""
+    model = N.Data()
+    model.read(io.BytesIO(assets.read(name)))
+    nodes = {n.name.lower(): n for n in model.get_global_iterator() if isinstance(n, N.NiAVObject)}
+    basis = np.diag([1/180, 1/180, 1/180, 1])
+    result = []
+    for code, clip in clips(assets, kfm, False)[1].items():
+        if code % 1000 not in (22, 32, 24, 33) or not clip.text_keys:
+            continue
+        duration = clip.stop_time - clip.start_time
+        if duration <= 0:
+            continue
+        tracks = {}
+        for keyframe in clip.text_keys.text_keys:
+            seconds = keyframe.time - clip.start_time
+            if not 0 <= seconds <= duration:
+                continue
+            for line in keyframe.value.splitlines():
+                fields = line.strip().split(b':')
+                point = (0, 0, 0)
+                if len(fields) == 2 and fields[0].lower() == b'sound':
+                    tag = fields[1].split(b',')[0].strip().upper()
+                elif len(fields) == 3 and fields[0].lower() == b'effect':
+                    node = nodes.get(fields[1].strip().lower())
+                    if node is None:
+                        continue
+                    if node not in tracks:
+                        chain = next(filter(None, (r.find_chain(node) for r in model.roots
+                                                  if isinstance(r, N.NiAVObject))), None)
+                        if not chain:
+                            continue
+                        frames, _ = palette(clip, [(chain[1:], np.eye(4))], basis)
+                        tracks[node] = frames[0, :, :, 3]
+                    track = tracks[node]
+                    point = track[min(len(track)-1, round(len(track)*seconds/duration))]
+                    tag = fields[2].strip().upper()
+                else:
+                    continue
+                if len(tag) < 96 and tag.startswith((b'EFFECT_', b'AS3D_')):
+                    result.append(struct.pack('<If3f96s', code, seconds, *point, tag))
+    return b''.join(result[:512])
+
+
 def damage_tiles(assets, name, kfm, shapes, vertices, images):
     # A texture transform selects one half of the damage decal. Other
     # controllers in the same KF (e.g. particles) aren't material layers.

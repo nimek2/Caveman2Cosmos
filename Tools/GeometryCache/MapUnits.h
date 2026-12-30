@@ -154,6 +154,7 @@ struct FormationMesh {
         float ticks=0,approach=0,ranged=0,hit=0;
         float fadeIn=0,fadeOut=0,heading=0,turn=0;
         float melee=0,exchange=0,react=-1,interval=0;
+        float strikeTicks=0,deathTicks=0,flank=0,hold=0;
     };
     struct Clip { UINT code; float seconds; };
     struct Point { const void* key; float x,y,slot; };
@@ -196,6 +197,8 @@ struct FormationMesh {
         }
     };
     struct Model {
+        UnitRequests::Keys keys;
+        bool requestedKeys=false;
         std::wstring external;
         UnitRequests::Key externalKey;
         UINT64 offset=0;
@@ -500,7 +503,8 @@ struct FormationMesh {
             {1,96,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,10},
             {1,112,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,11},
             {1,128,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,12},
-            {1,144,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,13},D3DDECL_END()};
+            {1,144,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,13},
+            {1,160,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,14},D3DDECL_END()};
         D3DVERTEXELEMENT9 marksLayout[sizeof(elements)/sizeof(elements[0])-4];
         marksLayout[0]=elements[0];
         std::copy(elements+5,std::end(elements),marksLayout+1);
@@ -578,13 +582,18 @@ struct FormationMesh {
                 if (it==catalog.end() || !upload(d,it->second)) { if (role) continue; drop(s); return false; }
                 model=&it->second;
                 model->indexActions(air);
+                if (!air && !role && !model->requestedKeys && !model->clips.empty()) {
+                    model->requestedKeys=true;
+                    requests.requestKeys(model->keys,model->external.empty() ? it->first : model->externalKey);
+                }
             }
             const UINT j=first+i, row=j/cols, width=(std::min)(cols,total-row*cols);
             const auto* spot=actor && actor->placed ? &actor->spots[i] : nullptr;
             const float u=spot ? spot->x : (float(j%cols)-.5f*(width-1))*spacing;
             const float v=spot ? spot->y : (float(row)-.5f*(rows-1))*spacing;
             const float limit=total==1 || patrol ? .81f : (air ? .95f : 1.35f)*spacing;
-            const float size=spot ? sizes[i] : (std::min)(sizes[i],limit/model->h.span);
+            const float size=spot && actor->style[i].belowWater ? (std::min)(sizes[i],.65f/model->h.span)
+                : spot ? sizes[i] : (std::min)(sizes[i],limit/model->h.span);
             // Patrol layout.x holds the initial angle. The shader supplies the tangent.
             const float dx=patrol ? 6.2831853f*j/total : (air ? u : c*u-sn*v);
             const float dy=patrol ? 0.f : (air ? v : sn*u+c*v);
@@ -841,7 +850,9 @@ struct FormationMesh {
                 const auto& clip=model.clips[run];
                 const float seconds=s.duration*.001f;
                 const float nominal=clip.seconds*fabsf(inst.segments);
-                const float rate=nominal/(std::min)(seconds,nominal+(std::max)(0.f,f.style.pad));
+                // A padded order may be longer than the authored gait. Loop
+                // at the KF rate instead of playing a single slow stride.
+                const float rate=(std::max)(1.f,nominal/seconds);
                 const float speed=f.style.maxSpeed>0 ? (std::min)(rate,f.style.maxSpeed) : rate;
                 inst.frame=-seconds*speed/clip.seconds;
                 inst.fadeIn=(std::min)(.24f,(model.kfm ? model.kfm->transition(1000,clip.code) : .12f)/seconds);
@@ -858,7 +869,35 @@ struct FormationMesh {
     static float clipRow(const Model& m,int action) {
         return action<0 ? -1.f : float(m.h.rows+action*(m.h.rows/2));
     }
-    bool battle(IDirect3DDevice9* d,const UnitMotion::Duel& plan) {
+    // Schedule once per battle. The caller resolves audio and particle IDs
+    // on the graphics thread, only for keys that become due while visible.
+    static void emit(UnitMotion::Events& out,const Stack& s,const Figure& f,int action,
+                     float begin,float window,float slice,float advance,float flank,float angle) {
+        if (action<0 || out.count>=out.capacity) return;
+        const Clip& clip=f.model->clips[action];
+        const Instance& v=f.data;
+        const float dx=s.path[1].x-s.path[0].x,dy=s.path[1].y-s.path[0].y;
+        const float heading=atan2f(dx,-dy),cs=cosf(heading),sn=sinf(heading);
+        const float turn=heading-angle+atan2f(v.s,v.c);
+        const float size=sqrtf(v.c*v.c+v.s*v.s);
+        const float x=dx*advance+cs*(v.dx+flank)-sn*v.dy;
+        const float y=dy*advance+sn*(v.dx+flank)+cs*v.dy;
+        for (const auto& e:f.model->keys.entries) {
+            if (e.code!=clip.code || !(e.seconds>=0 && e.seconds<=clip.seconds)
+                || !(fabsf(e.x)<8 && fabsf(e.y)<8 && fabsf(e.z)<8) || e.tag[95]) continue;
+            float offset=e.seconds*(std::min)(1000.f,window*slice/clip.seconds);
+            if (out.count==out.capacity) break;
+            auto& cue=out.cues[out.count++];
+            cue.side=s.side;
+            cue.milliseconds=UINT(begin*slice+offset+.5f);
+            cue.x=x+size*(cosf(turn)*e.x-sinf(turn)*e.y);
+            cue.y=y+size*(sinf(turn)*e.x+cosf(turn)*e.y);
+            cue.z=size*(v.baseZ+e.z);
+            cue.angle=turn*57.2957795f;
+            memcpy(cue.tag,e.tag,sizeof(cue.tag));
+        }
+    }
+    bool battle(IDirect3DDevice9* d,const UnitMotion::Duel& plan,UnitMotion::Events* events) {
         if (!plan.rounds || !plan.count || plan.count>routeWidth-2 ||
             !(plan.slice>0) || plan.actors[0].key==plan.actors[1].key) return false;
         Stack next[2];
@@ -888,31 +927,68 @@ struct FormationMesh {
                 v.start=float(start&65535)*.001f;
                 v.rounds=float(plan.count);
                 v.soldier=f.role ? -1.f : float(n++);
+                if (f.style.exempt) v.soldier=-1;
                 const int attack=m.action(a.ranged ? 32 : 22,n);
                 v.strike=clipRow(m,attack);
                 v.react=clipRow(m,m.action(23,n));
                 v.exchange=f.style.exchange;
-                v.melee=!melee ? 0.f : 4.f+6.f*melee;
+                // Ships exchange broadsides in waves. Queue a reserve ship
+                // at its home plot until the previous ship has sunk.
+                UINT engage=melee;
+                const bool naval=f.style.belowWater && v.exchange!=0;
+                if (naval) while (engage<plan.count) {
+                    const UINT alive=engage ? plan.rounds[engage-1].alive[s.side] : s.regular;
+                    if (n+plan.rounds[engage].wave>alive) break;
+                    ++engage;
+                }
+                v.melee=!engage ? 0.f : 4.f+6.f*engage;
                 const float window=6*plan.slice*.001f;
                 const UINT event=attack<0 ? 1000 : m.clips[attack].code;
                 v.fadeIn=(std::min)(.18f,(m.kfm ? m.kfm->transition(1000,event) : .12f)/window);
                 v.fadeOut=(std::min)(.18f,(m.kfm ? m.kfm->transition(event,1000) : .12f)/window);
-                v.death=clipRow(m,m.action(a.ranged ? 33 : 24,n));
+                const int death=m.action(a.ranged ? 33 : 24,n);
+                v.death=clipRow(m,death);
+                v.strikeTicks=attack<0 ? 6.f : m.clips[attack].seconds*1000.f/plan.slice;
+                v.deathTicks=death<0 ? 6.f : m.clips[death].seconds*1000.f/plan.slice;
                 v.ticks=float(plan.milliseconds)/plan.slice;
                 const float dx=s.path[1].x-s.path[0].x,dy=s.path[1].y-s.path[0].y;
                 const float distance=(std::max)(1.f,sqrtf(dx*dx+dy*dy));
-                const bool close=!s.side && melee<plan.count && !f.style.exempt;
-                const float separation=f.style.range>0 && !a.ranged ? f.style.range : .35f;
+                const bool close=!s.side && engage<plan.count && v.soldier>=0;
+                const float avg=.5f*(f.style.range+other.style[0].range);
+                const float separation=avg>0 ? avg : .35f;
                 v.approach=close ? (std::clamp)(1.f-separation/distance,0.f,.9f) : 0.f;
                 if (v.approach>0) {
                     const int run=m.action(10);
                     v.row=clipRow(m,run);
-                    // Distance, not the duration of the battle, determines stride.
-                    v.interval=v.approach*distance;
+                    // The run clock advances in seconds, independently of
+                    // the fraction of a plot covered before contact.
+                    if (run>=0) v.interval=plan.slice*.001f/m.clips[run].seconds;
+                    v.flank=-sinf(v.exchange)*.85f;
+                    v.hold=events && events->advance && !plan.rounds[plan.count-1].alive[1] ? 1.f : 0.f;
                 }
                 v.ranged=float(a.ranged);
                 v.hit=other.ranged && other.style[0].deathDelay>0 ?
                     (std::min)(.85f,other.style[0].deathDelay*1000.f/(6*plan.slice)) : .46f;
+                if (!events || v.soldier<0 || events->count==events->capacity) continue;
+                if (!m.keys.path.empty())
+                    f.model->keys.load({path(a.nif[n-1]),path(a.kfm[n-1] ? a.kfm[n-1] : "")});
+                if (m.keys.entries.empty()) continue;
+                UINT alive=s.regular;
+                for (UINT k=0;k<plan.count && n<=alive;++k) {
+                    const auto& round=plan.rounds[k];
+                    const float delay=k==engage && engage ? 2.f : 0.f;
+                    const float begin=4+6.f*k+delay;
+                    const float window=6-delay;
+                    const bool contact=k>=engage;
+                    const float advance=contact ? v.approach : 0,flank=contact ? v.flank : 0;
+                    // Use one weapon group per side per wave. Each group
+                    // retains all of its own muzzle and sound keys.
+                    if ((naval ? n==alive : (n-1+k*round.wave)%alive==0) && (!round.ranged || a.ranged))
+                        emit(*events,s,f,attack,begin,(std::min)(window,v.strikeTicks),plan.slice,advance,flank,v.exchange);
+                    alive=round.alive[s.side];
+                    if (n==alive+1)
+                        emit(*events,s,f,death,begin+v.hit*window,window*(1-v.hit),plan.slice,advance,flank,v.exchange);
+                }
             }
             install(s);
         }
@@ -979,8 +1055,17 @@ struct FormationMesh {
         }
         const float air[]={flight.idle*zoom,flight.height,flight.radius,flight.period ? float(now%flight.period)/flight.period : 0.f};
         d->SetVertexShaderConstantF(11,air,1);
+        bool cull=false;
         for (Model* m:groups) {
             Group& g=m->group;
+            // The sailing rigs supply opposing faces with separate normals
+            // at identical depths. Drawing both makes their shading flicker.
+            const auto& style=g.members.front()->style;
+            const bool hull=style.belowWater && style.exchange!=0;
+            if (cull!=hull) {
+                cull=hull;
+                d->SetRenderState(D3DRS_CULLMODE,cull ? D3DCULL_CW : D3DCULL_NONE);
+            }
             if (!upload(d,*m) || !g.upload(d)) { failed=true; return; }
             const float anim[]={float(now%64000)*(6.2831853f/64000.f),1.f/m->rows,float(m->h.grid),zoom};
             if (FAILED(d->SetVertexShaderConstantF(10,anim,1)) ||
@@ -992,6 +1077,7 @@ struct FormationMesh {
                 failed=true; return;
             }
         }
+        if (cull) d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
         if (marks.marks.empty()) return;
         d->SetVertexDeclaration(markDecl);
         d->SetVertexShader(markVS);

@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 #include <map>
 #include <set>
 #include <string>
@@ -49,6 +50,46 @@ struct UnitRequests {
         memcpy(request.kfm,key.second.data(),key.second.size());
         return true;
     }
+    static bool publish(const std::wstring& file,const Request& request) {
+        HANDLE f=CreateFileW(file.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if (f==INVALID_HANDLE_VALUE) return GetLastError()==ERROR_FILE_EXISTS;
+        DWORD bytes;
+        const bool ok=WriteFile(f,&request,sizeof(request),&bytes,nullptr) && bytes==sizeof(request);
+        CloseHandle(f);
+        if (!ok) DeleteFileW(file.c_str());
+        return ok;
+    }
+    struct Event { UINT code; float seconds,x,y,z; char tag[96]; };
+    struct Keys {
+        std::wstring path;
+        std::vector<Event> entries;
+        void load(const Key& key) {
+            if (path.empty()) return;
+            HANDLE f=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if (f==INVALID_HANDLE_VALUE) return;
+            path.clear();
+            LARGE_INTEGER size;
+            Request expected;
+            struct { char magic[4]; Request paths; } h;
+            DWORD n;
+            if (GetFileSizeEx(f,&size) && size.QuadPart>sizeof(h) && size.QuadPart<=sizeof(h)+512*sizeof(Event)
+                && (size.QuadPart-sizeof(h))%sizeof(Event)==0 && describe(key,expected)
+                && ReadFile(f,&h,sizeof(h),&n,nullptr) && n==sizeof(h) && !memcmp(h.magic,"UEV1",4)
+                && !memcmp(&h.paths,&expected,sizeof(expected))) {
+                const DWORD bytes=DWORD(size.QuadPart-sizeof(h));
+                entries.resize(bytes/sizeof(Event));
+                if (!ReadFile(f,entries.data(),bytes,&n,nullptr) || n!=bytes) entries.clear();
+            }
+            CloseHandle(f);
+        }
+    };
+    void requestKeys(Keys& keys,const Key& key) {
+        Request request;
+        if (root.empty() || key.second.empty() || !describe(key,request)) return;
+        auto stem=root+name(request);
+        keys.path=stem+L".evt";
+        if (!exists(keys.path)) publish(stem+L".keys",request);
+    }
     std::wstring find(const Key& key,const void* plot) {
         Request request;
         if (root.empty() || failed.count(key) || !describe(key,request)) return {};
@@ -57,13 +98,7 @@ struct UnitRequests {
             auto stem=root+name(request);
             if (exists(stem+L".unt")) return stem+L".unt";
             auto file=stem+L".req";
-            HANDLE f=CreateFileW(file.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
-            if (f!=INVALID_HANDLE_VALUE) {
-                DWORD bytes;
-                const bool ok=WriteFile(f,&request,sizeof(request),&bytes,nullptr) && bytes==sizeof(request);
-                CloseHandle(f);
-                if (!ok) { DeleteFileW(file.c_str()); return {}; }
-            } else if (GetLastError()!=ERROR_FILE_EXISTS) return {};
+            if (!publish(file,request)) return {};
             it=pending.emplace(key,Pending{std::move(stem),{}}).first;
         }
         if (plot) it->second.dirty.insert(plot);

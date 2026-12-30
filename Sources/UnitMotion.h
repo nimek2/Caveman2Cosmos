@@ -92,5 +92,16 @@ namespace UnitMotion
         const Round* rounds;
     };
     typedef bool (__cdecl *Fight)(const Duel*);
+    struct Cue {
+        unsigned side,milliseconds;
+        float x,y,z,angle;
+        char tag[96];
+    };
+    // A caller-owned buffer populated synchronously at battle submission.
+    struct Events {
+        unsigned advance,count,capacity;
+        Cue* cues;
+    };
+    typedef bool (__cdecl *FightWithEvents)(const Duel*,Events*);
     typedef bool (__cdecl *Submit)(const void*, const Request*);
 }

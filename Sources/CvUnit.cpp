@@ -4824,6 +4824,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 
 				//defender escapes to a safe plot
 				pDefender->move(m_combatResult.pPlot, true);
+				MapUnits::execute(*pDefender, GC.getMissionInfo(MISSION_MOVE_TO).getTime()*gDLL->getSecsPerTurn(),false);
 				pDefender->getGroup()->clearMissionQueue();
 			}
 
@@ -31335,7 +31336,19 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 {
 	if (mission.isValid() && !CvPlotPaging::landmarksOnly())
 	{
-		if (MapUnits::active() && (MapUnits::fly(mission) || MapUnits::gesture(mission))) return;
+		if (MapUnits::active())
+		{
+			if (MapUnits::fly(mission) || MapUnits::gesture(mission)) return;
+			// Unsupported missions (including nukes and paradrops) still
+			// need the native scene attached for their full animation.
+			for (int i=0;i<BATTLE_UNIT_COUNT;++i)
+			{
+				CvUnit* actor=mission.getUnit(BattleUnitTypes(i));
+				if (!actor || (!MapUnits::instances.count(actor) && !MapUnits::playing.count(actor))) continue;
+				MapUnits::moving[actor]=GetTickCount()+DWORD(std::max(0.f,mission.getMissionTime())*1000.f);
+				MapUnits::wake(*actor);
+			}
+		}
 		gDLL->getEntityIFace()->AddMission(&mission);
 	}
 }

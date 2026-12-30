@@ -8,7 +8,7 @@ import sys
 import time
 
 from MapModels import Assets
-from UnitArt import cook
+from UnitArt import cook, combat_keys
 
 
 REQUEST = struct.Struct('<256s256s')
@@ -36,14 +36,22 @@ def serve(assets, root, once):
     failed = set()
     while True:
         jobs = sorted(root.glob('*.req'), key=lambda f: f.stat().st_mtime_ns)
+        jobs.extend(root.glob('*.keys'))
         for job in jobs:
-            if job.stem in failed:
+            if job.name in failed:
                 continue
             try:
                 data = job.read_bytes()
                 if len(data) != REQUEST.size:
                     continue
                 name, kfm = read_request(data)
+                if job.suffix == '.keys':
+                    # The key sidecar also works with pre-existing UNT packs.
+                    # A missing attachment must never disable a usable rig.
+                    records = combat_keys(assets, name, kfm)
+                    publish(job.with_suffix('.evt'), b'UEV1' + data + records)
+                    job.unlink(missing_ok=True)
+                    continue
                 started = time.monotonic()
                 block = cook(assets, name, kfm)
                 if not block or len(block) > MAX_BLOCK:
@@ -53,7 +61,12 @@ def serve(assets, root, once):
             except PermissionError:
                 continue  # The renderer may still be publishing this request.
             except Exception as exc:
-                failed.add(job.stem)
+                failed.add(job.name)
+                if job.suffix == '.keys':
+                    print('No combat keys', name, str(exc), file=sys.stderr, flush=True)
+                    publish(job.with_suffix('.evt'), b'UEV1' + data)
+                    job.unlink(missing_ok=True)
+                    continue
                 print('Native', job.name, str(exc), file=sys.stderr, flush=True)
                 publish(job.with_suffix('.miss'), b'')
             job.unlink(missing_ok=True)

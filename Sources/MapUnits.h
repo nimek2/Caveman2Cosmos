@@ -3,9 +3,22 @@
 class CvUnit;
 class CvPlot;
 class CvMap;
+class CvSelectionGroup;
 
 namespace MapUnits
 {
+    // A mission can consume its unit or finish a nested order before the
+    // caller checks its timer. Record acceptance on the issuing stack only.
+    struct Order
+    {
+        explicit Order(const CvSelectionGroup& group);
+        ~Order();
+        const CvSelectionGroup* group;
+        Order* parent;
+        bool submitted;
+    };
+    bool deferResult(PlayerTypes player,bool force,int length,const CvWString& text,const char* sound,
+                     InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on);
     void configure(bool enable);
     void reset();
     void update(const CvMap& map, bool show);

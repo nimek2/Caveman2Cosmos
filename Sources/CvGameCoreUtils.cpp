@@ -2,6 +2,7 @@
 #include "CvGameCoreDLL.h"
 #include "SmartPython.h"
 #include "AiTurnPresentation.h"
+#include "MapUnits.h"
 #include "SmartFinder.h"
 #include "WorldTurnRuntime.inl"
 #include "WorldTurnEngineBridge.inl"
@@ -4619,6 +4620,8 @@ void AddDLLMessage(
 	InterfaceMessageTypes eType, LPCSTR pszIcon, ColorTypes eFlashColor,
 	int iFlashX, int iFlashY, bool bShowOffScreenArrows, bool bShowOnScreenArrows)
 {
+	if (MapUnits::deferResult(ePlayer,bForce,iLength,szString,pszSound,eType,pszIcon,eFlashColor,
+		iFlashX,iFlashY,bShowOffScreenArrows,bShowOnScreenArrows)) return;
 	if (eType == MESSAGE_TYPE_MAJOR_EVENT && !szString.empty() && ePlayer != NO_PLAYER
 		&& !WorldTurn::inSimulation() && !WorldTurn::pending() && ePlayer == GC.getGame().getActivePlayer())
 	{

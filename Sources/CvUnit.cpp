@@ -2007,7 +2007,8 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 					"AS2D_UNITCAPTURE", MESSAGE_TYPE_INFO, pkCapturedUnit->getButton(), GC.getCOLOR_GREEN(), pPlot->getX(), pPlot->getY()
 				);
 				// Add a captured mission
-				addMission(CvMissionDefinition(MISSION_CAPTURED, pPlot, pkCapturedUnit));
+				if (!MapUnits::active() || !MapUnits::afterSurrender(*this,*pkCapturedUnit))
+					addMission(CvMissionDefinition(MISSION_CAPTURED, pPlot, pkCapturedUnit));
 
 				pkCapturedUnit->finishMoves();
 
@@ -2266,6 +2267,7 @@ void CvUnit::updateAirStrike(CvPlot* pPlot, bool bFinish)
 			return;
 		}
 
+		MapUnits::Results results(*this,NULL,true);
 		if (airStrike(pPlot) && pPlot->isVisibleToWatchingHuman())
 		{
 			setCombatTimer(GC.getMissionInfo(MISSION_AIRSTRIKE).getTime());
@@ -2547,6 +2549,7 @@ void CvUnit::updateAirCombat(bool bQuick)
 		FAssertMsg(pInterceptor->plot()->isBattle(), "pPlot is not fighting as expected");
 
 		CvAirMissionDefinition kAirMission(getDomainType() == DOMAIN_AIR ? MISSION_AIRSTRIKE : MISSION_PARADROP, pPlot, this, pInterceptor, GC.getMissionInfo(MISSION_AIRSTRIKE).getTime() * gDLL->getSecsPerTurn());
+		MapUnits::Results results(*this,NULL,true);
 		resolveAirCombat(pInterceptor, pPlot, kAirMission);
 
 		// isCombatVisible() only reflects the QUICK_ATTACK/QUICK_DEFENSE player options, not whether
@@ -3624,10 +3627,9 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 		{
 			if (!bQuick)
 			{
-				addMission(CvMissionDefinition(MISSION_SURRENDER, pPlot, this, pDefender, getCombatTimer() * gDLL->getSecsPerTurn()));
-
-				// Surrender mission
+				const CvMissionDefinition surrender(MISSION_SURRENDER, pPlot, this, pDefender, getCombatTimer() * gDLL->getSecsPerTurn());
 				setCombatTimer(GC.getMissionInfo(MISSION_SURRENDER).getTime());
+				addMission(surrender);
 
 				GC.getGame().incrementTurnTimer(getCombatTimer());
 			}
@@ -3697,6 +3699,12 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 						&& !m_combatResult.bAttackerOnslaught && getGroup();
 					if (!kBattle.isValid() || CvPlotPaging::landmarksOnly() || !MapUnits::battle(kBattle, defenderLeaves))
 						addMission(kBattle);
+					else if (MapUnits::runAhead())
+					{
+						// One normal update finalizes damage, capture and movement.
+						// Keep the ordering dependency between overlapping attacks.
+						setCombatTimer(firstAttacker ? firstAttacker->getCombatTimer()+1 : 1);
+					}
 				}
 			}
 			else if (m_combatResult.bStealthDefense)
@@ -3715,6 +3723,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 	if (bFinish)
 	{
 		PROFILE("CvUnit::updateCombat.Finish");
+		MapUnits::Results results(*this,pDefender);
 		MapUnits::finishMotion(*this);
 		if (pDefender) MapUnits::finishMotion(*pDefender);
 
@@ -8574,25 +8583,11 @@ bool CvUnit::nuke(int iX, int iY, bool bTrap)
 
 		if (GC.getGame().getSorenRandNum(100, "Nuke") < iBestInterception)
 		{
-			for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
-			{
-				if (GET_PLAYER((PlayerTypes)iI).isAlive())
-				{
-					AddDLLMessage(
-						(PlayerTypes)iI, iI == eMyOwner, GC.getEVENT_MESSAGE_TIME(),
-						worldTurnText(
-							"TXT_KEY_MISC_NUKE_INTERCEPTED",
-							myOwner.getNameKey(), getNameKey(),
-							GET_TEAM(eBestTeam).getName().GetCString()
-						),
-						"AS2D_NUKE_INTERCEPTED", MESSAGE_TYPE_MAJOR_EVENT, getButton(),
-						GC.getCOLOR_RED(), nukePlot->getX(), nukePlot->getY(), true, true
-					);
-				}
-			}
-			// Nuke entity mission
-			// Add the intercepted mission (defender is not NULL)
-			if (!MapUnits::launch(*this,*nukePlot,true))
+			MapUnits::Strike* shot=MapUnits::launch(*this,*nukePlot,true);
+			MapUnits::announceStrike(shot,*nukePlot,eMyOwner,getButton(),
+				worldTurnText("TXT_KEY_MISC_NUKE_INTERCEPTED",myOwner.getNameKey(),getNameKey(),
+					GET_TEAM(eBestTeam).getName().GetCString()),"AS2D_NUKE_INTERCEPTED");
+			if (!shot)
 				addMission(CvMissionDefinition(MISSION_NUKE, nukePlot, this, this));
 
 			kill(true, NO_PLAYER, true);
@@ -8601,7 +8596,7 @@ bool CvUnit::nuke(int iX, int iY, bool bTrap)
 		}
 	}
 
-	const bool gpuMissile = MapUnits::active() && airBaseCombatStr()==0 && MapUnits::launch(*this,*nukePlot,false);
+	MapUnits::Strike* gpuMissile = MapUnits::active() && airBaseCombatStr()==0 ? MapUnits::launch(*this,*nukePlot,false) : NULL;
 	if (!gpuMissile && nukePlot->isActiveVisible(false) && !isUsingDummyEntities() && isInViewport())
 	{
 		if (airBaseCombatStr() != 0)
@@ -8635,17 +8630,7 @@ bool CvUnit::nuke(int iX, int iY, bool bTrap)
 		worldTurnText("TXT_KEY_MISC_NUKE_LAUNCHED", myOwner.getNameKey(), getNameKey())
 	);
 
-	for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
-	{
-		if (GET_PLAYER((PlayerTypes)iI).isAlive())
-		{
-			AddDLLMessage(
-				(PlayerTypes)iI, iI == eMyOwner, GC.getEVENT_MESSAGE_TIME(),
-				szBuffer, "AS2D_NUKE_EXPLODES", MESSAGE_TYPE_MAJOR_EVENT,
-				getButton(), GC.getCOLOR_RED(), nukePlot->getX(), nukePlot->getY(), true, true
-			);
-		}
-	}
+	MapUnits::announceStrike(gpuMissile,*nukePlot,eMyOwner,getButton(),szBuffer,"AS2D_NUKE_EXPLODES");
 
 	if (isSuicide())
 	{
@@ -20098,7 +20083,11 @@ CvUnit* CvUnit::getCombatUnit() const
 
 void CvUnit::setCombatUnit(CvUnit* pCombatUnit, bool bAttacking, bool bQuick, bool bStealthAttack, bool bStealthDefense)
 {
-	if (pCombatUnit) MapUnits::wake(*this);
+	if (pCombatUnit)
+	{
+		MapUnits::supersede(*this,false);
+		MapUnits::wake(*this);
+	}
 	if (pCombatUnit)
 	{
 		if (bAttacking)
@@ -29193,6 +29182,7 @@ bool CvUnit::fighterEngage(int iX, int iY)
 	if (pDefender != NULL)
 	{
 		CvAirMissionDefinition kAirMission(MISSION_AIRSTRIKE, pPlot, this, pDefender);
+		MapUnits::Results results(*this,NULL,true);
 		resolveAirCombat(pDefender, pPlot, kAirMission);
 		if (kAirMission.isValid())
 		{
@@ -31349,7 +31339,13 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 		{
 			if (mission.getMissionType()==MISSION_GOLDEN_AGE && mission.getUnit(BATTLE_UNIT_ATTACKER)
 				&& MapUnits::perform(*mission.getUnit(BATTLE_UNIT_ATTACKER),MISSION_GOLDEN_AGE)) return;
-			if (MapUnits::drop(mission) || MapUnits::fly(mission) || MapUnits::gesture(mission)) return;
+			if (MapUnits::drop(mission) || MapUnits::fly(mission) || MapUnits::gesture(mission))
+			{
+				if (MapUnits::runAhead() && getCombatTimer()>1 && this==mission.getUnit(BATTLE_UNIT_ATTACKER)
+					&& (mission.getMissionType()==MISSION_AIRSTRIKE || mission.getMissionType()==MISSION_SURRENDER))
+					setCombatTimer(1);
+				return;
+			}
 			// Unsupported missions (including intercepted drops) still
 			// need the native scene attached for their full animation.
 			for (int i=0;i<BATTLE_UNIT_COUNT;++i)

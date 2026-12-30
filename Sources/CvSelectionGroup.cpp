@@ -578,13 +578,14 @@ bool CvSelectionGroup::pushMissionInternal(MissionTypes eMission, int iData1, in
 	if (!bManual && eMission == MISSION_SKIP && eMissionAI == NO_MISSIONAI)
 		TransportRequests::considerIdle(this, bDeferIdleTransport);
 
+	MapUnits::Order issued(*this);
 	const bool bResult = insertAtEndMissionQueue(mission, !bAppend);
 
 	if (bManual)
 	{
 		if (getOwner() == GC.getGame().getActivePlayer())
 		{
-			if (isBusy() && GC.getMissionInfo(eMission).isSound())
+			if ((isBusy() || issued.submitted) && GC.getMissionInfo(eMission).isSound())
 			{
 				playActionSound();
 			}
@@ -1310,6 +1311,7 @@ bool CvSelectionGroup::startMission()
 	bool bDelete = false;
 	bool bAction = false;
 	bool bNuke = false;
+	MapUnits::Order issued(*this);
 	bool bNotify = false;
 	bool bResult = true;
 	bool bCycle = true;
@@ -2035,12 +2037,12 @@ bool CvSelectionGroup::startMission()
 
 	if (getNumUnits() > 0 && headMissionQueueNode())
 	{
-		if (bAction && isHuman() && plot()->isVisibleToWatchingHuman())
+		if (bAction && !issued.submitted && isHuman() && plot()->isVisibleToWatchingHuman())
 		{
 			updateMissionTimer();
 		}
 
-		if (bNuke)
+		if (bNuke && !issued.submitted)
 		{
 			setMissionTimer(GC.getMissionInfo(MISSION_NUKE).getTime());
 		}
@@ -2109,6 +2111,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 	bool bAction = false;
 	bool bFailed = false;
 	bool bCombat = false;
+	MapUnits::Order issued(*this);
 
 	if ((missionNode->m_data.iPushTurn == GC.getGame().getGameTurn() || (missionNode->m_data.iFlags & MOVE_THROUGH_ENEMY))
 	&& missionNode->m_data.eMissionType == MISSION_MOVE_TO
@@ -2412,7 +2415,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 
 		if (bAction && (bDone || !canAllMove()) && plot()->isVisibleToWatchingHuman())
 		{
-			updateMissionTimer(iSteps);
+			if (!issued.submitted) updateMissionTimer(iSteps);
 
 			if (showMoves()
 			&& GC.getGame().getActivePlayer() != NO_PLAYER

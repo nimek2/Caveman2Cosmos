@@ -283,6 +283,9 @@ class FarmArt:
                 self.vb.extend(struct.pack('<6f', *vertex))
         self.ib.extend(struct.pack('<%dH' % len(indices), *indices))
         self.entries.append((b'@farm', entry))
+        if not only:
+            from MapModels import tree_cuts
+            self.atlas.tree_cuts[len(self.entries)] = list(tree_cuts(root, scale/180))
         return len(self.entries)
 
     def shape(self, imp, bonus, fixed, extras, crops, seed):

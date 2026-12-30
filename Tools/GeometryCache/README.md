@@ -24,6 +24,8 @@ On devices with full-float RGBA vertex texture fetch the bridge groups network m
 
 The second cache needs the matching road and river catalogue. It contains tree groups, resource meshes, three resource states, material settings, animation poses and road and river footprints. AMR passes a second 32-bit value per plot with the revealed art and state. The vertex shader applies wind and tests each trunk against the rotated footprints and a small opening for improvements, cities and resources. Footprints are rasterized at 64 samples per plot edge with a two-sample margin. Resource animation uses compatible idle and worked clips. Missing or incompatible clips leave a static pose.
 
+Rebuild `C2CMapObjects.bin` and `C2CMapImprovements.bin` for NIF tree clearance. Older packs still use the XML and default clearings. The optional `TCUT` section stores local circles from TreeCut and CutTree helpers. Bare locators use the default 43-unit radius. AMR projects these circles onto the four corner groups and allows 23 units for tree crowns. Only the marker contribution is capped at half a plot. An explicit `bCutTrees=0` still keeps the trees.
+
 The object pass uses four vertex samplers and half-float pose textures. The game retains native rendering for unavailable art or an unavailable object pass. The ice pack uses the same four adjoining plot quadrants as tree groups. Ice vertices follow sea level instead of individual tree roots. The catalogue contains all 50 IcePack meshes for 15 connection masks. A stable world coordinate selects among equivalent meshes on both sides of a wrap.
 
 ### Improvements and natural wonders

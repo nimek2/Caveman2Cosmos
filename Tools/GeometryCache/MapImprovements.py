@@ -2,7 +2,7 @@
 import struct
 import xml.etree.ElementTree as ET
 
-from MapModels import Assets, N, key
+from MapModels import Assets, N, key, write_tree_cuts
 from ImprovementArt import Atlas, geometry
 
 
@@ -146,6 +146,7 @@ def compile_improvements(bts, mod, output):
     entries, vb, ib = [], bytearray(), bytearray()
     skinned = bytearray()
     models = {}
+    cuts = {}
     improvement_scale = float(ET.parse(mod/'XML/GlobalDefines.xml').findtext(
         ".//{*}Define[{*}DefineName='IMPROVEMENT_SCALE']/{*}fDefineFloatVal", '.9'))
     from FarmArt import FarmArt, xml
@@ -170,7 +171,8 @@ def compile_improvements(bts, mod, output):
             variants = [[], []] if clips else [[]]
             try:
                 raw = assets.read(name.partition('::')[0])
-                result = geometry(raw,name,scale,atlas,variants,clips,include_root=event is not None)
+                cuts[model_key] = []
+                result = geometry(raw,name,scale,atlas,variants,clips,include_root=event is not None, cuts=cuts[model_key])
             except (ValueError, IndexError, AttributeError, OSError, TypeError, struct.error) as exc:
                 print('Missing mesh', name, exc)
                 continue
@@ -200,6 +202,7 @@ def compile_improvements(bts, mod, output):
                 label = '@worked' if index else tag
                 entries.append((label.encode('ascii'),variant))
                 ids.setdefault(tag,len(entries))
+                atlas.tree_cuts[len(entries)] = cuts[model_key]
     library = FarmArt(mod, atlas, entries, vb, ib, N, skinned)
     farms = library.compile()
     directory = catalog(doc, refs, library, ids)
@@ -252,3 +255,4 @@ def compile_improvements(bts, mod, output):
         out.write(ib)
         out.write(struct.pack('<III4s',2048,4096,3,b'DXT5'))
         out.writelines(atlas.blocks())
+        write_tree_cuts(out, atlas.tree_cuts)

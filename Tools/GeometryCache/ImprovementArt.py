@@ -4,7 +4,7 @@ import math
 import struct
 
 from PIL import Image
-from MapModels import N, key
+from MapModels import N, key, tree_cuts
 
 
 # Animation codes occupy whole atlas strides above the material. Keep zero
@@ -99,6 +99,7 @@ class Atlas:
         self.wonder_slots = 0
         self.detail = {}
         self.joints = {}
+        self.tree_cuts = {}
         self.wildlife = None
         self.clip_dir = ''
 
@@ -227,7 +228,7 @@ def visible_ranges(nodes, variants, visibility):
             if all(clip.get(n.name.lower(), not n.flags & 1) for n in nodes)]
 
 
-def geometry(raw, name, scale, atlas, variants, clips, include_root=False, motion=None):
+def geometry(raw, name, scale, atlas, variants, clips, include_root=False, motion=None, cuts=None):
     nif = N.Data()
     nif.read(io.BytesIO(raw))
     vertices, indices = [], []
@@ -398,6 +399,10 @@ def geometry(raw, name, scale, atlas, variants, clips, include_root=False, motio
     # Buried models with no vertex above the origin need their base.
     if hi[2] >= 0 or motion:
         cx = cy = base_z = 0.
+    if cuts is not None:
+        for root in roots:
+            if isinstance(root, N.NiAVObject):
+                cuts.extend(tree_cuts(root, factor, cx, cy, include_root))
     for shown, first_index, faces, state in ranges:
         for batches in shown:
             if batches and batches[-1][2] == state and batches[-1][0]+3*batches[-1][1] == first_index:

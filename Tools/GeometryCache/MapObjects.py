@@ -6,7 +6,7 @@ import struct
 import xml.etree.ElementTree as ET
 
 from PIL import Image
-from MapModels import Assets, N, key, texture
+from MapModels import Assets, N, key, texture, tree_cuts, write_tree_cuts
 from Wildlife import Wildlife
 
 
@@ -30,6 +30,7 @@ class Catalogue:
         self.tiles = {}
         self.textures = [None]
         self.tree_files = {}
+        self.tree_cuts = {}
         self.directory = []
         self.draws = []
         self.buffers = [bytearray() for _ in range(3)]
@@ -307,7 +308,8 @@ class Catalogue:
             if rig:
                 vb.extend(rig[i*16:i*16+16])
         self.indices.extend(struct.pack('<%dH'%len(indices),*indices))
-        return slot, first, len(vertices), offset
+        cuts = [c for r in nif.roots if isinstance(r,N.NiAVObject) for c in tree_cuts(r,factor,cx,cy)]
+        return slot, first, len(vertices), offset, cuts
 
     def bonuses(self, mod):
         for item in ET.parse(mod/'XML/Art/CIV4ArtDefines_Bonus.xml').getroot()[0]:
@@ -319,7 +321,7 @@ class Catalogue:
                 continue
             variants = [[],[],[]]
             try:
-                slot, first, count, offset = self.mesh(path,float(item.findtext('{*}fScale') or 1),variants)
+                slot, first, count, offset, cuts = self.mesh(path,float(item.findtext('{*}fScale') or 1),variants)
             except (ValueError, OSError, TypeError, struct.error) as e:
                 print('Keeping native bonus',tag,e)
                 continue
@@ -327,6 +329,7 @@ class Catalogue:
                 continue
             model = self.groups*15+(len(self.directory)-self.groups)*3
             self.directory.append((tag,-1))
+            self.tree_cuts[len(self.directory)-self.groups] = cuts
             for i,state in enumerate(variants):
                 for start,faces,stage,ref in state:
                     self.draws.append((model+i,slot,0,first,count,offset+start,faces,stage,ref))
@@ -359,6 +362,7 @@ class Catalogue:
             for row in rows:
                 f.write(row)
             f.write(footprints(self.assets, network))
+            write_tree_cuts(f, self.tree_cuts)
         print('Tree groups',self.groups,'bonuses',len(self.directory)-self.groups,
               'vertices (bytes)',[len(b) for b in self.buffers],'pose rows',len(rows),
               'materials',len(self.tiles),'size',output.stat().st_size)

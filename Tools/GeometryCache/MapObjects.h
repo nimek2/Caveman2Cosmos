@@ -10,6 +10,7 @@ struct ObjectArt {
     UINT groups=0, bonuses=0, rows=0, offset=0, networkModels=0, ice=0;
     float sea=64;
     std::vector<Entry> directory;
+    std::vector<TreeRadii> bonusCuts;
     std::vector<Draw> draws;
     std::vector<UINT> visible;
     std::vector<DWORD> cells;
@@ -114,7 +115,14 @@ struct ObjectArt {
         if (FAILED(cuts->LockRect(0,&bits,nullptr,D3DLOCK_DISCARD))) return false;
         bool ok=true;
         for (UINT y=0;y<height && ok;++y) ok=file.read(static_cast<BYTE*>(bits.pBits)+y*bits.Pitch,256);
-        return SUCCEEDED(cuts->UnlockRect(0)) && ok;
+        TreeCuts markers;
+        if (FAILED(cuts->UnlockRect(0)) || !ok || !markers.read(file,bonuses)) return false;
+        bonusCuts.assign(2*(bonuses+1),{});
+        for (UINT id=1;id<=bonuses;++id) {
+            bonusCuts[2*id].add(markers,id);
+            bonusCuts[2*id+1].add(markers,id,.31f,-.30f,0,.35f);
+        }
+        return true;
     }
 
     // Numeric IDs are local to the installed catalogue. Never substitute a
@@ -142,7 +150,11 @@ struct ObjectArt {
         UINT mask=0,clear=0,radii=0;
         for (UINT i=0;i<4;++i) {
             if (q[i]&0xfff00) clear|=1u<<i;
-            radii|=((q[i]>>21)&63)<<(6*i);
+            UINT radius=(q[i]>>21)&63;
+            const UINT bonus=(q[i]>>8)&255;
+            if (bonus && bonus<=bonuses)
+                radius=bonusCuts[2*bonus+((q[i]>>18)&1)].merge(i,radius);
+            radii|=radius<<(6*i);
             if (q[i]&255) mask|=1u<<i;
         }
         for (UINT i=0;mask && i<4;++i) {

@@ -8,9 +8,11 @@ struct Improvements {
         PlotCatalog::Output layout;
         FarmLayouts::Selection farm={};
         UINT flags=0,bank=0;
+        TreeRadii trees;
     };
     std::vector<BYTE> data;
     FarmLayouts farms;
+    TreeCuts treeCuts;
     PlotCatalog catalog;
     std::vector<Entry> models;
     std::vector<Draw> draws;
@@ -75,7 +77,7 @@ struct Improvements {
                 || !file.upload(vb[i],bytes)) return false;
         }
         if (FAILED(d->CreateIndexBuffer(h.indices,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr))
-            || !file.upload(ib,h.indices) || !file.texture(d,&atlas)) return false;
+            || !file.upload(ib,h.indices) || !file.texture(d,&atlas) || !treeCuts.read(file,h.models)) return false;
         const BYTE* shaders[]={improvementVS,machineVS,emitterVS,cropVS,wonderVS};
         for (UINT i=0;i<_countof(shaders);++i)
             if (FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(shaders[i]),&vertex[i]))) return false;
@@ -146,6 +148,20 @@ struct Improvements {
             }
             combined=layout.bonus && !layout.pieces.empty();
         }
+        const auto& layout=site.layout;
+        const auto& farm=site.farm;
+        if (site.bank) site.layout.rotation=((4-(site.bank&3))&3)*90;
+        // Match the local offset used by the shader for either river bank.
+        site.trees.add(treeCuts,layout.primary,layout.x,layout.y,float(layout.rotation),
+                       1.f,site.bank && site.bank!=9 ? .5f : 0.f);
+        auto add=[&](const FarmLayouts::Piece& p) {
+            site.trees.add(treeCuts,p.model,p.x/16384.f,p.y/16384.f,p.turn*45.f);
+        };
+        for (const auto& p:layout.pieces) add(p);
+        for (UINT i=0;i<farm.houses;++i) add(farm.buildings[i]);
+        for (UINT i=0;i<farm.count;++i)
+            if (!(farm.banks & (farm.fields[i].area>>4))) add(farm.fields[i]);
+        site.trees.add(treeCuts,farm.overlay);
         sites.emplace(key,std::move(site));
         return 1+2*combined;
     }
@@ -160,12 +176,12 @@ struct Improvements {
             build.add(offset+wonders[id-1],{x,y,0,0,sea});
     }
 
-    UINT clearance(UINT key) const {
+    UINT clearance(UINT key,UINT corner) const {
         auto it=sites.find(key);
         if (it==sites.end()) return 0;
         const auto& a=it->second;
         const int cut=a.farm.treeCut ? a.farm.treeCut-1 : a.layout.cut;
-        return cut<0 ? 0 : (std::min)(cut/2+1,63);
+        return a.trees.merge(corner,cut<0 ? 0 : (std::min)(cut/2+1,63));
     }
 
     void select(Builder& build,UINT key,float x,float y) const {
@@ -175,14 +191,12 @@ struct Improvements {
         const auto& farm=a.farm;
         const auto& layout=a.layout;
         if (UINT id=layout.primary) {
-            float rotation=float(layout.rotation);
             UINT flags=a.flags;
             if (a.bank) {
-                rotation=float(((4-(a.bank&3))&3)*90);
                 const UINT role=a.bank==9 ? 3 : a.bank>4 ? 2 : 1;
                 flags+=role*512;
             }
-            build.add(offset+id-1,{x+layout.x,y+layout.y,rotation,float(flags),0});
+            build.add(offset+id-1,{x+layout.x,y+layout.y,float(layout.rotation),float(flags),0});
         }
         auto part=[&](const FarmLayouts::Piece& p) {
             build.add(offset+p.model-1,{x+p.x/16384.f,y+p.y/16384.f,

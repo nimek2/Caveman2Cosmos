@@ -222,6 +222,58 @@ struct MapModels {
         }
     };
 
+    // The existing tree instance has one 6-bit radius per plot corner.
+    // Merge markers at placement time, keeping each quadrant independent.
+    struct TreeCuts {
+        struct Circle { UINT model; float x,y,r; };
+        std::vector<std::vector<Circle>> models;
+        bool read(File& file,UINT count) {
+            models.assign(count+1,{});
+            char magic[4];
+            DWORD size;
+            if (!ReadFile(file.h,magic,4,&size,nullptr)) return false;
+            if (!size) return true; // Original OBJ2 / IMP2 without a trailer.
+            UINT n;
+            if (size!=4 || memcmp(magic,"TCUT",4) || !file.read(&n,4) || n>65536) return false;
+            for (UINT i=0;i<n;++i) {
+                Circle c;
+                if (!file.read(&c,sizeof(c)) || !c.model || c.model>count ||
+                    !std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.r) || c.r<=0) return false;
+                models[c.model].push_back(c);
+            }
+            return true;
+        }
+    };
+    struct TreeRadii {
+        BYTE code[4]={};
+        void add(const TreeCuts& cuts,UINT id,float x=0,float y=0,float degrees=0,float scale=1,float bank=0) {
+            if (id>=cuts.models.size() || cuts.models[id].empty()) return;
+            const float angle=degrees*.01745329252f, c=cosf(angle)*scale, s=sinf(angle)*scale;
+            for (const auto& m:cuts.models[id]) {
+                const float u=x+c*(m.x+bank)-s*m.y, v=y+s*(m.x+bank)+c*m.y;
+                // The shader tests trunks. Include a typical ancient forest
+                // crown (23 art units) and keep the outer corners wooded.
+                const float r=scale*m.r+23.f/180.f;
+                // NW, NE, SE, SW plots contribute their SE, SW, NW, NE quarters.
+                for (int i=0;i<4;++i) {
+                    const float a=(i==0 || i==3) ? u : -u, b=i<2 ? -v : v;
+                    // Clip the circle to this quarter before taking its outer radius.
+                    const float dx=(std::max)(a,0.f), dy=(std::max)(b,0.f);
+                    const float reach=r*r-(a-dx)*(a-dx)-(b-dy)*(b-dy);
+                    if (reach<=0) continue;
+                    const float edge=sqrtf(dx*dx+dy*dy)+sqrtf(reach);
+                    const BYTE cut=BYTE(1+ceilf((std::min)(45.f,90.f*edge)));
+                    code[i]=(std::max)(code[i],cut);
+                }
+            }
+        }
+        UINT merge(UINT i,UINT xml) const {
+            // 1 explicitly disables clearing. 0 inherits the .24-plot opening.
+            if (xml==1 || (!xml && code[i]<=22)) return xml;
+            return (std::max)(xml,UINT(code[i]));
+        }
+    };
+
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
     IDirect3DVertexDeclaration9* layout=nullptr;
@@ -450,7 +502,7 @@ struct MapModels {
             }
         }
     }
-    DWORD cell(int x,int y,bool art=false) const {
+    DWORD cell(int x,int y,int corner=-1) const {
         if (UINT(x)>=UINT(w)) {
             if (!(wrap&1)) return 0;
             x=(x%w+w)%w;
@@ -460,9 +512,9 @@ struct MapModels {
             y=(y%h+h)%h;
         }
         const UINT key=y*w+x;
-        if (!art) return map[key];
+        if (corner<0) return map[key];
         const DWORD value=objects.cells[key];
-        return value | ((value&(1u<<20)) ? improvements.clearance(key)<<21 : 0);
+        return value | ((value&(1u<<20)) ? improvements.clearance(key,corner)<<21 : 0);
     }
     void emit(Builder& build,UINT id,Instance p,UINT octant) const {
         if (!triangles) { build.add(id,p); return; }
@@ -507,7 +559,7 @@ struct MapModels {
         UINT seed=UINT((x%w+w)%w)*73856093u ^ UINT((y%h+h)%h)*19349663u;
         DWORD data=cell(x,y);
         if (build && objects.active && !objects.cells.empty()) {
-            DWORD q[]={cell(x,y,true),cell(x+1,y,true),cell(x+1,y-1,true),cell(x,y-1,true)};
+            DWORD q[]={cell(x,y,0),cell(x+1,y,1),cell(x+1,y-1,2),cell(x,y-1,3)};
             if ((q[0]>>27) && improvements.active)
                 improvements.selectWonder(*build,q[0]>>27,x+.5f,y+.5f,(data&4096) ? objects.sea : -1.f);
             if ((q[0] & (1u<<20)) && improvements.active)

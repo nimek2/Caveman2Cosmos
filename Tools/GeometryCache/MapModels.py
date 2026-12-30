@@ -2,6 +2,7 @@
 Keep the generated cache with the local game installation, out of source control.
 """
 import inspect
+import math
 import io
 from pathlib import Path
 import struct
@@ -17,6 +18,43 @@ if not hasattr(time, 'clock'):
 if not hasattr(inspect, 'getargspec'):
     inspect.getargspec = inspect.getfullargspec
 from pyffi.formats.nif import NifFormat as N
+
+
+def tree_cuts(root, factor, cx=0., cy=0., include_root=False):
+    """Project NIF clearance helpers into the same plot space as the mesh."""
+    def point(node, v):
+        v = v * node.get_transform(root)
+        if include_root:
+            v = v * root.get_transform()
+        return (v.x-cx)*factor, (v.y-cy)*factor
+
+    for marker in root.get_global_iterator():
+        if not isinstance(marker, N.NiAVObject):
+            continue
+        if not marker.name.lower().startswith((b'treecut', b'cuttree')) and not any(
+                b'cuttree' in getattr(e, 'string_data', b'').lower().splitlines() for e in marker.extra_data_list):
+            continue
+        # TreeCut nodes can own an untextured sphere or be bare locators.
+        found = False
+        for shape in marker.get_global_iterator():
+            if not isinstance(shape, N.NiGeometry) or not shape.data or not shape.data.vertices:
+                continue
+            x, y = point(shape, shape.data.center)
+            radius = max(math.hypot(px-x, py-y) for px,py in
+                         (point(shape, v) for v in shape.data.vertices))
+            if radius:
+                yield x, y, radius
+                found = True
+        if not found:
+            yield (*point(marker, N.Vector3()), 43/180)
+
+
+def write_tree_cuts(stream, models):
+    # Optional trailer. Existing readers stop after the texture data.
+    records = [(index, *circle) for index, circles in models.items() for circle in circles]
+    stream.write(struct.pack('<4sI', b'TCUT', len(records)))
+    for record in records:
+        stream.write(struct.pack('<I3f', *record))
 
 
 def key(path):

@@ -1579,6 +1579,7 @@ namespace LandscapeOverlays
 		if (view && view != current) return;
 		clearSavedModels();
 		if (plotFog) plotFog(false);
+		MapCityArt::display(false);
 		if (layers && upload) upload(0, 0, 0, 0, NULL);
 		gpuBorders = false;
 		layers = 0;
@@ -1625,6 +1626,7 @@ namespace LandscapeOverlays
 
 	static void releaseCity(CvCity& city)
 	{
+		MapCityArt::hide(city);
 		city.setVisible(false);
 		city.removeEntity();
 		city.destroyEntity();
@@ -1816,6 +1818,7 @@ namespace LandscapeOverlays
 		const BYTE lookup[] = { 0x6A, 0x01, 0x51, 0x8B, 0xC8, 0xFF, 0x15, 0x58, 0x29, 0xBC, 0x00, 0x83, 0xF8, 0xFF };
 		if (image && !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup)))
 			borderReader = image + 0x1FCF09;
+		if (upload && RollingTerrainMaterials::ground) MapCityArt::configure();
 		if (upload && RollingTerrainMaterials::ground)
 			plotFog = reinterpret_cast<FogBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapFog1"));
 		if (upload && borderReader && RollingTerrainMaterials::ground)
@@ -1835,6 +1838,7 @@ namespace LandscapeOverlays
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
 		updateBorders(!all && !globe);
+		if (all) MapCityArt::display(false);
 		// Special views, fading exploration and the city screen can deliberately
 		// shade a visible plot differently from the active team visibility.
 		if (plotFog) plotFog(layers && !all && !globe && !surfaceDebug
@@ -1853,6 +1857,7 @@ namespace LandscapeOverlays
 		if (globe)
 		{
 			distant = true;
+			MapCityArt::display(false);
 			updateGlobeCities(GC.getGame().getActiveTeam());
 			return;
 		}
@@ -1933,6 +1938,7 @@ namespace LandscapeOverlays
 			const bool keepArea = !resetView && !full && area.contains(dx + left - 2, dy + bottom - 2)
 				&& area.contains(dx + right + 2, dy + top + 2)
 				&& area.right - area.left <= right - left + 16 && area.top - area.bottom <= top - bottom + 16;
+			MapCityArt::display(!distant);
 			if (keepArea && !leavingGlobe) return;
 			if (!keepArea)
 			{

@@ -335,6 +335,7 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
     surface.borders.coast.lost();
     surface.borders.lost();
     surface.borders.restart=true;
+    surface.cities.lost();
     surface.models.lost();
     surface.field.lost();
     ground.lost();

@@ -217,6 +217,7 @@ CvCity::CvCity()
 
 CvCity::~CvCity()
 {
+	if (getEntity()) MapCityArt::hide(*this);
 	if (getEntity() != NULL)
 	{
 		CvDLLEntity::removeEntity();			// remove entity from engine
@@ -1775,7 +1776,9 @@ void CvCity::updateVisibility()
 		m_bVisibilitySetup = true;
 		if (!LandscapeOverlays::enabled()) return;
 	}
-	CvDLLEntity::setVisible(isRevealed(GC.getGame().getActiveTeam(), true));
+	const bool revealed = isRevealed(GC.getGame().getActiveTeam(), true);
+	if (!revealed) MapCityArt::hide(*this);
+	CvDLLEntity::setVisible(revealed);
 
 }
 
@@ -19190,6 +19193,85 @@ public:
 #define	SHOW_BUILDINGS_DEFENSES	2
 #define	SHOW_BUILDINGS_OTHER	128
 
+
+// City layouts have an independent lifetime from the engine billboard.
+// Pass only the list chosen for this team. Unsupported art stays in that
+// list, so the native renderer can still build and animate those pieces.
+namespace MapCityArt
+{
+	struct Building
+	{
+		const char* rule;
+		const char* path;
+		float scale;
+		unsigned drawn;
+	};
+	struct Selection
+	{
+		int owner, id, houses;
+		const char* era;
+		const char* style;
+		Building* items;
+		unsigned count;
+	};
+	typedef bool (__cdecl *Bridge)(int, int, const Selection*);
+	static Bridge bridge = NULL;
+
+	void configure()
+	{
+#if defined(_WIN32) && defined(_M_IX86)
+		bridge = reinterpret_cast<Bridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapCities1"));
+#endif
+	}
+
+	void hide(const CvCity& city)
+	{
+		if (bridge && city.getX() >= 0 && city.getY() >= 0) bridge(city.getX(), city.getY(), NULL);
+	}
+
+	void display(bool enabled)
+	{
+		if (bridge) bridge(-1, enabled ? 1 : 0, NULL);
+	}
+
+	static void select(CvCity& city, std::list<BuildingTypes>& chosen, int& houses)
+	{
+		if (!bridge || !city.getEntity() || !city.isRevealed(GC.getGame().getActiveTeam(), true)
+			|| city.isWallOverride() || gDLL->GetWorldBuilderMode())
+		{
+			hide(city);
+			return;
+		}
+		const EraTypes era = GET_PLAYER(city.getOwner()).getCurrentEra();
+		const ArtStyleTypes style = city.getArtStyleType();
+		if (era < 0 || style < 0 || style >= GC.getNumArtStyleTypes())
+		{
+			hide(city);
+			return;
+		}
+		std::vector<Building> items;
+		items.reserve(chosen.size());
+		for (std::list<BuildingTypes>::iterator it=chosen.begin(); it!=chosen.end(); ++it)
+		{
+			const CvArtInfoBuilding* art = city.getBuildingArtInfo(*it);
+			Building b = { art ? art->getLSystemName() : NULL, art ? art->getNIF() : NULL,
+				art ? art->getScale() : 1.f, 0 };
+			items.push_back(b);
+		}
+		const CvString styleName = GC.getArtStyleTypes(style);
+		const Selection s = { city.getOwner(), city.getID(), houses, GC.getEraInfo(era).getType(),
+			styleName.c_str(), items.empty() ? NULL : &items[0], unsigned(items.size()) };
+		if (!bridge(city.getX(), city.getY(), &s)) return;
+		houses = 0;
+		unsigned i = 0;
+		for (std::list<BuildingTypes>::iterator it=chosen.begin(); it!=chosen.end(); )
+		{
+			if (items[i++].drawn) chosen.erase(it++);
+			else ++it;
+		}
+	}
+}
+
 void CvCity::getVisibleBuildings(std::list<BuildingTypes>& kChosenVisible, int& iChosenNumGenerics)
 {
 	PROFILE_EXTRA_FUNC();
@@ -19202,7 +19284,7 @@ void CvCity::getVisibleBuildings(std::list<BuildingTypes>& kChosenVisible, int& 
 	const int iShowFlags = GC.getSHOW_BUILDINGS_LEVEL();
 	std::vector<BuildingTypes> kVisible;
 
-	foreach_(const BuildingTypes eType, getHasBuildings())
+	foreach_(const BuildingTypes eType, m_hasBuildings)
 	{
 		bool bValid = false;
 		const CvBuildingInfo& kBuilding = GC.getBuildingInfo(eType);
@@ -19274,6 +19356,7 @@ void CvCity::getVisibleBuildings(std::list<BuildingTypes>& kChosenVisible, int& 
 	{
 		kChosenVisible.push_back(kVisible[i]);
 	}
+	if (LandscapeOverlays::enabled()) MapCityArt::select(*this, kChosenVisible, iChosenNumGenerics);
 }
 
 static int natGetDeterministicRandom(int iMin, int iMax, int iSeedX, int iSeedY)

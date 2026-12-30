@@ -18,6 +18,13 @@ class CvPlot;
 class CvUnit;
 class CvViewport;
 
+namespace MapCityArt
+{
+	void configure();
+	void hide(const CvCity& city);
+	void display(bool enabled);
+}
+
 namespace LandscapeOverlays
 {
 	extern const void* borderReader;

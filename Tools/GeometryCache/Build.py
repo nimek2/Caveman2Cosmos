@@ -52,14 +52,17 @@ def main():
         from MapGround import compile_ground
         from MapBorders import compile_borders
         from MapCoast import compile_coast
+        from MapCities import compile_cities
         mod=a.mod or a.bts/'Mods/Caveman2Cosmos/Assets'
         network=compile_models(a.bts, mod, out/'C2CMapModels.bin')
         compile_objects(a.bts, mod, out/'C2CMapObjects.bin', network)
         compile_ground(a.bts, mod, out/'C2CMapGround.bin')
         compile_borders(a.bts, mod, out/'C2CMapBorders.bin')
         compile_coast(a.bts, mod, out/'C2CMapCoast.bin')
+        compile_cities(a.bts, mod, out/'C2CMapCities.bin')
     for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('ps_3_0','modelsPS'),
                         ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS'),
+                        ('vs_3_0','citiesVS'),('ps_3_0','citiesPS'),
                         ('vs_3_0','coastVS'),('ps_3_0','coastPS')]:
         shader='Map'+name[:-2].capitalize()+'.hlsl'
         defines=['/D','SURFACE_VERTEX=1'] if target=='vs_3_0' else []

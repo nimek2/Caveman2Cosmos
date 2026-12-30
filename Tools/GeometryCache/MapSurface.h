@@ -2,6 +2,7 @@
 #include <vector>
 #include "MapModels.h"
 #include "MapBorders.h"
+#include "MapCities.h"
 #include "surfaceVS.h"
 #include "surfacePS.h"
 
@@ -11,6 +12,7 @@ struct MapSurface {
     MapHeights field;
     MapModels models;
     MapBorders borders;
+    MapCities cities;
     bool pending() const { return !batches.empty() || !models.blocks.empty(); }
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
@@ -44,6 +46,7 @@ struct MapSurface {
         if (ps) ps->Release();
         texture=nullptr; vs=nullptr; ps=nullptr;
         occupied.clear();
+        cities.clear();
         borders.lost();
         models.lost();
         models=MapModels();
@@ -161,6 +164,7 @@ struct MapSurface {
         if (ready && models.active) {
             if (!models.render(d,field)) models.active=false;
             if (models.active && (borders.active || borders.coast.active)) borders.finish(d,store,field,models,texture);
+            if (models.active) cities.render(d,models,field,texture,borders.coast.sea);
             d->SetStreamSourceFreq(0,1);
             d->SetStreamSourceFreq(1,1);
         }

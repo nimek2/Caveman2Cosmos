@@ -58,6 +58,12 @@ The same build with `--bts` produces `C2CMapBorders.bin`. Place it beside the ex
 
 AMR uses the active team's revealed owner and visibility in the existing surface mask. The shader reads the four neighbouring owners, chooses the mask for the displayed river variant and places it on the shared terrain grids before native units. Camera movement only submits patch offsets. Fog and ownership changes can update the mask without regenerating model placements. The globe, WorldBuilder and installations without the required caches retain native borders. Minimap ownership still comes from the game.
 
+## AMR city art
+
+Build and install `C2CMapCities.bin` alongside the other packs. Rebuild it after changing building art, city L-system rules or textures. It contains static NIF parts, placement rules and a compressed atlas. The DLL submits only the buildings selected for the viewing team. Missing art, animated structures and special wall overrides keep their native renderer. City labels, interactions and the globe remain native.
+
+The bridge lays out lots by city coordinates, era, style and neighbouring water. Placement is deterministic and independent of the simulation RNG. Up to 128 layouts are retained for reuse unless more are simultaneously active. Only cities near submitted terrain patches contribute instances. Heights come from the shared terrain sampler.
+
 ## AMR shorelines
 
 Build `C2CMapCoast.bin` with the other local caches. The bridge loads the two wave textures and their NIF animation keys. The sea plane shares visible patches with borders. Interpolated terrain height determines where foam meets land. Only the wave-specific tile art query is suppressed on a supported landscape. If the coast pack is absent BtS retains the original waves.

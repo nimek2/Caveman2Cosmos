@@ -141,6 +141,15 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
     return d->surface.update(d->actual,width,height,scale,wrap,cells);
 }
 
+extern "C" __declspec(dllexport) bool __cdecl C2CMapCities1(int x,int y,const MapCities::Selection* selection) {
+    Device* d=surfaceDevice;
+    if (!d || !enabled) return false;
+    Guard guard(d->cs);
+    auto& surface=d->surface;
+    if (!d->ground.active || !LandscapeCache::Grid::active || d->terrain.disabled) selection=nullptr;
+    return surface.cities.select(d->actual,surface.models,x,y,selection);
+}
+
 // Use native visibility for special displays and older game DLLs.
 extern "C" __declspec(dllexport) void __cdecl C2CMapFog1(bool usePlots) {
     if (surfaceDevice) surfaceDevice->ground.plotVisibility=usePlots;

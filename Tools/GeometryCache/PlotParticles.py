@@ -207,7 +207,7 @@ def descriptor(ps, root, mount, scale, origin, factor, mods, e, tile, turns):
         return axes, center
 
     axes, center = frame(e.emitter_object or ps)
-    unit = math.hypot(*axes[0]) if ps.world_space else math.hypot(*frame(ps)[0][0])
+    unit = math.hypot(*axes[0]) if getattr(ps, 'world_space', False) else math.hypot(*frame(ps)[0][0])
     if isinstance(e,N.NiPSysBoxEmitter):
         size = e.width,e.height,e.depth,0
     elif isinstance(e,N.NiPSysCylinderEmitter):

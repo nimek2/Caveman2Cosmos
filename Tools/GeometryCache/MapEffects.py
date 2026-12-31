@@ -1,5 +1,6 @@
 """Compile XML world effects from the installed game. No unit catalogue dependency."""
 import io
+import math
 import numpy as np
 from Wildlife import FRAMES, local
 import struct
@@ -55,6 +56,48 @@ def emission(ps, emitter):
     return births
 
 
+def particle_source(ps):
+    if isinstance(ps, N.NiParticleSystem):
+        mods = {type(m): m for m in ps.modifiers if m.active}
+        emitter = next((mods[t] for t in (N.NiPSysBoxEmitter, N.NiPSysSphereEmitter,
+                                          N.NiPSysCylinderEmitter) if t in mods), None)
+        return mods, emitter, emission(ps, emitter) if emitter else []
+
+    # Some Gamebryo NIFs (including the plasma armour impact) still store
+    # a constant-rate spray on NiParticles instead of a NiPSysEmitter.
+    c = next((c for c in ps.get_controllers() if isinstance(c, N.NiParticleSystemController)), None)
+    if not c or not c.emitter or not (0 < c.emit_rate < 1e6 and c.lifetime > 0 and c.frequency > 0):
+        return {}, None, []
+    # Only a plain spray with an optional grow/fade modifier is representable
+    # here. Do not emit an uncoloured layer for a different modifier chain.
+    extra = c.particle_extra
+    if extra and (not isinstance(extra, N.NiParticleGrowFade) or extra.next_modifier):
+        return {}, None, []
+    start = max(c.start_time, c.emit_start_time)
+    stop = min(c.stop_time, c.emit_stop_time)
+    if not 0 < stop-start <= 180:
+        return {}, None, []
+    count = min(ps.data.num_vertices, 4096, math.ceil((stop-start)*c.emit_rate-1e-6))
+    births = [(start+i/c.emit_rate)/c.frequency for i in range(count)]
+    emitter = N.NiPSysBoxEmitter()
+    emitter.emitter_object = c.emitter
+    emitter.width, emitter.height, emitter.depth = (2*abs(v) for v in c.start_random.as_list())
+    emitter.speed, emitter.speed_variation = c.speed, c.speed_random
+    emitter.declination, emitter.declination_variation = c.vertical_direction, c.vertical_angle
+    emitter.planar_angle, emitter.planar_angle_variation = c.horizontal_direction, c.horizontal_angle
+    emitter.initial_radius = c.size
+    emitter.life_span, emitter.life_span_variation = c.lifetime, c.lifetime_random
+    color = c.unknown_color
+    emitter.initial_color.r, emitter.initial_color.g = color.r, color.g
+    emitter.initial_color.b, emitter.initial_color.a = color.b, color.a
+    mods = {}
+    if extra:
+        fade = N.NiPSysGrowFadeModifier()
+        fade.grow_time, fade.fade_time = extra.grow, extra.fade
+        mods[N.NiPSysGrowFadeModifier] = fade
+    return mods, emitter, births
+
+
 def particle_track(row, root, ps, emitter, period):
     # World-space particles retain their birth transform. Local particles
     # follow the animated parent for their entire lifetime.
@@ -83,7 +126,7 @@ def particle_track(row, root, ps, emitter, period):
     matrix[:, :3, 3] *= .001
     if not np.isfinite(matrix).all() or abs(matrix).max() > 65504:
         return row.ljust(2048, b'\0')
-    info = struct.pack('<4e', 1, int(ps.world_space), 0, 0)
+    info = struct.pack('<4e', 1, int(getattr(ps, 'world_space', False)), 0, 0)
     return (row[:139*8]+info+matrix[:, :3].astype('<f2').tobytes()).ljust(2048, b'\0')
 
 
@@ -99,14 +142,12 @@ def mesh(art, path):
         if not isinstance(root,N.NiAVObject):
             continue
         for shape in root.tree(block_type=N.NiAVObject, follow_all=False, unique=True):
-            if not isinstance(shape,(N.NiTriBasedGeom,N.NiParticleSystem)):
+            if not isinstance(shape,(N.NiTriBasedGeom,N.NiParticles)):
                 continue
             alpha=next((a for a in shape.properties if isinstance(a,N.NiAlphaProperty)),None)
             flags=(int(alpha.flags) | (alpha.threshold << 16)) if alpha else 0x10ed
-            if isinstance(shape,N.NiParticleSystem):
-                mods={type(m):m for m in shape.modifiers if m.active}
-                e=next((mods[t] for t in (N.NiPSysBoxEmitter,N.NiPSysSphereEmitter,N.NiPSysCylinderEmitter) if t in mods),None)
-                births=emission(shape,e) if e else []
+            if isinstance(shape,N.NiParticles):
+                mods,e,births=particle_source(shape)
                 tile=art.texture(path,shape)
                 if not births or tile is None:
                     continue

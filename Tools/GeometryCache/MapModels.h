@@ -1,6 +1,9 @@
 #pragma once
 #include "modelsVS.h"
+#include "spansVS.h"
 #include "modelsPS.h"
+#include "networkPS.h"
+#include "MapPass.h"
 #include "treeVS.h"
 #include "animalVS.h"
 #include "resourceVS.h"
@@ -274,7 +277,7 @@ struct MapModels {
         }
     };
 
-    IDirect3DVertexShader9* vs=nullptr;
+    IDirect3DVertexShader9 *vs=nullptr,*spansVSObject=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
     IDirect3DVertexDeclaration9* layout=nullptr;
     IDirect3DVertexBuffer9* vertices=nullptr;
@@ -301,13 +304,16 @@ struct MapModels {
 #include "MapImprovements.h"
     ObjectArt objects;
     Improvements improvements;
+    static constexpr BYTE bankIndex[]={13,0,1,4,3,15,7,10,2,6,14,11,5,8,9,12};
+#include "MapNetwork.h"
     bool networkDirty=true,wet=false;
     void lost() {
+        network.lost();
         objects.lost();
         objects.attempted=false;
         improvements.lost();
         networkDirty=true;
-        release(vs); release(ps); release(layout);
+        release(vs); release(spansVSObject); release(ps); release(layout);
         release(vertices); release(indices); release(triangles);
         parts.clear(); inverseRows=0;
         for (auto& t:textures) release(t);
@@ -322,7 +328,7 @@ struct MapModels {
 
     // SM3 has no multi-draw. Group meshes with the same material and
     // animation, and fetch each instance's own triangle list in the VS.
-    // Bounds on padding keep a short road from paying for a whole junction.
+    // Route variants share one material stream. Spans retain their size classes.
     bool batchNetwork(IDirect3DDevice9* d,File& file,UINT points,UINT count) {
         const UINT width=1024,rows=(count+width/2-1)/(width/2);
         UINT longest=0;
@@ -355,7 +361,7 @@ struct MapModels {
                     const Shape& g=grouped[group];
                     if (g.kind==s.kind && g.base==s.base && g.detail==s.detail &&
                         g.drift[0]==s.drift[0] && g.drift[1]==s.drift[1] &&
-                        sizeClass(g.vertices)==sizeClass(n)) break;
+                        (s.kind<3 || sizeClass(g.vertices)==sizeClass(n))) break;
                 }
                 if (group==grouped.size()) {
                     Shape batch=s;
@@ -432,6 +438,7 @@ struct MapModels {
         };
         if (FAILED(d->CreateVertexDeclaration(decl,&layout)) ||
             FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(modelsVS),&vs)) ||
+            FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(spansVS),&spansVSObject)) ||
             FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(modelsPS),&ps))) return false;
         const DWORD meshStart=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
         if (!MapHeights::supported(d,caps,D3DFMT_A32B32G32R32F) || !batchNetwork(d,file,head.points,head.indexCount)) {
@@ -443,6 +450,8 @@ struct MapModels {
                 !file.upload(vertices,head.points*24) || !file.upload(indices,head.indexCount*2)) return false;
         }
         for (auto& t:textures) if (!file.texture(d,&t)) return false;
+        network.active=network.open(d,*this);
+        if (!network.active) network.lost();
         return true;
     }
 
@@ -481,10 +490,10 @@ struct MapModels {
             DWORD cell=cells[i]&0xffffff00;
             const DWORD diff=cell^map[i];
             map[i]=cell;
-            // A crossing can change the road model and tree clearance
-            // on both banks. Flow direction only affects animation.
-            if (diff&~0x100000u) invalidate(i%w,i/w);
-            if ((diff&0x0f0f1000u) || crossings(diff)) networkDirty=true;
+            // The GPU resolves flow and floodplain changes in the map pass.
+            // Add or remove material streams when a crossing or style changes.
+            if (diff & (network.active ? 0xffef3000u : ~0x100000u)) invalidate(i%w,i/w);
+            if ((diff&0x0f0f5f00u) || crossings(diff)) networkDirty=true;
         }
     }
 
@@ -533,8 +542,7 @@ struct MapModels {
         UINT bank=0;
         if (wetlands && flood) {
             // Atlas quadrants run clockwise from NW in the unrotated NIF.
-            static const BYTE index[]={13,0,1,4,3,15,7,10,2,6,14,11,5,8,9,12};
-            bank=1+index[((wetlands*17)>>c.turn)&15];
+            bank=1+bankIndex[((wetlands*17)>>c.turn)&15];
         }
         emit(*build,c.model,{x,y,cosine[c.turn],sine[c.turn],dir},2*c.turn,bank);
         return 0;
@@ -581,6 +589,10 @@ struct MapModels {
             if ((q[0] & (1u<<20)) && improvements.active)
                 improvements.select(*this,*build,key,x+.5f,y+.5f);
             if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(*build,x,y,q,seed);
+        }
+        if (build && network.active) {
+            network.schedule(*build,x,y,data,spans);
+            return 0;
         }
         UINT packed=0;
         UINT arms=(data>>16)&15, style=(data>>24)&15;
@@ -777,8 +789,14 @@ struct MapModels {
     }
 
     bool render(IDirect3DDevice9* d,const MapHeights& field,bool overview) {
-        if (objects.active && networkDirty) {
-            if (!uploadNetwork(d)) objects.lost();
+        if (networkDirty && (objects.active || network.active)) {
+            if (network.active && !network.update(d,*this)) {
+                network.lost();
+                release(objects.network);
+                for (auto& p:pages) p.second.dirty=true;
+                previous.clear();
+            }
+            if (!network.active && objects.active && !uploadNetwork(d)) objects.lost();
             networkDirty=false;
         }
         if (blocks.empty()) return true;
@@ -833,7 +851,7 @@ struct MapModels {
         // those first so they cannot paint over the approaches to a bridge.
         if (objects.active) {
             if (improvements.active && !improvements.draw(d,objects,buckets)) improvements.lost();
-            if (!objects.draw(d,buckets,wrap)) objects.lost();
+            if (!objects.draw(d,buckets,wrap)) { objects.lost(); networkDirty=true; }
             d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
             d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
             d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
@@ -847,6 +865,8 @@ struct MapModels {
             || FAILED(d->SetIndices(indices))) return false;
         UINT base=~0u,detail=~0u,kind=~0u;
         float material[4]={0,0,0,inverseRows};
+        if (network.active && (!MapPass::bind(d,D3DVERTEXTEXTURESAMPLER2,objects.network,wrap) ||
+                               !MapPass::bind(d,D3DVERTEXTEXTURESAMPLER3,network.meshes))) return false;
         const DWORD meshSampler=D3DVERTEXTEXTURESAMPLER1;
         if (triangles) {
             if (FAILED(d->SetTexture(meshSampler,triangles))) return false;
@@ -860,6 +880,8 @@ struct MapModels {
             if (base!=s.base) d->SetTexture(1,textures[base=s.base]);
             if (detail!=s.detail) d->SetTexture(2,textures[detail=s.detail]);
             if (kind!=s.kind || material[0]!=s.drift[0] || material[1]!=s.drift[1]) {
+                if ((s.kind>=3)!=(kind!=~0u && kind>=3) &&
+                    FAILED(d->SetVertexShader(s.kind>=3 ? spansVSObject : vs))) return false;
                 kind=s.kind;
                 material[0]=s.drift[0]; material[1]=s.drift[1]; material[2]=float(kind);
                 d->SetVertexShaderConstantF(9,material,1);

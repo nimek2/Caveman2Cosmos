@@ -2,10 +2,38 @@
 #ifdef SURFACE_VERTEX
 #include "MapHeight.hlsl"
 sampler2D triangles : register(s1);
+sampler2D networkMap : register(s2);
+sampler2D meshTable : register(s3);
 void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
           float4 placement : TEXCOORD1, float direction : TEXCOORD2,
           out float4 position : POSITION, out float4 tex : TEXCOORD0,
           out float2 fog : TEXCOORD1, out float4 color : TEXCOORD2, out float3 bank : TEXCOORD3) {
+    // Negative addresses designate material streams resolved from the map.
+    // The same packed references are also sampled by borders and tree trunks.
+    [branch] if (material.w>0 && placement.z<0) {
+        float4 resolved=tex2Dlod(networkMap,float4(placement.xy/grid.xy,0,0));
+#ifdef SPANS
+        float model=0;
+        float edge=-placement.z-3;
+        float span=fmod(floor(resolved.z*exp2(-2*edge)),4);
+        if (span!=abs(direction)) {
+            position=float4(0,0,-1,1); tex=0; fog=0; color=0; bank=0; return;
+        }
+        float2 d=edge==0 ? float2(0,1) : float2(1,2-edge);
+        placement.xy+=.5*d;
+        direction=1+fmod(edge+6+(direction<0 ? 4 : 0),8);
+#else
+        float road=floor(resolved.x/4096);
+        float river=resolved.x-4096*road;
+        float code=placement.z==-1 ? road : river;
+        float model=floor(code/4);
+        if (placement.z==-2) {
+            placement.xy+=float2(.5,-.5);
+            direction=resolved.y;
+        } else direction=1+2*(code-4*model);
+#endif
+        placement.zw=tex2Dlod(meshTable,float4((model+.5)/1024,placement.w,0,0)).xy;
+    }
     float region=floor((abs(direction)-1)*.125);
     direction-=sign(direction)*8*region;
     bank=0;
@@ -32,25 +60,27 @@ void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
     // reverses the axis to reach the opposite bank.
     float2 rotated = v.xy*placement.z + float2(v.y,-v.x)*placement.w;
     float2 tile = placement.xy + rotated/180;
+#ifndef SPANS
     if (material.z==0 && region>0) {
         float index=region-1;
         float2 uniformUV=float2(v.x,-v.y)/180+.5;
         bank=float3((float2(fmod(index,4),floor(index/4))+.00390625+.9921875*uniformUV)*.25,1);
     }
+#endif
     fog = tile/grid.xy;
     float z;
-    [branch] if (material.z>=3) {
+#ifdef SPANS
         // Interpolate the span between the two banks. Sampling under each
         // vertex would bend the deck down into the riverbed.
         float2 axis = float2(placement.z,-placement.w);
         float high = ground(placement.xy+.13*axis);
         float low = ground(placement.xy-.13*axis);
         z = (material.z==5 ? high : lerp(low,high,saturate(.5+v.x/(.26*180))))+3.3;
-    } else {
+#else
         // A crop resource's base can sit just above the old +3 road
         // offset. Clear the base while retaining depth tests against plants.
         z = ground(tile)+(material.z==2 ? 6.0 : 2+.5*material.z);
-    }
+#endif
     float2 xy = (tile-0.5*grid.xy)*grid.z - float2(worldX.w,worldY.w);
     position = mul(clipMatrix,float4(xy,z+v.z*grid.z/180-worldZ.w,1));
     tex = uv.xyxy + float4(frac(material.x*grid.w*direction),0,frac(material.y*grid.w*direction),0);

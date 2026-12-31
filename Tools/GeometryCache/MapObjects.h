@@ -32,7 +32,7 @@ struct ObjectArt {
         visible.clear();
     }
     static bool palette(IDirect3DDevice9* d,File& file,UINT rows,IDirect3DTexture9*& poses,
-                        UINT width=192,D3DFORMAT fmt=D3DFMT_A16B16G16R16F) {
+                        UINT width=192,D3DFORMAT fmt=D3DFMT_A16B16G16R16F,FarmLayouts* farms=nullptr) {
         // Two rows per bone for idle/worked. Each frame is a 3x4 matrix.
         const UINT pitch=width*(fmt==D3DFMT_A16B16G16R16F ? 8 : 16);
         IDirect3DTexture9* staging=nullptr;
@@ -43,6 +43,7 @@ struct ObjectArt {
         if (ok) {
             for (UINT y=0;y<rows && ok;++y)
                 ok=file.read(static_cast<BYTE*>(r.pBits)+r.Pitch*y,pitch);
+            if (ok && farms) ok=farms->measure(r,rows,width);
             ok=SUCCEEDED(staging->UnlockRect(0)) && ok && SUCCEEDED(d->UpdateTexture(staging,poses));
         }
         staging->Release();

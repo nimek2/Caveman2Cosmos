@@ -24,6 +24,69 @@ struct FarmLayouts {
     const Pattern* patterns=nullptr;
     const Piece* pieces=nullptr;
 
+    struct Extent { float u,v; };
+    std::vector<Extent> bounds;
+
+    // Measure the soil mesh once, in the existing upload. A stalk or shadow
+    // can extend beyond this footprint and must not displace nearby fields.
+    bool measure(const D3DLOCKED_RECT& r,UINT rows,UINT width) {
+        const UINT limit=rows*width;
+        if (header->pieces>limit) return false;
+        auto texel=[&](UINT i) {
+            return reinterpret_cast<const float*>(static_cast<const BYTE*>(r.pBits)+
+                (i/width)*r.Pitch)+4*(i%width);
+        };
+        for (UINT i=0;i<header->pieces;++i) {
+            const Piece& p=pieces[i];
+            Extent& b=bounds[p.model];
+            if (!(p.area&15) || b.u!=0) continue;
+            const float address=texel(i)[2];
+            if (!(address>=0 && address<limit)) return false;
+            const float* span=texel(UINT(address));
+            if (!(span[0]>=0 && span[0]<=limit && span[1]>=0 && span[1]<=(limit-span[0])/2)) return false;
+            if (!span[1]) { b.u=-1; continue; }
+            for (UINT j=0;j<UINT(span[1]);++j) {
+                const float* v=texel(UINT(span[0])+2*j);
+                b.u=(std::max)(b.u,fabsf(v[0]));
+                b.v=(std::max)(b.v,fabsf(v[1]));
+            }
+        }
+        return true;
+    }
+
+    struct Plot {
+        float x,y,u,v;
+        bool diagonal;
+        // Project the two footprints onto their local axes. All authored
+        // rotations are multiples of 45 degrees.
+        bool overlaps(const Plot& b,int dx,int dy) const {
+            const float a=x-b.x-dx,c=y-b.y-dy;
+            const float k=.70710678f;
+            const float r=k*(u+v),s=k*(b.u+b.v);
+            if ((!diagonal || !b.diagonal) &&
+                (fabsf(a)>=(diagonal?r:u)+(b.diagonal?s:b.u) ||
+                 fabsf(c)>=(diagonal?r:v)+(b.diagonal?s:b.v))) return false;
+            return !(diagonal || b.diagonal) ||
+                (fabsf(a+c)*k<(diagonal?u:r)+(b.diagonal?b.u:s) &&
+                 fabsf(c-a)*k<(diagonal?v:r)+(b.diagonal?b.v:s));
+        }
+    };
+
+    Plot footprint(const Selection& farm,UINT i) const {
+        const Piece* p=&farm.fields[i];
+        // The corn and soil leaves can occur in either order at one site.
+        if (bounds[p->model].u<0) {
+            for (UINT j=0;j<farm.count;++j) {
+                const Piece& q=farm.fields[j];
+                if (q.x==p->x && q.y==p->y && bounds[q.model].u>0) { p=&q; break; }
+            }
+        }
+        Extent b=bounds[p->model];
+        if (b.u<=0) b.u=b.v=sqrtf(float(p->area&15))/24;
+        if (p->turn&2) std::swap(b.u,b.v);
+        return {p->x/16384.f,p->y/16384.f,b.u,b.v,(p->turn&1)!=0};
+    }
+
     bool read(const BYTE*& data,UINT size,UINT models) {
         if (size<sizeof(Header)) return false;
         const auto& h=*reinterpret_cast<const Header*>(data);
@@ -47,6 +110,7 @@ struct FarmLayouts {
         for (UINT i=0;i<h.pieces;++i)
             if (pieces[i].model<h.firstModel || pieces[i].model>models || pieces[i].turn>=8) return false;
         data=reinterpret_cast<const BYTE*>(pieces+h.pieces);
+        bounds.assign(models+1,Extent{});
         header=&h;
         return true;
     }

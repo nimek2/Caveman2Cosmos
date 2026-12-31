@@ -68,8 +68,10 @@ struct Improvements {
         atlasScale[1]=h.magic[3]=='2' ? 1.f/64 : 1.f/32;
         rows=h.poses;
         height=h.height;
-        maxSlots=h.slots;
-        if (!ObjectArt::palette(d,file,rows,poses) || !ObjectArt::palette(d,file,height,leaves,1024,D3DFMT_A32B32G32R32F))
+        for (UINT i=0;i<farms.header->patterns;++i)
+            if (farms.patterns[i].count>h.slots) return false;
+        maxSlots=(std::min)(24u,h.slots); // One exact bit per slot in the float instance attribute.
+        if (!ObjectArt::palette(d,file,rows,poses) || !ObjectArt::palette(d,file,height,leaves,1024,D3DFMT_A32B32G32R32F,&farms))
             return false;
         for (UINT i:{1u,0u}) {
             const UINT bytes=i ? h.skin : h.fixed;
@@ -87,7 +89,7 @@ struct Improvements {
         for (UINT i=0;i<3;++i) {
             if (!h.width[i] || h.width[i]%3 || h.width[i]>65535/h.slots) return false;
             width[i]=h.width[i];
-            count=(std::max)(count,h.slots*width[i]);
+            count=(std::max)(count,maxSlots*width[i]);
         }
         const D3DVERTEXELEMENT9 layout[]={
             {0,0,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_POSITION,0},
@@ -202,7 +204,95 @@ struct Improvements {
         return a.trees.merge(corner,cut<0 ? 0 : (std::min)(cut/2+1,63));
     }
 
-    void select(Builder& build,UINT key,float x,float y) const {
+    // Same 8 samples per tile and NW-SE diagonal as ground() in MapHeight.
+    // Test four inset corners (PLOT_LAYOUT_NODE_WATERINESS = .2).
+    static bool dry(const MapModels& map,const BYTE* heights,int x,int y,const FarmLayouts::Plot& p) {
+        if (!heights) return true;
+        const int stride=(map.w+1)*16+1;
+        for (int i=0;i<4;++i) {
+            const float u=(i&1 ? .8f : -.8f)*p.u,v=(i&2 ? .8f : -.8f)*p.v;
+            float a=x+.5f+p.x+(p.diagonal ? (u-v)*.70710678f : u);
+            float b=y+.5f+p.y+(p.diagonal ? (u+v)*.70710678f : v);
+            if (map.wrap&1) a-=floorf(a/map.w)*map.w;
+            if (map.wrap&2) b-=floorf(b/map.h)*map.h;
+            if (!(a>=0 && a<map.w && b>=0 && b<map.h)) return false;
+            a=(a+.5f)*8;
+            b=(map.h-b+.5f)*8;
+            const BYTE* h=heights+2*(int(a)+int(b)*stride);
+            a-=int(a); b-=int(b);
+            const float z=h[0]*(1-(std::max)(a,b))+h[2*stride+2]*(std::min)(a,b)+
+                (a>b ? h[2]*(a-b) : h[2*stride]*(b-a));
+            if (z<map.objects.sea) return false;
+        }
+        return true;
+    }
+
+    void fields(const MapModels& map,Builder& build,UINT key,float x,float y,
+                const FarmLayouts::Selection& farm) const {
+        const int tx=key%map.w,ty=key/map.w;
+        struct Neighbor { int dx,dy; UINT key; const FarmLayouts::Selection* farm; };
+        Neighbor adjacent[8];
+        UINT count=0;
+        for (int dy=-1;dy<=1;++dy) for (int dx=-1;dx<=1;++dx) {
+            if (!dx && !dy) continue;
+            int a=tx+dx,b=ty+dy;
+            if (map.wrap&1) a=(a+map.w)%map.w;
+            if (map.wrap&2) b=(b+map.h)%map.h;
+            if (a<0 || b<0 || a>=map.w || b>=map.h) continue;
+            const UINT k=b*map.w+a;
+            auto it=sites.find(k);
+            if (it!=sites.end() && it->second.farm.buildings)
+                adjacent[count++]={dx,dy,k,&it->second.farm};
+        }
+
+        // Resolve conflicts symmetrically, even across pages and wrapped seams.
+        // Prefer the leaf closer to its own center, then the absolute plot key.
+        UINT masks[11]={}; // Up to 255 leaves, 24 per instance.
+        AcquireSRWLockShared(&LandscapeCache::lock);
+        const auto& source=LandscapeCache::surfaces[LandscapeCache::Heights];
+        const BYTE* heights=LandscapeCache::width==map.w && LandscapeCache::height==map.h &&
+            UINT64((map.w+1)*16+1)*((map.h+1)*16+1)==source.bytes ? source.data : nullptr;
+        auto fits=[&](const FarmLayouts::Plot& p) {
+            if (!dry(map,heights,tx,ty,p)) return false;
+            const float r=p.x*p.x+p.y*p.y;
+            for (UINT n=0;n<count;++n) {
+                const auto& other=adjacent[n];
+                const auto& b=*other.farm;
+                // Cultivated rice, wheat and potatoes use a single plot-sized
+                // overlay instead of a list of individual soil leaves.
+                if (b.overlay && p.overlaps({0,0,.5f,.5f,false},other.dx,other.dy)) return false;
+                for (UINT j=0;j<b.houses;++j) {
+                    const auto& house=b.buildings[j];
+                    const float half=(j ? 1.f : 4.f)/24;
+                    if (p.overlaps({house.x/16384.f,house.y/16384.f,half,half,(house.turn&1)!=0},
+                                   other.dx,other.dy)) return false;
+                }
+                for (UINT j=0;j<b.count;++j) {
+                    const auto& q=b.fields[j];
+                    if (b.banks & (q.area>>4)) continue;
+                    const float d=(float(q.x)*q.x+float(q.y)*q.y)/(16384.f*16384.f);
+                    if (r<d || (r==d && key<other.key)) continue;
+                    const auto shape=farms.footprint(b,j);
+                    if (p.overlaps(shape,other.dx,other.dy) &&
+                        dry(map,heights,tx+other.dx,ty+other.dy,shape)) return false;
+                }
+            }
+            return true;
+        };
+        for (UINT i=0;i<farm.count;++i)
+            if (!(farm.banks & (farm.fields[i].area>>4)) && fits(farms.footprint(farm,i)))
+                masks[i/maxSlots]|=1u<<(i%maxSlots);
+        ReleaseSRWLockShared(&LandscapeCache::lock);
+        for (UINT i=0;i<farm.count;i+=maxSlots) {
+            if (!masks[i/maxSlots]) continue;
+            const Instance field={x,y,float(farm.fields-farms.pieces+i),
+                                  float((std::min)(maxSlots,farm.count-i)),float(masks[i/maxSlots])};
+            build.add(crops,field);
+            if (farm.corn) build.add(crops+1,field);
+        }
+    }
+
+    void select(const MapModels& map,Builder& build,UINT key,float x,float y) const {
         auto it=sites.find(key);
         if (it==sites.end()) return;
         const Site& a=it->second;
@@ -223,11 +313,7 @@ struct Improvements {
         for (auto& p:layout.pieces) part(p);
         for (UINT i=0;i<farm.houses;++i) part(farm.buildings[i]);
         if (farm.overlay) part({0,0,farm.overlay,0,0});
-        if (farm.count) {
-            const Instance field={x,y,float(farm.fields-farms.pieces),float(farm.count),float(farm.banks)};
-            build.add(crops,field);
-            if (farm.corn) build.add(crops+1,field);
-        }
+        if (farm.count) fields(map,build,key,x,y,farm);
     }
     void prepare(const std::vector<Bucket>& buckets) {
         visible.clear();

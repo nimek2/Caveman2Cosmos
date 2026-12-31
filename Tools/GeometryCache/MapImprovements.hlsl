@@ -196,17 +196,15 @@ float4 lookupLeaf(float address) {
     return tex2Dlod(leaves,float4(frac(address/1024)+.5/1024,(floor(address/1024)+.5)*poseTime.z,0,0));
 }
 // Each instance references an immutable sequence of leaf descriptors.
-// Reject unused slots, river banks and short triangle lists on the GPU.
-Output cropVS(float index:POSITION,float4 site:TEXCOORD1,float banks:TEXCOORD2) {
+// The page builder stores its placement decisions as a 24-bit mask.
+Output cropVS(float index:POSITION,float4 site:TEXCOORD1,float mask:TEXCOORD2) {
     Output hidden=(Output)0;
     hidden.pos=float4(2,2,2,1);
     float slot=floor(index/material.x+.0001);
     float vertex=index-slot*material.x;
-    [branch] if (slot>=site.w) return hidden;
+    [branch] if (slot>=site.w || frac(mask*exp2(-slot-1))<.5) return hidden;
     float4 leaf=lookupLeaf(site.z+slot);
     float edges=floor(leaf.w/8);
-    float4 bits=float4(.5,.25,.125,.0625);
-    [branch] if (any((frac(edges*bits)>=.5) && (frac(banks*bits)>=.5))) return hidden;
     float4 desc=lookupLeaf(leaf.z+floor(material.y*.5));
     float2 span=material.y==1 ? desc.zw : desc.xy;
     [branch] if (vertex>=span.y) return hidden;
@@ -216,7 +214,6 @@ Output cropVS(float index:POSITION,float4 site:TEXCOORD1,float banks:TEXCOORD2) 
     float tile=floor(v.w/8);
     float kind=floor(v.w*.5)-4*tile;
     float light=(v.w-8*tile-2*kind)*(kind==0 ? .92 : 1);
-    if (kind!=1) delta=clamp(delta,-.5,.5);
     float2 xy=site.xy+delta;
     Output o;
     o.pos=project(xy,ground(xy)+(v.z+.009+.002*kind)*grid.z);

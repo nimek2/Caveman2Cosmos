@@ -435,8 +435,16 @@ void CvDllPythonEvents::reportNukeExplosion(CvPlot *pPlot, CvUnit* pNukeUnit)
 	EventArgs eventData;
 	eventData
 		.arg("event", "nukeExplosion")
-		.arg("pPlot", pPlot)
-		.arg("pNukeUnit", pNukeUnit);
+		.arg("pPlot", pPlot);
+	// Spy sabotage has no missile. CyUnit(NULL) is truthy in Python and
+	// onNukeExplosion would try to read the nonexistent unit's type.
+	if (pNukeUnit)
+		eventData.arg("pNukeUnit", pNukeUnit);
+	else
+	{
+		Py_INCREF(Py_None); // The argument tuple takes ownership.
+		eventData.argPy(Py_None);
+	}
 	postEvent(eventData, "nukeExplosion");
 }
 

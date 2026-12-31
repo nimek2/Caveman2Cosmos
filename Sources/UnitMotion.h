@@ -120,6 +120,8 @@ namespace UnitMotion
         float x,y,z,angle;
         char tag[96];
     };
+    struct WorkSound { const void* actor; char tag[96]; };
+    typedef unsigned (__cdecl *PollWork)(WorkSound*,unsigned);
     // A caller-owned buffer populated synchronously at motion or battle submission.
     // Keep the original 0/1 advance hint compatible with older bridges.
     enum { AdvanceAfterRetreat=2 };

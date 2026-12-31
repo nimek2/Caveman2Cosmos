@@ -2031,6 +2031,10 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 
 void CvUnit::NotifyEntity(MissionTypes eMission)
 {
+	// ROUTE_TO can spend an entire step building on the current tile.
+	// A work loop never owns the movement timer. Real moves are recorded
+	// independently by ExecuteMove, including native members of the group.
+	if (eMission == MISSION_BUILD && MapUnits::active()) MapUnits::accepted(*this);
 	if (MapUnits::perform(*this,eMission)) return;
 	const bool show = !isUsingDummyEntities() && isInViewport();
 	if (MapUnits::active() && MapUnits::order && eMission >= 0 && eMission < GC.getNumMissionInfos()

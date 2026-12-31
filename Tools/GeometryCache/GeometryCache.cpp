@@ -199,6 +199,13 @@ extern "C" __declspec(dllexport) void __cdecl C2CUnitDefaults1(const UnitMotion:
     if (links) FormationMesh::defaults=*links;
 }
 
+extern "C" __declspec(dllexport) unsigned __cdecl C2CMapWork1(UnitMotion::WorkSound* out,unsigned count) {
+    Device* d=surfaceDevice;
+    if (!d || !unitRenderer || !out || !count) return 0;
+    Guard guard(d->cs);
+    return d->units.pollWork(out,count);
+}
+
 extern "C" __declspec(dllexport) unsigned __cdecl C2CMapUnitReady1() {
     Device* d=surfaceDevice;
     if (!d || !unitRenderer) return 0;

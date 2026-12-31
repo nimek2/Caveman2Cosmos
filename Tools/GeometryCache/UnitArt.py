@@ -289,12 +289,13 @@ def selection_art(assets):
     return header + b''.join(poses) + b''.join(meshes) + b''.join(images[i] for i in range(3))
 
 
-def movement_keys(assets, kfm):
-    """Extract just the run sounds from the KFM, without opening the mesh."""
+def movement_keys(assets, kfm, work=False):
+    """Extract running or work sounds without opening the mesh."""
+    categories = range(50, 68) if work else (10,)
     records = []
     raw = assets.read(kfm)
     for code, (file, index) in (animations(raw) if raw else {}).items():
-        if code % 1000 != 10:
+        if code % 1000 not in categories:
             continue
         try:
             clip = sequence(assets, kfm.rpartition('/')[0]+'/'+file, index)

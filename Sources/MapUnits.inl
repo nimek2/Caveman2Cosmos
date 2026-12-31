@@ -82,6 +82,7 @@ namespace MapUnits
     static UnitMotion::Special special;
     static UnitMotion::Action action, exactAction;
     static UnitMotion::Bombard bombard;
+    static UnitMotion::PollWork pollWork;
     static int siegeCombat=-1;
     static UnitMotion::ShowRings showRings;
 
@@ -554,6 +555,7 @@ namespace MapUnits
         action=motion ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction1")) : NULL;
         exactAction=action ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction2")) : NULL;
         bombard=motion ? reinterpret_cast<UnitMotion::Bombard>(GetProcAddress(bridge,"C2CMapBombard1")) : NULL;
+        pollWork=formation ? reinterpret_cast<UnitMotion::PollWork>(GetProcAddress(bridge,"C2CMapWork1")) : NULL;
         siegeCombat=-1;
         const auto projectiles=bombard ? reinterpret_cast<UnitMotion::SetProjectiles>(
             GetProcAddress(bridge,"C2CMapProjectiles1")) : NULL;
@@ -720,7 +722,8 @@ namespace MapUnits
         const CvSelectionGroup* group = unit.getGroup();
         if (!group || group->isMidMove()) return false;
         if (stackMember && !plane && formation && group->getLengthMissionQueue()
-            && group->headMissionQueueNode()->m_data.eMissionType==MISSION_BUILD)
+            && (group->headMissionQueueNode()->m_data.eMissionType==MISSION_BUILD
+                || (group->headMissionQueueNode()->m_data.eMissionType==MISSION_ROUTE_TO && !unit.canMove())))
         {
             const BuildTypes build=unit.getBuildType();
             return build>=0 && GC.getBuildInfo(build).getEntityEvent()>=0;
@@ -1994,6 +1997,23 @@ namespace MapUnits
                     moving.erase(old);
                 }
                 else if (LONG(nextCheck-old->second)>0) nextCheck=old->second;
+            }
+        }
+        static DWORD nextWork=0;
+        if (pollWork && LONG(now-nextWork)>=0)
+        {
+            nextWork=now+40;
+            UnitMotion::WorkSound sounds[32];
+            const unsigned n=std::min(32u,pollWork(sounds,32));
+            for (unsigned i=0;i<n;++i)
+            {
+                const CvUnit* unit=static_cast<const CvUnit*>(sounds[i].actor);
+                const auto entry=instances.find(unit);
+                if (entry==instances.end() || !entry->second.gpu || entry->second.build==NO_BUILD) continue;
+                const CvPlot* p=entry->second.plot;
+                if (p && unit->plot()==p && visible(*unit,*p) && unit->getGroup()
+                    && unit->getBuildType()==entry->second.build)
+                    playCue(sounds[i].tag,p->getPoint(),0);
             }
         }
         if (!effects.empty()) playEffects();

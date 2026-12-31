@@ -83,13 +83,13 @@ struct UnitRequests {
             CloseHandle(f);
         }
     };
-    enum Channel { Combat, Movement, Mission, Siege };
+    enum Channel { Combat, Movement, Mission, Siege, Work };
     void requestKeys(Keys& keys,const Key& key,Channel channel=Combat) {
         Request request;
         if (root.empty() || key.second.empty() || !describe(key,request)) return;
         auto stem=root+name(request);
-        static const wchar_t* const outputs[]={L".evt",L".run",L".act",L".sie"};
-        static const wchar_t* const jobs[]={L".keys",L".steps",L".actions",L".salvo"};
+        static const wchar_t* const outputs[]={L".evt",L".run",L".act",L".sie",L".wrk"};
+        static const wchar_t* const jobs[]={L".keys",L".steps",L".actions",L".salvo",L".work"};
         keys.path=stem+outputs[channel];
         if (!exists(keys.path)) publish(stem+jobs[channel],request);
     }

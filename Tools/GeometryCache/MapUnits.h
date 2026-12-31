@@ -289,7 +289,7 @@ struct FormationMesh {
     };
     struct Stack {
         const void* owner=nullptr;
-        bool shown=false;
+        bool shown=false,working=false;
         std::vector<Figure> figures;
         std::vector<Point> path;
         DWORD start=0,duration=0;
@@ -677,7 +677,44 @@ struct FormationMesh {
         return f.model->keys;
     }
 
+    // Use the same clock as the work loop. No model or game pointer is
+    // dereferenced by the other process. A replacement cancels pending hits.
+    std::map<Model*,std::pair<UnitRequests::Key,UnitRequests::Keys>> workKeys;
+    std::multimap<ULONGLONG,UnitMotion::WorkSound> workSounds;
+    unsigned pollWork(UnitMotion::WorkSound* out,unsigned capacity) {
+        const auto now=GetTickCount64();
+        unsigned count=0;
+        while (!workSounds.empty() && workSounds.begin()->first<=now && count<capacity) {
+            auto it=workSounds.begin();
+            if (now-it->first<=250) out[count++]=it->second;
+            workSounds.erase(it);
+        }
+        return count;
+    }
+    void queueWork(Stack& s,Figure& f,const Clip& clip,ULONGLONG now,UINT length) {
+        const auto it=workKeys.find(f.model);
+        if (it==workKeys.end()) return;
+        auto& keys=it->second;
+        keys.second.load(keys.first);
+        for (const auto& e:keys.second.entries) {
+            if (e.code!=clip.code || !(e.seconds>=0 && e.seconds<=clip.seconds)
+                || strncmp(e.tag,"AS3D_",5) || e.tag[95]) continue;
+            const auto due=now+UINT(length*e.seconds/clip.seconds+.5f);
+            auto span=workSounds.equal_range(due);
+            if (std::any_of(span.first,span.second,[&](const auto& item) {
+                return item.second.actor==s.owner && !strcmp(item.second.tag,e.tag);
+            })) continue;
+            UnitMotion::WorkSound sound={s.owner};
+            memcpy(sound.tag,e.tag,sizeof(sound.tag));
+            workSounds.emplace(due,sound);
+        }
+    }
     void drop(Stack& s) {
+        if (s.working) {
+            for (auto it=workSounds.begin();it!=workSounds.end();)
+                if (it->second.actor==s.owner) it=workSounds.erase(it);
+                else ++it;
+        }
         if (s.route>=0) occupied[s.route]=false;
         for (Figure& f:s.figures) {
             if (f.due) {
@@ -718,6 +755,8 @@ struct FormationMesh {
             s.enter=UINT(params[7]);
             if (actor && actor->sequence.count) {
                 s.sequence=actor->sequence;
+                const int firstAction=s.sequence.entries[0].code;
+                s.working=plot && firstAction>=50 && firstAction<=67;
                 s.ranged=actor->ranged!=0;
                 s.enter=s.rest=0;
             }
@@ -736,6 +775,14 @@ struct FormationMesh {
                 if (it==catalog.end() || !upload(d,it->second)) { if (role) continue; drop(s); return false; }
                 model=&it->second;
                 model->indexActions(air);
+                if (s.working && !role && !model->clips.empty()) {
+                    auto slot=workKeys.try_emplace(model);
+                    if (slot.second) {
+                        auto& pair=slot.first->second;
+                        pair.first=model->external.empty() ? it->first : model->externalKey;
+                        requests.requestKeys(pair.second,pair.first,UnitRequests::Work);
+                    }
+                }
                 if (!air && actor && (actor->style[i].mechanical&UnitMotion::Siege) && !model->clips.empty()) {
                     auto slot=siegeKeys.try_emplace(model);
                     if (slot.second) {
@@ -833,7 +880,8 @@ struct FormationMesh {
 
     // Interpret the XML path only at a clip boundary. The vertex shader
     // supplies the intermediate poses. All variation is local to the figure.
-    static bool advance(const Stack& s,Figure& f,DWORD now) {
+    bool advance(Stack& s,Figure& f,ULONGLONG clock) {
+        const DWORD now=DWORD(clock);
         const auto& path=s.sequence;
         if (!path.count || f.pc==-1 || (f.idleEnd && LONG(now-f.idleEnd)<0)) return false;
         auto& a=f.data;
@@ -886,6 +934,8 @@ struct FormationMesh {
                 a.frame=-(std::max)(rate,1.f);
                 const float cycle=cycles+a.phase;
                 f.idleEnd=now+DWORD(ceilf((1.f-(cycle-floorf(cycle)))*64000.f/(std::max)(rate,1.f)));
+                if (s.working && !f.role && i>=0)
+                    queueWork(s,f,m.clips[i],clock,f.idleEnd-now);
                 return changed;
             }
             }
@@ -901,7 +951,7 @@ struct FormationMesh {
     std::multimap<ULONGLONG,Figure*> timers;
     void schedule(Figure& f,Stack& s) {
         const ULONGLONG now=GetTickCount64();
-        if (advance(s,f,DWORD(now)) && f.slot!=~0u) {
+        if (advance(s,f,now) && f.slot!=~0u) {
             f.model->group.data[f.slot]=f.data;
             f.model->group.change(f.slot);
         }

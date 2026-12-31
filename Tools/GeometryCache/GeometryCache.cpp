@@ -164,6 +164,20 @@ void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
     saved->Release();
 }
 
+// The last terrain view is a key for AMR's screen picks. Share the
+// projection already used for patch culling, without a device readback.
+extern "C" __declspec(dllexport) bool __cdecl C2CMapView1(int w,int h,float* clip) {
+    Device* d=surfaceDevice;
+    if (!d || !clip) return false;
+    Guard guard(d->cs);
+    const auto& p=d->ground.patches;
+    if (!LandscapeCache::Grid::active || !d->ground.active || d->terrain.disabled || d->terrain.lost ||
+        !p.cached || p.halfX*2!=w || p.halfY*2!=h || d->surface.field.dirty ||
+        (p.previous[15]==1 && p.previous[14]==0)) return false;
+    memcpy(clip,p.previous,sizeof(p.previous));
+    return true;
+}
+
 bool LandscapeCache::coastReady() {
     return Grid::active && surfaceDevice && surfaceDevice->surface.borders.coast.active;
 }

@@ -1354,6 +1354,11 @@ namespace LandscapeOverlays
 	static BorderBridge borders = NULL;
 	typedef void (__cdecl *FogBridge)(bool);
 	static FogBridge plotFog = NULL;
+	typedef bool (__cdecl *ViewBridge)(int, int, float*);
+	static ViewBridge terrainView = NULL;
+	static CvPlotPaging::TerrainView measured;
+	// Plot coordinates survive capture and do not retain CvCity pointers.
+	static std::vector<std::vector<int> > cityRows;
 	static volatile LONG paletteDirty = 1;
 	bool gpuBorders = false;
 
@@ -1717,6 +1722,7 @@ namespace LandscapeOverlays
 		if (rebuild)
 		{
 			improvementPlacements.clear();
+			cityRows.assign(enabled() && ready && MapCityArt::persistent() ? map.getGridHeight() : 0, std::vector<int>());
 			prepareRoutes();
 			artReady = ready;
 			if (artReady) prepareArt();
@@ -1758,6 +1764,21 @@ namespace LandscapeOverlays
 				}
 				if (artReady)
 				{
+					if (!cityRows.empty())
+					{
+						std::vector<int>& row = cityRows[plot.getY()];
+						const int x = plot.getX();
+						if (rebuild)
+						{
+							if (plot.isCity()) row.push_back(x);
+						}
+						else
+						{
+							std::vector<int>::iterator it = std::find(row.begin(), row.end(), x);
+							if (!plot.isCity()) { if (it != row.end()) row.erase(it); }
+							else if (it == row.end()) row.push_back(x);
+						}
+					}
 					if (MapCityArt::persistent() && (plot.isCity() || (objects[i] & (1u<<18))))
 						cityUpdates.push_back(&plot);
 					if (MapCityArt::persistent() && !rebuild && ((oldCell ^ cells[i]) & 0x101000))
@@ -1792,6 +1813,7 @@ namespace LandscapeOverlays
 			MapCityArt::updateWalls(map);
 			return;
 		}
+		if (heightsDirty || rebuild) measured.valid = false;
 		const unsigned old = layers;
 		layers = upload(map.getGridWidth(), map.getGridHeight(), GC.getPLOT_SIZE(),
 			map.isWrapX() | (map.isWrapY() << 1) | (InterlockedExchange(&heightsDirty, 0) << 2), &cells[0]);
@@ -1851,6 +1873,8 @@ namespace LandscapeOverlays
 		artReady = improvementsReady = false;
 		pendingWonders = true;
 		improvementPlacements.clear();
+		cityRows.clear();
+		measured.valid = false;
 		std::vector<DWORD>().swap(objects);
 		surfaceTeam = NO_TEAM;
 		std::vector<LONG>().swap(changed);
@@ -2092,11 +2116,67 @@ namespace LandscapeOverlays
 		if (image && !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup)))
 			borderReader = image + 0x1FCF09;
 		if (upload && RollingTerrainMaterials::ground) MapCityArt::configure();
+		if (adaptive && upload && RollingTerrainMaterials::ground)
+			terrainView = reinterpret_cast<ViewBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapView1"));
 		if (upload && RollingTerrainMaterials::ground)
 			plotFog = reinterpret_cast<FogBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapFog1"));
 		if (upload && borderReader && RollingTerrainMaterials::ground)
 			borders = reinterpret_cast<BorderBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapBorders1"));
 #endif
+	}
+
+	static CvPlotPaging::TerrainView measureView(const CvMap& map, const CvViewport* view, const CvPlot* camera, bool stable)
+	{
+		// On a jump the renderer can still describe the frame before the
+		// move. Only associate a full sample with a settled camera centre.
+		static float previous[16];
+		static RECT client;
+		float clip[16];
+		RECT size;
+		const HWND window = GetActiveWindow();
+		const bool known = stable && terrainView && !GC.viewportsEnabled() && !heightsDirty
+			&& !IsIconic(window) && GetClientRect(window, &size)
+			&& terrainView(map.getGridWidth(), map.getGridHeight(), clip);
+		if (known && measured.valid && EqualRect(&client, &size) && !memcmp(previous, clip, sizeof(clip)))
+			return measured;
+		const CvPlotPaging::TerrainView visible = CvPlotPaging::measureTerrainView(map, *view, *camera, 0, 0, 0);
+		measured.valid = false;
+		if (known && visible.valid)
+		{
+			measured = visible;
+			client = size;
+			memcpy(previous, clip, sizeof(clip));
+		}
+		return visible;
+	}
+
+	// Only the old rectangle can have departing billboards. Recheck the
+	// overlap for cities that changed visibility or owner during a move.
+	static void updateCityRows(const CvMap& map, const GraphicsPagingWindow::ViewArea& window, bool departing)
+	{
+		using namespace GraphicsPagingWindow;
+		const int w = map.getGridWidth(), h = map.getGridHeight();
+		const bool wx = map.isWrapX(), wy = map.isWrapY();
+		const int first = wy ? std::max(window.bottom, -h/2) : std::max(window.bottom, -window.y);
+		const int last = wy ? std::min(window.top, (h-1)/2) : std::min(window.top, h-1-window.y);
+		for (int dy = first; dy <= last; ++dy)
+		{
+			const int y = mapCoordinate(window.y+dy, h, wy);
+			const std::vector<int>& row = cityRows[y];
+			for (size_t i = 0; i < row.size(); ++i)
+			{
+				const int x = row[i];
+				if (!window.contains(signedOffset(window.x, x, w, wx), dy)
+					|| (departing && area.contains(Tile(x, y), w, h, wx, wy))) continue;
+				CvCity* city = map.plot(x, y)->getPlotCity();
+				if (!city) continue;
+				if (departing)
+				{
+					if (city->getEntity()) releaseCity(*city);
+				}
+				else if (!city->getEntity() && city->isRevealed(surfaceTeam, true)) city->updateVisibility();
+			}
+		}
 	}
 
 	static void update()
@@ -2145,6 +2225,9 @@ namespace LandscapeOverlays
 		}
 		// Reconcile cities even when the camera returns to the same plot.
 		const bool leavingGlobe = globeTeam != NO_TEAM;
+		const GraphicsPagingWindow::ViewArea previousArea = area;
+		const bool localCities = !all && !full && !leavingGlobe && view == current && artReady && layers
+			&& cityRows.size() == map.getGridHeight() && !GC.viewportsEnabled();
 		const bool resetView = current != view;
 		std::vector<int> bounds;
 		if (all)
@@ -2167,7 +2250,7 @@ namespace LandscapeOverlays
 			lastX = x;
 			lastY = y;
 			lastSample = now;
-			const CvPlotPaging::TerrainView visible = CvPlotPaging::measureTerrainView(map, *view, *camera, 0, 0, 0);
+			const CvPlotPaging::TerrainView visible = measureView(map, view, camera, sameCenter && !leavingGlobe);
 			// Missing rays at a pole should not shrink the visible area.
 			const int rx = visible.valid ? 2 : 12, ry = visible.valid ? 2 : 8;
 			const int left = std::min(-rx, visible.screen.left), right = std::max(rx, visible.screen.right);
@@ -2253,7 +2336,12 @@ namespace LandscapeOverlays
 		if (refreshOverlays && borderReader && !gpuBorders) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
 		// The billboard belongs to the native city entity. Keep CvCity and
 		// its simulation data alive, recreating the entity only on entry.
-		for (int i = 0; i < MAX_PLAYERS; ++i)
+		if (localCities)
+		{
+			updateCityRows(map, previousArea, true);
+			updateCityRows(map, area, false);
+		}
+		else for (int i = 0; i < MAX_PLAYERS; ++i)
 		{
 			const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
 			if (!player.isAlive()) continue;

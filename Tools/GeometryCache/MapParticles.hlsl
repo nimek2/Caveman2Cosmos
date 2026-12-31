@@ -72,7 +72,7 @@ Output particle(float4 slot,float2 uv,float4 site,float field,float2 basis) {
     float2 growth = saturate(float2(age,duration-age)/max(fade.xy,.00001));
     float radius = max(0,life.z+random.y*life.w)*min(growth.x,growth.y);
 #ifdef WORLD_EFFECT
-    float2 motion=emitterData(row,139).xy;
+    float3 motion=emitterData(row,139).xyz;
     [branch] if (motion.x) {
         float f=31*saturate((motion.y ? slot.z : poseTime.y)/slot.y);
         float a=140+3*floor(f),b=min(233,a+3);
@@ -103,5 +103,13 @@ Output particle(float4 slot,float2 uv,float4 site,float field,float2 basis) {
     o.fog=site.xy/grid.xy;
     float f=age/duration*127;
     o.color=lerp(emitterData(row,10+floor(f)),emitterData(row,11+floor(f)),frac(f));
+#ifdef WORLD_EFFECT
+    // Material opacity follows the effect clock, not the individual spark.
+    [branch] if (motion.z) {
+        float k=19*saturate(poseTime.y/slot.y);
+        float i=236+floor(k);
+        o.color.a*=lerp(emitterData(row,i).x,emitterData(row,min(i+1,255)).x,frac(k));
+    }
+#endif
     return o;
 }

@@ -30,7 +30,7 @@ float3 animate(float3 p,float row,float column) {
 Output main(float3 p:POSITION, float3 uv:TEXCOORD0) {
     [branch] if (poseTime.z==1)
         return particle(float4(p,uv.x),uv.yz,float4(origin.xy,0,0),origin.z,facing.xy*origin.w*1000);
-    float alpha=1;
+    float alpha=1, light=1;
     [branch] if (uv.x<0) {
         float id=floor(-uv.x/2048);
         uv.x=-uv.x-id*2048;
@@ -39,7 +39,12 @@ Output main(float3 p:POSITION, float3 uv:TEXCOORD0) {
         float frame=min(63,rate*poseTime.w*63);
         float a=floor(frame)*4,b=a<252 ? a+4 : a;
         p=lerp(animate(p,row,a),animate(p,row,b),frac(frame));
-        float3 state=lerp(samplePose(row,a+3).xyz,samplePose(row,b+3).xyz,frac(frame));
+        // Sample zero holds the clock rate. The other W values can carry
+        // a self-lit mesh's intensity. Old tracks repeat the rate (>= 1).
+        float4 left=samplePose(row,a+3),right=samplePose(row,b+3);
+        if (a==0) left.w=right.w;
+        float4 state=lerp(left,right,frac(frame));
+        light=saturate(state.w);
         uv.yz+=state.xy;
         alpha=saturate(state.z);
     }
@@ -56,7 +61,7 @@ Output main(float3 p:POSITION, float3 uv:TEXCOORD0) {
     float slot=floor(uv.x*.5);
     o.tex=float4(uv.yz,frac(slot/32)*32,floor(slot/32));
     o.fog=origin.xy/grid.xy;
-    o.color=float4(1,1,1,alpha);
+    o.color=float4(light.xxx,alpha);
     return o;
 }
 #else

@@ -2,7 +2,7 @@
 import io
 import math
 import numpy as np
-from Wildlife import FRAMES, local
+from Wildlife import FRAMES, local, sample_keys
 import struct
 import xml.etree.ElementTree as ET
 from MapModels import Assets, N, field, key
@@ -56,7 +56,7 @@ def emission(ps, emitter):
     return births
 
 
-def particle_source(ps):
+def particle_source(ps, legacy):
     if isinstance(ps, N.NiParticleSystem):
         mods = {type(m): m for m in ps.modifiers if m.active}
         emitter = next((mods[t] for t in (N.NiPSysBoxEmitter, N.NiPSysSphereEmitter,
@@ -66,22 +66,47 @@ def particle_source(ps):
     # Some Gamebryo NIFs (including the plasma armour impact) still store
     # a constant-rate spray on NiParticles instead of a NiPSysEmitter.
     c = next((c for c in ps.get_controllers() if isinstance(c, N.NiParticleSystemController)), None)
-    if not c or not c.emitter or not (0 < c.emit_rate < 1e6 and c.lifetime > 0 and c.frequency > 0):
+    if not c or not c.emitter or not (c.lifetime > 0 and c.frequency > 0):
         return {}, None, []
-    # Only a plain spray with an optional grow/fade modifier is representable
-    # here. Do not emit an uncoloured layer for a different modifier chain.
+    # With the explicit rate bit clear, replenish the pool over one lifetime.
+    auto = legacy and not (c.emit_flags & 1)
+    rate = ps.data.num_vertices/c.lifetime if auto else c.emit_rate
+    if not 0 < rate < 1e6:
+        return {}, None, []
+    # Convert the linked NetImmerse modifiers to the same GPU parameters
+    # as a NiParticleSystem. Never silently drop an unsupported modifier.
+    mods = {}
     extra = c.particle_extra
-    if extra and (not isinstance(extra, N.NiParticleGrowFade) or extra.next_modifier):
-        return {}, None, []
+    while extra:
+        if isinstance(extra, N.NiParticleRotation) and N.NiPSysRotationModifier not in mods:
+            spin = N.NiPSysRotationModifier()
+            spin.initial_rotation_speed = extra.rotation_speed
+            spin.random_rot_speed_sign = extra.random_initial_axis
+            mods[N.NiPSysRotationModifier] = spin
+        elif isinstance(extra, N.NiParticleGrowFade) and N.NiPSysGrowFadeModifier not in mods:
+            fade = N.NiPSysGrowFadeModifier()
+            fade.grow_time, fade.fade_time = extra.grow, extra.fade
+            # Some 4.2 sprays export a fade modifier but keep their full
+            # size throughout the burst. The material drives their opacity.
+            if legacy and not extra.grow and ps.data.sizes and all(s == 1 for s in ps.data.sizes):
+                fade.fade_time = 0
+            mods[N.NiPSysGrowFadeModifier] = fade
+        else:
+            return {}, None, []
+        extra = extra.next_modifier
     start = max(c.start_time, c.emit_start_time)
     stop = min(c.stop_time, c.emit_stop_time)
     if not 0 < stop-start <= 180:
         return {}, None, []
-    count = min(ps.data.num_vertices, 4096, math.ceil((stop-start)*c.emit_rate-1e-6))
-    births = [(start+i/c.emit_rate)/c.frequency for i in range(count)]
+    count = min(4096, math.ceil((stop-start)*rate-1e-6))
+    if not auto:
+        count = min(ps.data.num_vertices, count)
+    births = [(start+i/rate)/c.frequency for i in range(count)]
     emitter = N.NiPSysBoxEmitter()
     emitter.emitter_object = c.emitter
-    emitter.width, emitter.height, emitter.depth = (2*abs(v) for v in c.start_random.as_list())
+    # NetImmerse Start Random gives the full extent of the emission box.
+    extent = 1 if legacy else 2
+    emitter.width, emitter.height, emitter.depth = (extent*abs(v) for v in c.start_random.as_list())
     emitter.speed, emitter.speed_variation = c.speed, c.speed_random
     emitter.declination, emitter.declination_variation = c.vertical_direction, c.vertical_angle
     emitter.planar_angle, emitter.planar_angle_variation = c.horizontal_direction, c.horizontal_angle
@@ -90,11 +115,6 @@ def particle_source(ps):
     color = c.unknown_color
     emitter.initial_color.r, emitter.initial_color.g = color.r, color.g
     emitter.initial_color.b, emitter.initial_color.a = color.b, color.a
-    mods = {}
-    if extra:
-        fade = N.NiPSysGrowFadeModifier()
-        fade.grow_time, fade.fade_time = extra.grow, extra.fade
-        mods[N.NiPSysGrowFadeModifier] = fade
     return mods, emitter, births
 
 
@@ -116,27 +136,40 @@ def particle_track(row, root, ps, emitter, period):
             animated = True
         else:
             pose = pose @ np.array(obj.get_transform().as_list()).T
+    row = bytearray(row.ljust(2048, b'\0'))
+    if not isinstance(ps, N.NiParticleSystem):
+        # The last 20 texels are free after the 32 emitter transforms.
+        alpha = next((c for p in ps.properties for c in p.get_controllers()
+                      if isinstance(c, N.NiAlphaController) and c.data and c.data.data.keys), None)
+        if alpha:
+            clock = np.linspace(0, period, 20)*alpha.frequency+alpha.phase
+            struct.pack_into('<e', row, 139*8+4, 1)
+            for i, a in enumerate(sample_keys(alpha.data.data, clock, quadratic=True)):
+                struct.pack_into('<e', row, (236+i)*8, a)
     if not animated:
-        return row.ljust(2048, b'\0')
+        return bytes(row)
     bind = np.array(node.get_transform(root).as_list()).T
     if abs(np.linalg.det(bind)) < 1e-10:
-        return row.ljust(2048, b'\0')
+        return bytes(row)
     samples = np.rint(np.linspace(0, FRAMES-1, 32)).astype(int)
     matrix = pose[samples] @ np.linalg.inv(bind)
     matrix[:, :3, 3] *= .001
     if not np.isfinite(matrix).all() or abs(matrix).max() > 65504:
-        return row.ljust(2048, b'\0')
-    info = struct.pack('<4e', 1, int(getattr(ps, 'world_space', False)), 0, 0)
-    return (row[:139*8]+info+matrix[:, :3].astype('<f2').tobytes()).ljust(2048, b'\0')
+        return bytes(row)
+    struct.pack_into('<2e', row, 139*8, 1, int(getattr(ps, 'world_space', False)))
+    row[140*8:236*8] = matrix[:, :3].astype('<f2').tobytes()
+    return bytes(row)
 
 
-def emission_color(shape):
+def emission_color(shape, legacy):
     # The light on self-lit meshes such as the interception beam comes
     # entirely from the material. Bake only constant colours into the atlas.
     m = next((p for p in shape.properties if isinstance(p, N.NiMaterialProperty)), None)
     if not m or any(isinstance(c, N.NiMaterialColorController) for c in m.get_controllers()):
         return None
     d, e = m.diffuse_color, m.emissive_color
+    if legacy and (d.r or d.g or d.b):
+        return tuple(min(1., max(0., v)) for v in (d.r+e.r, d.g+e.g, d.b+e.b))
     if d.r or d.g or d.b or e.r == e.g == e.b:
         return None
     return tuple(min(1., max(0., c)) for c in (e.r, e.g, e.b))
@@ -148,6 +181,7 @@ def mesh(art, path):
         return
     nif=N.Data()
     nif.read(io.BytesIO(legacy_mesh(raw)))
+    legacy = nif.version in (0x04020100, 0x04020200)
     start=len(art.models)
     duration=0.
     for root in nif.roots:
@@ -159,7 +193,7 @@ def mesh(art, path):
             alpha=next((a for a in shape.properties if isinstance(a,N.NiAlphaProperty)),None)
             flags=(int(alpha.flags) | (alpha.threshold << 16)) if alpha else 0x10ed
             if isinstance(shape,N.NiParticles):
-                mods,e,births=particle_source(shape)
+                mods,e,births=particle_source(shape, legacy)
                 tile=art.texture(path,shape)
                 if not births or tile is None:
                     continue
@@ -173,9 +207,16 @@ def mesh(art, path):
                 art.model(pts,idx,0)
                 mode=1
             else:
-                if not building(art,path,root,None,only=shape,tint=emission_color(shape)):
+                if not building(art,path,root,None,only=shape,tint=emission_color(shape, legacy),legacy=legacy):
                     continue
                 chain=root.find_chain(shape)
+                if legacy:
+                    # Opaque fragments inherit depth writes from the root.
+                    # Additive rays override them on their own parent nodes.
+                    depth = next((p for node in reversed(chain) for p in node.properties
+                                  if isinstance(p, N.NiZBufferProperty)), None)
+                    if depth and int(depth.flags) & 2:
+                        flags |= 0x02000000
                 mode=2 if any(isinstance(n,N.NiBillboardNode) for n in chain) else 0
                 for n in [*chain,*shape.properties]:
                     for ctl in n.get_controllers() if hasattr(n,'get_controllers') else ():
@@ -188,7 +229,10 @@ def mesh(art, path):
         def glow(part):
             flags = part[4]
             return (flags & 1) and ((flags >> 5) & 15) == 0
-        art.parts[start:] = sorted(art.parts[start:], key=glow)
+        # NetImmerse NO_SORTER layers must keep their original order.
+        # Drawing a transparent depth-writing ring first masks the pulse.
+        if not (legacy and all(p[4] & 0x1000 for p in art.parts[start:])):
+            art.parts[start:] = sorted(art.parts[start:], key=glow)
         return start,len(art.models)-start,max(.2,duration or 1.)
 
 

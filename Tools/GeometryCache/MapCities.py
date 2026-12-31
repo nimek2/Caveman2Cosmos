@@ -11,6 +11,23 @@ from NaturalWonders import legacy_mesh
 import numpy as np
 
 
+def embedded_texture(data):
+    # NetImmerse stores the base level and smaller mips in one byte array.
+    mip = data.mipmaps[0]
+    size = mip.width, mip.height
+    raw = bytes(data.pixel_data[0])[mip.offset:]
+    if data.pixel_format == N.PixelFormat.PXFMTPAL8 and data.palette:
+        image = Image.frombytes('P', size, raw)
+        image.putpalette(bytes(v for c in data.palette.palette for v in (c.r, c.g, c.b, c.a)), 'RGBA')
+        return image.convert('RGBA')
+    if (data.red_mask, data.green_mask, data.blue_mask) == (0xff, 0xff00, 0xff0000):
+        if data.pixel_format == N.PixelFormat.PXFMTRGBA8 and data.alpha_mask == 0xff000000:
+            return Image.frombytes('RGBA', size, raw)
+        if data.pixel_format == N.PixelFormat.PXFMTRGB8:
+            return Image.frombytes('RGB', size, raw).convert('RGBA')
+    raise ValueError('Unsupported embedded NIF texture')
+
+
 class Catalog:
     def __init__(self, assets):
         self.assets = assets
@@ -25,35 +42,43 @@ class Catalog:
     def texture(self, path, shape, tint=None):
         source = next((p.base_texture.source for p in shape.properties
                        if isinstance(p, N.NiTexturingProperty) and p.has_base_texture), None)
-        if not source or not source.file_name:
+        if not source:
             return None
-        name = key(source.file_name.decode('latin1'))
-        leaf = name.split('/')[-1]
         alpha = any(isinstance(p, N.NiAlphaProperty) for p in shape.properties)
-        for ref in (path.rsplit('/', 1)[0]+'/'+leaf, name, 'art/shared/'+leaf):
-            raw = self.assets.read(ref)
-            if not raw:
-                continue
-            # Different building folders often contain identical DDS files.
-            # The same image can be used with different material colours.
-            label = sha256(raw).digest(), alpha, tint
-            if label in self.tiles:
-                return self.tiles[label]
-            index = len(self.tiles)
-            if index >= 1024:
+        if not source.use_external and source.pixel_data:
+            image = embedded_texture(source.pixel_data)
+            label = (image.size, sha256(image.tobytes()).digest()), alpha, tint
+        elif source.file_name:
+            name = key(source.file_name.decode('latin1'))
+            leaf = name.split('/')[-1]
+            for ref in (path.rsplit('/', 1)[0]+'/'+leaf, name, 'art/shared/'+leaf):
+                raw = self.assets.read(ref)
+                if raw:
+                    break
+            else:
                 return None
-            side = 128
-            x = index % (4096 // side)
-            y = index // (4096 // side)
-            image = Image.open(io.BytesIO(raw)).convert('RGBA')
-            if not alpha:
-                image.putalpha(255)
-            if tint:
-                image = image.point([round(i*c) for c in (*tint, 1.) for i in range(256)])
-            self.atlas.paste(image.resize((side, side), Image.Resampling.LANCZOS), (x*side, y*side))
-            self.tiles[label] = y * (4096 // side) + x
+            # Different building folders often contain identical DDS files.
+            label = sha256(raw).digest(), alpha, tint
+            image = None
+        else:
+            return None
+        if label in self.tiles:
             return self.tiles[label]
-        return None
+        index = len(self.tiles)
+        if index >= 1024:
+            return None
+        side = 128
+        x = index % (4096 // side)
+        y = index // (4096 // side)
+        if image is None:
+            image = Image.open(io.BytesIO(raw)).convert('RGBA')
+        if not alpha:
+            image.putalpha(255)
+        if tint:
+            image = image.point([round(i*c) for c in (*tint, 1.) for i in range(256)])
+        self.atlas.paste(image.resize((side, side), Image.Resampling.LANCZOS), (x*side, y*side))
+        self.tiles[label] = y * (4096 // side) + x
+        return self.tiles[label]
 
     def track(self, row):
         if len(row) != 256*8 or len(self.tracks) >= 2048:
@@ -111,7 +136,7 @@ def city_paths(mod):
             yield path, set(), None
 
 
-def building(art, path, root, span, only=None, tint=None):
+def building(art, path, root, span, only=None, tint=None, legacy=False):
     points, indices = [], []
     for shape in root.get_global_iterator():
         if only is not None and shape is not only:
@@ -148,7 +173,7 @@ def building(art, path, root, span, only=None, tint=None):
         # its basis and all child transforms in authored model units.
         m = (shape.get_transform(root) * root.get_transform()
              if shape != root else root.get_transform()).as_list()
-        tracks = motion(art, root, shape, m, once=only is not None) if span is None else None
+        tracks = motion(art, root, shape, m, once=only is not None, legacy=legacy) if span is None else None
         first = len(points)
         for i, v in enumerate(d.vertices):
             xyz = [v.x*m[0][j]+v.y*m[1][j]+v.z*m[2][j]+m[3][j]-root.translation.as_list()[j]

@@ -12,18 +12,21 @@ from MapModels import N, field, key
 
 def legacy_mesh(raw):
     # PyFFI 2.2.3 uses the newer byte-sized UV count even for the ushort
-    # in NetImmerse 4.2.2.0. Adjust the high byte only on those old meshes.
-    if not raw.startswith(b'NetImmerse File Format, Version 4.2.2.0\n'):
+    # in NetImmerse 4.2. Meshes and particle clouds share NiGeometryData.
+    if not re.match(rb'NetImmerse File Format, Version 4\.2\.[12]\.0\n', raw):
         return raw
     if not isinstance(N.NiTriShapeData()._num_uv_sets_value_, UByte):
         return raw
-    for hit in reversed(list(re.finditer(rb'NiTri(?:Shape|Strips)Data', raw))):
+    blocks = rb'Ni(?:TriShape|TriStrips|RotatingParticles|AutoNormalParticles)Data'
+    for hit in reversed(list(re.finditer(blocks, raw))):
+        if struct.unpack_from('<I', raw, hit.start()-4)[0] != len(hit.group()):
+            continue
         pos = hit.end()
-        n, = struct.unpack_from('<H', raw, pos)
-        pos += 3 + 12*n
+        n, vertices = struct.unpack_from('<HB', raw, pos)
+        pos += 3 + (12*n if vertices else 0)
         pos += 1 + 12*n*raw[pos] + 16
         pos += 1 + 16*n*raw[pos]
-        if raw[pos:pos+2] != b'\1\0':
+        if raw[pos:pos+2] not in (b'\0\0', b'\1\0'):
             raise ValueError('Unexpected legacy UV count')
         raw = raw[:pos+1] + raw[pos+2:]
     return raw

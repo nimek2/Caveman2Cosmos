@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 import numpy as np
 from MapModels import N
-from Wildlife import FRAMES, local, keys
+from Wildlife import FRAMES, local, keys, sample_keys
 from PlotParticles import descriptor, schedule
 
 
@@ -10,7 +10,7 @@ def controllers(node):
     return [c for c in node.get_controllers() if 0 < c.stop_time-c.start_time < 10000]
 
 
-def motion(art, root, shape, base, once=False):
+def motion(art, root, shape, base, once=False, legacy=False):
     # Transform tracks are local to the parent. Restore the city lot origin
     # after sampling the complete chain, including the root's basis.
     chain = [n for n in root.find_chain(shape) if isinstance(n, N.NiAVObject)]
@@ -55,11 +55,21 @@ def motion(art, root, shape, base, once=False):
 
     def curve(c):
         data = getattr(getattr(c, 'interpolator', None), 'data', None) or getattr(c, 'data', None)
-        k = getattr(getattr(data, 'data', data), 'keys', None)
-        return keys(k, times(c)) if k else None
+        group = getattr(data, 'data', data)
+        return sample_keys(group, times(c), legacy) if getattr(group, 'keys', None) else None
 
     for c in props:
         v = curve(c)
+        # In 4.2 the target colour is in bits 4-5 of NiTimeController.
+        # Only the first W sample is needed for the one-shot clock rate.
+        if (legacy and isinstance(c, N.NiMaterialColorController) and c.data
+                and int(c.flags) & 0x30 == 0x30 and v is not None and v.ndim == 2
+                and np.allclose(v, v[:, :1])):
+            d = c.target.diffuse_color
+            # A negative emission key attenuates a lit material. A black
+            # diffuse material is lit solely by the emission track.
+            diffuse = 1. if d.r or d.g or d.b else 0.
+            extra[1:, 3] = np.clip(diffuse + v[1:, 0], 0, 1)
         if v is None or v.ndim != 1:
             continue
         if isinstance(c, N.NiTextureTransformController) and c.operation in (0, 1):
@@ -93,14 +103,15 @@ def motion(art, root, shape, base, once=False):
                     matrix[:, :3, 3] = keys(channel.pos_data.data.keys, phase)
                     m = m @ matrix
                 else:
-                    m = m @ local(n, channel, times(ctl))
+                    m = m @ local(n, channel, times(ctl), quadratic=legacy)
         return m
 
     def record(m):
         frames = np.empty((FRAMES, 4, 4))
         frames[:, :3] = m[..., :3, :]
         frames[:, 3] = extra
-        if np.allclose(frames[:, :3], np.eye(4)[:3], atol=.0001) and np.allclose(extra[:, :3], [0,0,1]):
+        if (np.allclose(frames[:, :3], np.eye(4)[:3], atol=.0001)
+                and np.allclose(extra[:, :3], [0,0,1]) and np.all(extra[1:, 3] >= 1)):
             return 0
         if not np.isfinite(frames).all() or abs(frames).max() > 65504:
             raise ValueError('Out-of-range city pose')
@@ -108,7 +119,24 @@ def motion(art, root, shape, base, once=False):
 
     transform = np.array(base).T
     transform[:3, 3] += origin[:3, 3]
-    rigid = pose(chain) @ np.linalg.inv(transform)
+    animated = pose(chain)
+    rigid = animated @ np.linalg.inv(transform)
+    # Early NetImmerse shockwaves use absolute vertex targets. Fold the
+    # displacement into the same world-space pose rows as rigid motion.
+    morph = next((c for c in tracks[shape] if isinstance(c, N.NiGeomMorpherController)), None)
+    if legacy and not bones and morph and morph.data and not morph.data.relative_targets:
+        targets = morph.data.morphs
+        if targets and all(m.keys for m in targets):
+            weights = np.stack([sample_keys(m, times(morph), quadratic=True) for m in targets], axis=1)
+            vertices = np.array([[p.as_list() for p in m.vectors] for m in targets])
+            delta = np.einsum('ft,tvi->fvi', weights, vertices-vertices[0])
+            basis = np.broadcast_to(animated, (FRAMES, 4, 4))[:, :3, :3]
+            rows = []
+            for offset in np.einsum('fij,fvj->vfi', basis, delta):
+                m = np.broadcast_to(rigid, (FRAMES, 4, 4)).copy()
+                m[:, :3, 3] += offset
+                rows.append(record(m))
+            return rows
     rows = [record(rigid)] * len(shape.data.vertices)
     if bones:
         # Merge identical vertex weights into a single shader palette row.

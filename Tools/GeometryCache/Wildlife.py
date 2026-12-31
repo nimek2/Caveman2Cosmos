@@ -105,7 +105,23 @@ def rotation(q):
                      2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)), axis=1).reshape(-1,3,3)
 
 
-def local(node, channel, times):
+def sample_keys(group, times, quadratic=False):
+    if not quadratic or group.interpolation != 2 or len(group.keys) < 2:
+        return keys(group.keys, times)
+    # NetImmerse quadratic keys store tangents in segment units. PyFFI
+    # names the outgoing tangent 'backward' and the incoming one 'forward'.
+    t = np.array([k.time for k in group.keys])
+    i = np.clip(np.searchsorted(t, times, side='right')-1, 0, len(t)-2)
+    u = np.clip((times-t[i])/np.maximum(t[i+1]-t[i], 1e-9), 0, 1)
+    p = np.array([vector(k.value) for k in group.keys])
+    a = np.array([vector(k.backward) for k in group.keys])[i]
+    b = np.array([vector(k.forward) for k in group.keys])[i+1]
+    if p.ndim == 2:
+        u = u[:, None]
+    return p[i] + u*u*(3-2*u)*(p[i+1]-p[i]) + u*(1-u)*((1-u)*a-u*b)
+
+
+def local(node, channel, times, quadratic=False):
     # Use column vectors here. PyFFI exposes the transposed NIF matrices.
     m = np.tile(np.array(node.get_transform().as_list()).T, (FRAMES,1,1))
     if channel is None:
@@ -129,15 +145,15 @@ def local(node, channel, times):
     elif channel.data:
         d = channel.data
         if d.translations.keys:
-            t = keys(d.translations.keys,times)
+            t = sample_keys(d.translations, times, quadratic)
         if d.scales.keys:
-            s = keys(d.scales.keys,times)
+            s = sample_keys(d.scales, times, quadratic)
         if d.rotation_type == 4:
             r = np.tile(np.eye(3),(FRAMES,1,1))
             for axis,g in enumerate(d.xyz_rotations):
                 if not g.keys:
                     continue
-                a = keys(g.keys,times)*.5
+                a = sample_keys(g, times, quadratic)*.5
                 q = np.zeros((FRAMES,4))
                 q[:,0],q[:,1+axis] = np.cos(a),np.sin(a)
                 r = rotation(q) @ r

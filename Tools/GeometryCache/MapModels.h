@@ -172,7 +172,7 @@ struct MapModels {
             if (next<=scan) {
                 const UINT mib=1024*1024;
                 const bool tight=available<(pressure ? 768 : 512)*mib || largest<(pressure ? 512 : 384)*mib;
-                if (tight && !pressure) previous.clear();
+                if (tight && !pressure) invalidateViews();
                 pressure=tight;
                 sampled=now;
                 scan=0;
@@ -316,6 +316,26 @@ struct MapModels {
     static constexpr BYTE bankIndex[]={13,0,1,4,3,15,7,10,2,6,14,11,5,8,9,12};
 #include "MapNetwork.h"
     bool networkDirty=true,wet=false;
+    // Only resident pages have stable buffer addresses across views.
+    // The alternate view owns ranges and draw indices, never the buffers.
+    struct SavedDraws {
+        std::vector<Block> blocks;
+        std::vector<Bucket> buckets;
+        std::vector<UINT> objects,grove,improvements;
+        bool wet=false;
+    } other;
+    void invalidateViews() {
+        previous.clear();
+        other.blocks.clear();
+    }
+    void swapView() {
+        previous.swap(other.blocks);
+        buckets.swap(other.buckets);
+        objects.visible.swap(other.objects);
+        objects.grove.visible.swap(other.grove);
+        improvements.visible.swap(other.improvements);
+        std::swap(wet,other.wet);
+    }
     void lost() {
         network.lost();
         objects.lost();
@@ -329,9 +349,10 @@ struct MapModels {
         for (auto& page:pages) release(page.second.vb);
         pages.clear();
         resident=streamed=false;
+        other=SavedDraws{};
         release(scratch.vb);
         scratch=Page();
-        previous.clear();
+        invalidateViews();
         blocks.clear();
     }
     ~MapModels() { lost(); }
@@ -521,7 +542,7 @@ struct MapModels {
             if (dx>=-radius && dx<pageSide+radius && dy>=-radius && dy<pageSide+radius) {
                 // An offscreen edit is applied before the next draw of this page.
                 page.dirty=true;
-                previous.clear();
+                invalidateViews();
             }
         }
     }
@@ -762,15 +783,20 @@ struct MapModels {
             if (bytes>residencyLimit) { streamed=true; return false; }
         }
         resident=true;
-        previous.clear();
+        invalidateViews();
         return true;
     }
 
     bool prepare(IDirect3DDevice9* d) {
         // Projected 4x4 patches already include the camera guard band.
         // Only refresh the draw ranges when this set or a placement changed.
-        if (pressure && resident) { resident=false; streamed=true; previous.clear(); }
+        if (pressure && resident) { resident=false; streamed=true; invalidateViews(); }
         if (previous==blocks) return true;
+        if (resident && !previous.empty()) {
+            if (other.buckets.size()!=buckets.size()) other.buckets.resize(buckets.size());
+            swapView();
+            if (previous==blocks) return true;
+        }
         previous.clear();
         for (auto& b:buckets) b.slices.clear();
         for (auto& e:pages) e.second.visible=0;
@@ -865,7 +891,7 @@ struct MapModels {
                 network.lost();
                 release(objects.network);
                 for (auto& p:pages) p.second.dirty=true;
-                previous.clear();
+                invalidateViews();
             }
             if (!network.active && objects.active && !uploadNetwork(d)) objects.lost();
             networkDirty=false;
@@ -874,20 +900,20 @@ struct MapModels {
         if (!resolveObjects(d)) {
             objects.grove.lost();
             for (auto& p:pages) p.second.dirty=true;
-            previous.clear();
+            invalidateViews();
         }
         if (improvements.active && !improvements.fieldsGPU.update(d,*this,field,improvements)) {
             improvements.fieldsGPU.lost();
             improvements.fieldsGPU.disabled=true;
             for (auto& p:pages) p.second.dirty=true;
-            previous.clear();
+            invalidateViews();
         }
         if (blocks.empty()) return true;
         if (!warm(d)) {
             // Drop the speculative buffers and retry only the visible area.
             for (auto& p:pages) release(p.second.vb);
             pages.clear();
-            previous.clear();
+            invalidateViews();
         }
         if (!overview || (resident && !pressure)) return prepare(d) && drawBatch(d,field);
 
@@ -895,7 +921,7 @@ struct MapModels {
         // Stream at most 64 patches (1024 plots) at once without replacing
         // the local camera's pages or changing the native map dimensions.
         const UINT limit=64;
-        previous.clear();
+        invalidateViews();
         Builder build;
         for (UINT i=0;i<blocks.size();i+=limit) {
             const UINT count=(std::min)(limit,UINT(blocks.size())-i);

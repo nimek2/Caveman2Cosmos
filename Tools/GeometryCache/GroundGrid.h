@@ -2,25 +2,32 @@
 
 // A single 4 x 4 patch. Each axis spans 32 height intervals. All passes
 // clamp the same vertices at the edges, including a partial last patch.
-struct GroundGrid {
+struct GroundView {
     struct Origin { float x,y; };
-    struct Position { float x,y,z; };
-    static constexpr UINT side=33,vertices=side*side,faces=32*32*2;
-    IDirect3DVertexBuffer9 *mesh=nullptr,*placements=nullptr;
-    IDirect3DIndexBuffer9* indices=nullptr;
-    IDirect3DVertexDeclaration9* layout=nullptr;
+    IDirect3DVertexBuffer9* placements=nullptr;
     UINT capacity=0;
     std::vector<Origin> origins;
     std::vector<MapModels::Block> blocks;
-    float scale=0,halfX=0,halfY=0;
     float previous[16]={};
     bool cached=false,uploaded=false;
+};
+struct GroundGrid : GroundView {
+    // BtS can submit both sides of the map seam on every frame.
+    GroundView other;
+    struct Position { float x,y,z; };
+    static constexpr UINT side=33,vertices=side*side,faces=32*32*2;
+    IDirect3DVertexBuffer9* mesh=nullptr;
+    IDirect3DIndexBuffer9* indices=nullptr;
+    IDirect3DVertexDeclaration9* layout=nullptr;
+    float scale=0,halfX=0,halfY=0;
 
     void lost() {
         MapModels::release(mesh);
         MapModels::release(indices);
         MapModels::release(placements);
         MapModels::release(layout);
+        MapModels::release(other.placements);
+        other=GroundView{};
         capacity=0;
         cached=uploaded=false;
     }
@@ -91,16 +98,27 @@ struct GroundGrid {
 
     bool select(const float* clip) {
         if (cached && !memcmp(previous,clip,sizeof(previous))) return true;
+        if (other.cached && !memcmp(other.previous,clip,sizeof(previous))) {
+            std::swap(static_cast<GroundView&>(*this),other);
+            return true;
+        }
         Frustum f(clip);
         // BtS supplies translated cameras for map wrapping. Reject entire
         // copies first so they do not evict a stationary camera's batch.
         if (!f.intersects(-halfX*scale,-halfY*scale,halfX*scale,halfY*scale)) return false;
+        std::swap(static_cast<GroundView&>(*this),other);
         origins.clear();
         blocks.clear();
         visit(f,0,0,(int(2*halfX)+4)/4,(int(2*halfY)+4)/4);
         memcpy(previous,clip,sizeof(previous));
         cached=!origins.empty();
-        uploaded=false;
+        // Sub-tile pans often move the camera without changing any origins.
+        if (other.uploaded && other.blocks==blocks) {
+            std::swap(placements,other.placements);
+            std::swap(capacity,other.capacity);
+            other.uploaded=false;
+            uploaded=true;
+        } else uploaded=false;
         return cached;
     }
 

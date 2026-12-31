@@ -139,8 +139,11 @@ class Atlas:
         if self.clip_dir:
             candidates.append(self.clip_dir+'/'+name.split('/')[-1])
         for candidate in candidates:
-            label = (candidate, (alpha, effect, mask_effect, tint, bounds))
-            if label in self.buildings:
+            # Whole field sheets use a different vertex encoding from ordinary
+            # improvements, even when both reference the same DDS.
+            sheet = farm and bounds is None and 'shadow' not in candidate
+            label = (candidate, (alpha, effect, mask_effect, tint, bounds, sheet))
+            if sheet and label in self.buildings:
                 return self.buildings[label][0], effect
             if detail and label in self.detail:
                 return self.detail[label], effect
@@ -162,9 +165,11 @@ class Atlas:
                 image.putalpha(mask)
             elif not alpha:
                 image.putalpha(255)
-            # A city DDS contains many facades. A single 64px cell reduces
-            # windows to a fraction of a texel. Share one 4x4 block per sheet.
-            if farm and '/cities/' in model and 'shadow' not in candidate and max(image.size) > 64:
+            # A crop state can use just one quadrant of a resource sheet.
+            # Share the existing 4x4 blocks with facades and full farm sheets.
+            # Cropped leaves already have their own cell and remapped UVs.
+            if sheet and max(image.size) > 64 and (
+                    '/cities/' in model or '/resources/' in model or min(image.size) >= 256):
                 if len(self.buildings) < 64:
                     n = len(self.buildings)
                     cell = 1024 + 128*(n//8) + 4*(n%8)

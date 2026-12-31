@@ -1228,6 +1228,7 @@ namespace MapUnits
         p.player=u.getOwner(); p.id=u.getID(); p.plot=u.plot();
         p.x=p.plot->getViewportX(); p.y=p.plot->getViewportY();
         p.category=category;
+        p.gesture=type==MISSION_GREAT_COMMANDER || type==MISSION_GREAT_COMMODORE;
         p.blast=blast;
         p.requested=GetTickCount();
         p.start=p.duration=p.next=0;
@@ -1251,6 +1252,12 @@ namespace MapUnits
         Results::attach(p);
         detach(u);
         return true;
+    }
+
+    void commission(CvUnit& unit,MissionTypes mission)
+    {
+        // A newly appointed leader stays on the map and can move immediately.
+        if (runAhead() && exactAction) perform(unit,mission);
     }
 
     // Submit before a nuclear spy can be removed by the simulation.

@@ -21,6 +21,7 @@ namespace MapUnits
         bool needsTimer() const;
     };
     bool holdsBattleCamera();
+    void commission(CvUnit& unit,MissionTypes mission);
     bool sabotage(CvUnit* spy,const CvPlot& target,bool nuclear);
     bool deferResult(PlayerTypes player,bool force,int length,const CvWString& text,const char* sound,
                      InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on);

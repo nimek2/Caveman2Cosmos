@@ -1930,6 +1930,7 @@ bool CvSelectionGroup::startMission()
 							&& !pLoopUnit->isCommodore())
 							{
 								pLoopUnit->setCommander(true);
+								MapUnits::commission(*pLoopUnit, MISSION_GREAT_COMMANDER);
 								bAction = true;
 							}
 							break;
@@ -1946,6 +1947,7 @@ bool CvSelectionGroup::startMission()
 								|| (plot()->isFriendlyCity(*pLoopUnit, true) && plot()->isCoastalLand())))
 							{
 								pLoopUnit->setCommodore(true);
+								MapUnits::commission(*pLoopUnit, MISSION_GREAT_COMMODORE);
 								bAction = true;
 							}
 							break;

@@ -36,7 +36,8 @@ float4 main(float4 samplePos:TEXCOORD0,float4 uv:TEXCOORD1) : COLOR0 {
     float dist=samplePos.z*abs(u.x*v.y-v.x*u.y)/max(length(grad),1e-7);
     float4 state=tex2Dlod(surface,float4(samplePos.xy*inv.xy,0,0));
     float2 dx=ddx(uv.xy),dy=ddy(uv.xy),ex=ddx(uv.zw),ey=ddy(uv.zw);
-    clip(min(state.r-15.5/255,samplePos.z));
+    // The sea plane fades with the ground even after plot objects disappear.
+    clip(engineFog() ? samplePos.z : min(state.r-15.5/255,samplePos.z));
     float4 a=tex2Dgrad(waterMap,uv.xy,dx,dy),b=tex2Dgrad(waterMap,uv.zw,ex,ey);
     float fade=smoothstep(0,.085,dist);
     float4 c=float4(seaColor(a,b,fade),water.w*fade);

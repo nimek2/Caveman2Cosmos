@@ -1671,10 +1671,13 @@ namespace LandscapeOverlays
 
 	static DWORD surfaceCell(const CvPlot& p, TeamTypes team)
 	{
-		if (!p.isRevealed(team, true)) return 0;
+		// The coastline crosses plot boundaries. A black neighbour still
+		// contributes its water bit, never its owner, routes or visibility.
+		const DWORD water = p.isWater() ? 16 : 0;
+		if (!p.isRevealed(team, true)) return water << 8;
 		const CvPlot* east = plotDirection(p.getX(), p.getY(), DIRECTION_EAST);
 		const CvPlot* south = plotDirection(p.getX(), p.getY(), DIRECTION_SOUTH);
-		DWORD arms = 0, flow = p.isWater() ? 16 : 0;
+		DWORD arms = 0, flow = water;
 		if (p.isNOfRiver()) { arms |= 1; if (p.getRiverWEDirection() == CARDINALDIRECTION_WEST) flow |= 1; }
 		if (p.isWOfRiver()) { arms |= 2; if (p.getRiverNSDirection() == CARDINALDIRECTION_NORTH) flow |= 2; }
 		if (east && east->isNOfRiver()) { arms |= 4; if (east->getRiverWEDirection() == CARDINALDIRECTION_EAST) flow |= 4; }

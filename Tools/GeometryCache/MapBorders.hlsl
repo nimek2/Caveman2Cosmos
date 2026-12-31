@@ -70,6 +70,7 @@ float4 main(float2 tile:TEXCOORD0,float light:TEXCOORD1) : COLOR0 {
         visible=saturate((shade-fogClock.w)/(1-fogClock.w));
     }
     float fog=known*lerp(.55,1,dot(weights,visible));
+    [branch] if (engineFog()) fog=engineShade(tile*inv.xy);
     if (turn>=2) { q=-q; owners=owners.zwxy; sea=sea.zwxy; }
     if (frac(turn*.5)>.25) { q=float2(-q.y,q.x); owners=owners.yzwx; sea=sea.yzwx; }
     float2 uv=clamp(float2(q.x,-q.y)+.5,.5/128,1-.5/128);

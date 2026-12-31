@@ -85,7 +85,7 @@ struct MapGround {
             SUCCEEDED(d->SetRenderState(D3DRS_FOGENABLE,FALSE)) &&
             SUCCEEDED(d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE));
         for (DWORD s:{1ul,4ul,5ul,6ul,7ul,8ul,DWORD(D3DVERTEXTEXTURESAMPLER0)}) {
-            DWORD filter=s>=6 ? D3DTEXF_POINT : D3DTEXF_LINEAR;
+            DWORD filter=(s>=6 && s!=8) ? D3DTEXF_POINT : D3DTEXF_LINEAR;
             ok=ok && SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter)) &&
                 SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MINFILTER,filter)) &&
                 SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MIPFILTER,s>=6 ? D3DTEXF_NONE : D3DTEXF_LINEAR)) &&
@@ -152,7 +152,8 @@ struct MapGround {
         return compose(w,h,slots.data(),slots.size(),pixels,nullptr,x,y);
     }
 
-    // Special views and decaying fog still need the current BtS fog texture.
+    // BtS updates the 4x4 per-plot visibility field even with native terrain
+    // disabled. Use its filtered texture for the entire map pass.
     static IDirect3DTexture9* texture(const BYTE* scene,UINT slot,float& width,float& height) {
         const UINT* table=*reinterpret_cast<UINT* const*>(scene+slot);
         if (!table || !table[1]) return nullptr;
@@ -174,9 +175,9 @@ struct MapGround {
         if (!field.upload(d,w,h) || !upload()) return false;
         const BYTE* scene=LandscapeCache::Grid::scene;
         float fw=1,fh=1;
-        const bool useMask=surface.texture && plotVisibility && surface.models.active
+        auto fog=texture(scene,0x1c,fw,fh);
+        const bool useMask=!fog && surface.texture && plotVisibility && surface.models.active
             && !overview && !surface.borders.coast.groundOnly;
-        auto fog=useMask ? nullptr : texture(scene,0x1c,fw,fh);
         const float step=LandscapeCache::plotSize;
         const float projection[]={
             4/(step*fw),0,0,2*w/fw, 0,-4/(step*fh),0,2*h/fh, 2,0,0,0};
@@ -196,13 +197,13 @@ struct MapGround {
                 d->SetPixelShaderConstantF(0,sea,1);
                 d->SetPixelShaderConstantF(1,coast.water.layers,2);
             }
-        } else if (mask && plotVisibility) {
+        } else if (useMask) {
             const float grid[]={1.f/w,1.f/h,1,float(h)};
             if (surface.wrap&1) d->SetSamplerState(7,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP);
             if (surface.wrap&2) d->SetSamplerState(7,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
             if (SUCCEEDED(d->SetTexture(7,mask))) d->SetPixelShaderConstantF(0,grid,1);
         }
-        surface.bindFog(d,useMask);
+        surface.bindFog(d,useMask,fog,fw,fh);
         return patches.draw(d);
     }
 };

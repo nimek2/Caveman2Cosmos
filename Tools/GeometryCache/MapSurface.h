@@ -23,7 +23,8 @@ struct MapSurface {
     float size=0;
     std::vector<BYTE> occupied;
 
-    // The managed mask already holds the previous goal when a patch arrives.
+    // Fallback for frames without a BtS fog texture. The managed mask
+    // already holds the previous goal when a patch arrives.
     // Store only the start time and the difference from the new goal. A second
     // change mid-fade starts from the brightness currently on screen.
     struct Fade { float start,delta; };
@@ -42,7 +43,7 @@ struct MapSurface {
         fadeEnd=0;
     }
     void transition(Fade& f,DWORD from,DWORD to,float now) {
-        if (!to) { f={}; return; } // Never expose a tile hidden from the new viewer.
+        if (!(to&0x100000)) { f={}; return; } // Never expose a tile hidden from the new viewer.
         float delta=goal(from)-goal(to);
         if (f.delta && now-f.start<7*darken)
             delta+=f.delta*std::exp((f.start-now)/(f.delta<0 ? lighten : darken));
@@ -51,10 +52,34 @@ struct MapSurface {
     }
 
     // Shared by the ground and its overlay passes. No texture edits per frame.
-    void bindFog(IDirect3DDevice9* d,bool useMask) const {
-        const float now=seconds();
-        // MapGround records the point sampler alongside the visibility mask.
+    void bindFog(IDirect3DDevice9* d,bool useMask,IDirect3DTexture9* fog=nullptr,float fw=1,float fh=1) {
+        // s1 is reused by the material passes. Keep the same texture on s8
+        // and account for the padding outside the map on the right/bottom.
+        if (fog && SUCCEEDED(d->SetTexture(8,fog))) {
+            const float clock[]={-2.f,4.f*w/fw,4.f*h/fh,explored};
+            d->SetPixelShaderConstantF(6,clock,1);
+            if (fades) releaseFades();
+            epoch=0;
+            return;
+        }
+        // Only the fallback needs its own history. Start from the settled
+        // mask and try allocation once per fallback interval.
+        if (useMask && !epoch) {
+            epoch=GetTickCount64();
+            D3DLOCKED_RECT r;
+            if (SUCCEEDED(d->CreateTexture(w,h,1,0,D3DFMT_G32R32F,D3DPOOL_MANAGED,&fades,nullptr))) {
+                if (FAILED(fades->LockRect(0,&r,nullptr,0))) releaseFades();
+                else {
+                    for (UINT y=0;y<h;++y) memset(static_cast<BYTE*>(r.pBits)+y*r.Pitch,0,w*sizeof(Fade));
+                    if (FAILED(fades->UnlockRect(0))) releaseFades();
+                }
+            }
+        }
+        const float now=fades ? seconds() : 0;
+        // The fallback stores discrete timestamps, not filtered brightness.
         const bool active=useMask && fades && now<fadeEnd && SUCCEEDED(d->SetTexture(8,fades)) &&
+            SUCCEEDED(d->SetSamplerState(8,D3DSAMP_MINFILTER,D3DTEXF_POINT)) &&
+            SUCCEEDED(d->SetSamplerState(8,D3DSAMP_MAGFILTER,D3DTEXF_POINT)) &&
             (!(wrap&1) || SUCCEEDED(d->SetSamplerState(8,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP))) &&
             (!(wrap&2) || SUCCEEDED(d->SetSamplerState(8,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP)));
         const float clock[]={active ? now : -1.f,1/lighten,1/darken,explored};
@@ -81,6 +106,7 @@ struct MapSurface {
     void close() {
         discard();
         releaseFades();
+        epoch=0;
         if (texture) texture->Release();
         if (vs) vs->Release();
         if (ps) ps->Release();
@@ -96,7 +122,7 @@ struct MapSurface {
 
     // Keep the original texture layout for terrain, borders, fog and the
     // procedural fallback. Only MapModels consumes the crossing bits.
-    bool patch(UINT first,const DWORD* data,UINT count,bool initial=false) {
+    bool patch(UINT first,const DWORD* data,UINT count) {
         if (!texture || !data || !count || first>=w*h || count>w*h-first) return false;
         const UINT y=first/w,end=(first+count-1)/w;
         RECT rect={0,LONG(y),LONG(w),LONG(end+1)};
@@ -105,17 +131,14 @@ struct MapSurface {
         if (FAILED(texture->LockRect(0,&r,&rect,0))) return false;
         D3DLOCKED_RECT history;
         if (fades && FAILED(fades->LockRect(0,&history,&rect,0))) releaseFades();
-        const float now=seconds();
+        const float now=fades ? seconds() : 0;
         for (UINT row=y;row<=end;++row) {
             const UINT x=first%w,n=(std::min)(w-x,count);
             DWORD* dst=reinterpret_cast<DWORD*>(static_cast<BYTE*>(r.pBits)+(row-y)*r.Pitch)+(x-rect.left);
             Fade* line=fades ? reinterpret_cast<Fade*>(static_cast<BYTE*>(history.pBits)+(row-y)*history.Pitch)+(x-rect.left) : nullptr;
             for (UINT i=0;i<n;++i) {
                 const DWORD next=data[i]&0x0f1f1fffu;
-                if (line) {
-                    if (initial) line[i]={};
-                    else if ((dst[i]^next)&0x100080) transition(line[i],dst[i],next,now);
-                }
+                if (line && ((dst[i]^next)&0x100080)) transition(line[i],dst[i],next,now);
                 dst[i]=next;
             }
             first+=n; data+=n; count-=n;
@@ -131,7 +154,6 @@ struct MapSurface {
             return 0;
         }
         if (w!=width || h!=height) close();
-        const bool initial=!texture;
         w=width; h=height; size=step; wrap=flags&3;
         if ((!vs && FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(surfaceVS),&vs))) ||
             (!ps && FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(surfacePS),&ps))) ||
@@ -141,12 +163,7 @@ struct MapSurface {
         }
         if (flags&4) field.dirty=true;
         models.update(w,h,size,flags,data);
-        if (initial) {
-            epoch=GetTickCount64();
-            // If unavailable, keep the original instantaneous mask.
-            if (FAILED(d->CreateTexture(w,h,1,0,D3DFMT_G32R32F,D3DPOOL_MANAGED,&fades,nullptr))) fades=nullptr;
-        }
-        if (!patch(0,data,w*h,initial)) { close(); return 0; }
+        if (!patch(0,data,w*h)) { close(); return 0; }
         occupied.resize(w*h);
         for (UINT y=0;y<h;y++) {
             // Each splat covers four quarter plots at a shared corner.

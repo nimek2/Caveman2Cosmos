@@ -169,12 +169,12 @@ struct MapCities {
         if (FAILED(d->CreateVertexDeclaration(decl,&declaration)) ||
             FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(citiesVS),&vs)) ||
             FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(citiesPS),&ps))) return false;
-        const DWORD at=file.tell();
+        const DWORD at=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
         if (at==INVALID_SET_FILE_POINTER) return false;
         if (dictionary(d,file,h.vb,h.ib)) return file.texture(d,&atlas);
         MapModels::release(points); MapModels::release(order);
         MapModels::release(vertices); MapModels::release(indices);
-        return file.seek(at) &&
+        return SetFilePointer(file.h,at,nullptr,FILE_BEGIN)==at &&
             SUCCEEDED(d->CreateVertexBuffer(h.vb,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vertices,nullptr)) &&
             SUCCEEDED(d->CreateIndexBuffer(h.ib,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&indices,nullptr)) &&
             file.upload(vertices,h.vb) && file.upload(indices,h.ib) && file.texture(d,&atlas);

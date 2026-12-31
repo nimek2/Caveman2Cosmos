@@ -33,8 +33,7 @@ float2 rotateXY(float2 p,float angle) {
     sincos(angle,s,c);
     return float2(c*p.x-s*p.y,s*p.x+c*p.y);
 }
-Output place(float4 v,float2 uv,float4 site,float support,bool skinned) {
-    bool field=support==1;
+Output place(float4 v,float2 uv,float4 site,bool field,bool skinned) {
     Output o;
     float angle=site.z*.01745329252;
     float2 delta=rotateXY(v.xy,angle);
@@ -90,10 +89,7 @@ Output place(float4 v,float2 uv,float4 site,float support,bool skinned) {
         float2 foot=rotateXY(float2(bank==1 || bank==2 ? .5 : 0,0),angle);
         delta=foot+rotateXY(v.xy,angle);
         float2 anchor=rigid ? foot : delta*(1-.75*saturate(v.z*5));
-        // Water improvements are anchored to the surface, not the seabed.
-        // Preserve the NIF's own draft, including submerged nets and keels.
-        float base=support>1 ? support : ground(site.xy+anchor);
-        z=base+(v.z+(bank>0 ? 0 : .012))*grid.z;
+        z=ground(site.xy+anchor)+(v.z+(bank>0 ? 0 : .012))*grid.z;
         tile=floor(v.w*.5);
         light*=v.w-2*tile;
     }
@@ -108,7 +104,7 @@ Output place(float4 v,float2 uv,float4 site,float support,bool skinned) {
 Output improvementVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float field:TEXCOORD2,float patchId:TEXCOORD6) {
     [branch] if (!patchVisible(patchId)) { Output skip=(Output)0; skip.pos=float4(0,0,-1,1); return skip; }
     placePiece(site,field);
-    return place(v,uv,site,field,false);
+    return place(v,uv,site,field>0,false);
 }
 
 float2 turnWonder(float2 xy,float row) {
@@ -192,17 +188,16 @@ Output machineVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,flo
     float variant=floor(frac(site.w/64)*8);
     float phase=variant*.125;
     bool reverse=floor(site.w/512)==2;
-    bool farm=field==1;
-    float2 cycles=farm ? rates.xz+256*rates.yw : rates.xy;
+    float2 cycles=field ? rates.xz+256*rates.yw : rates.xy;
     if (reverse) cycles.y=-cycles.y;
-    float f=frac((farm ? poseTime.w : poseTime.y/64)*lerp(cycles.x,cycles.y,worked)+phase)*64;
+    float f=frac((field ? poseTime.w : poseTime.y/64)*lerp(cycles.x,cycles.y,worked)+phase)*64;
     v.xyz=poseAtFrame(v.xyz,bones,weights,worked,f);
-    if (!farm && rates.w>0) {
+    if (!field && rates.w>0) {
         if (reverse) v.xy=float2(-.01093,-.00016)-v.xy;
         v.w-=sign(v.w)*2048*fmod(floor(abs(v.w)/2048),8);
     }
-    Output o=place(v,uv,site,field,true);
-    if (!farm && rates.w>0) {
+    Output o=place(v,uv,site,field>0,true);
+    if (!field && rates.w>0) {
         float row=1-(rates.w-.5)*poseTime.x;
         float next=floor(f)==63 ? 0 : floor(f)+1;
         float4 a=tex2Dlod(poses,float4((floor(f)+.5)/192,row,0,0));

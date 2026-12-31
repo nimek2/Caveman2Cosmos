@@ -39,7 +39,6 @@ namespace Multitask { void seedCulture(const CvCity&, const std::vector<int>&, s
 #include "CvUnit.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvViewport.h"
-#include "MapUnits.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvTraitInfo.h"
@@ -19302,18 +19301,11 @@ namespace MapCityArt
 
 	static void syncEffects(const CvCity& city, std::vector<const char*>& names)
 	{
+		if (!effects || names.size()>32 || gDLL->GetWorldBuilderMode()) return;
 		unsigned taken = 0;
-		if (effects && names.size()<=32 && !gDLL->GetWorldBuilderMode()
-			&& effects(city.getX(), city.getY(), names.empty() ? NULL : &names[0], unsigned(names.size()), &taken))
-		{
-			for (unsigned i = unsigned(names.size()); i > 0; --i)
-				if (taken & (1u << (i-1))) names.erase(names.begin()+i-1);
-		}
-		if (MapUnits::exclusive())
-		{
-			for (const char* name : names) MapUnits::missing("city effect", name, city.plot());
-			names.clear();
-		}
+		if (!effects(city.getX(), city.getY(), names.empty() ? NULL : &names[0], unsigned(names.size()), &taken)) return;
+		for (unsigned i = unsigned(names.size()); i > 0; --i)
+			if (taken & (1u << (i-1))) names.erase(names.begin()+i-1);
 	}
 
 	static bool resident = false;
@@ -19398,9 +19390,7 @@ namespace MapCityArt
 		unsigned i = 0;
 		for (std::list<BuildingTypes>::iterator it=chosen.begin(); it!=chosen.end(); )
 		{
-			if (!items[i].drawn && MapUnits::exclusive())
-				MapUnits::missing("building", GC.getBuildingInfo(*it).getType(), city.plot());
-			if (items[i++].drawn || MapUnits::exclusive()) chosen.erase(it++);
+			if (items[i++].drawn) chosen.erase(it++);
 			else ++it;
 		}
 		return true;
@@ -19471,12 +19461,7 @@ void CvCity::getVisibleBuildings(std::list<BuildingTypes>& kChosenVisible, int& 
 		return;
 	}
 	chooseMapBuildings(kChosenVisible, iChosenNumGenerics);
-	if (!MapCityArt::select(*this, kChosenVisible, iChosenNumGenerics) && MapUnits::exclusive())
-	{
-		if (MapCityArt::persistent()) MapUnits::missing("city layout", GC.getCivilizationInfo(getCivilizationType()).getType(), plot());
-		kChosenVisible.clear();
-		iChosenNumGenerics = 0;
-	}
+	MapCityArt::select(*this, kChosenVisible, iChosenNumGenerics);
 }
 
 void CvCity::chooseMapBuildings(std::list<BuildingTypes>& kChosenVisible, int& iChosenNumGenerics)

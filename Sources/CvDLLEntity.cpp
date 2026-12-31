@@ -77,7 +77,6 @@ bool CvDLLEntity::IsSelected() const
 
 void CvDLLEntity::PlayAnimation(AnimationTypes eAnim, float fSpeed, bool bQueue, int iLayer, float fStartPct, float fEndPct)
 {
-	if (MapUnits::exclusive()) return;
 	if (CvUnit::isRealEntity(getEntity()) && !CvPlotPaging::landmarksOnly())
 	{
 		gDLL->getEntityIFace()->PlayAnimation(getEntity(), eAnim, fSpeed, bQueue, iLayer, fStartPct, fEndPct);
@@ -86,7 +85,6 @@ void CvDLLEntity::PlayAnimation(AnimationTypes eAnim, float fSpeed, bool bQueue,
 
 void CvDLLEntity::StopAnimation(AnimationTypes eAnim)
 {
-	if (MapUnits::exclusive()) return;
 	if ( CvUnit::isRealEntity(getEntity()) )
 	{
 		gDLL->getEntityIFace()->StopAnimation(getEntity(), eAnim);
@@ -95,7 +93,6 @@ void CvDLLEntity::StopAnimation(AnimationTypes eAnim)
 
 void CvDLLEntity::MoveTo( const CvPlot * pkPlot )
 {
-	if (MapUnits::exclusive()) return;
 	if ( CvUnit::isRealEntity(getEntity()) )
 	{
 		gDLL->getEntityIFace()->MoveTo(getUnitEntity(), pkPlot );
@@ -104,7 +101,6 @@ void CvDLLEntity::MoveTo( const CvPlot * pkPlot )
 
 void CvDLLEntity::QueueMove( const CvPlot * pkPlot )
 {
-	if (MapUnits::exclusive()) return;
 	if (CvUnit::isRealEntity(getEntity()))
 	{
 		if (CvPlotPaging::landmarksOnly())
@@ -123,7 +119,7 @@ void CvDLLEntity::ExecuteMove( float fTimeToExecute, bool bCombat )
 {
 	if (CvUnit::isRealEntity(getEntity()) && static_cast<CvUnit*>(this)->isInViewport() && !CvPlotPaging::landmarksOnly())
 	{
-		if (MapUnits::execute(*static_cast<CvUnit*>(this),fTimeToExecute,bCombat) || MapUnits::exclusive()) return;
+		if (MapUnits::execute(*static_cast<CvUnit*>(this),fTimeToExecute,bCombat)) return;
 		gDLL->getEntityIFace()->ExecuteMove(getUnitEntity(), fTimeToExecute, bCombat );
 	}
 }
@@ -139,7 +135,6 @@ void CvDLLEntity::SetPosition( const CvPlot * pkPlot )
 
 void CvDLLEntity::NotifyEntity( MissionTypes eMission )
 {
-	if (MapUnits::exclusive()) return;
 	if (CvUnit::isRealEntity(getEntity()) && !CvPlotPaging::landmarksOnly())
 	{
 		gDLL->getEntityIFace()->NotifyEntity(getUnitEntity(), eMission);
@@ -148,7 +143,6 @@ void CvDLLEntity::NotifyEntity( MissionTypes eMission )
 
 void CvDLLEntity::SetSiegeTower(bool show)
 {
-	if (MapUnits::exclusive()) return;
 	if ( CvUnit::isRealEntity(getEntity()) )
 	{
 		gDLL->getEntityIFace()->SetSiegeTower( getUnitEntity(), show );

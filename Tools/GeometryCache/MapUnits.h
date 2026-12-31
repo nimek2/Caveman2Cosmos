@@ -159,9 +159,7 @@ struct FormationMesh {
     }
     struct Instance {
         float x,y,slot,pose,dx,dy,c,s,r,g,b,phase;
-        // In battle the phase is clock-driven. The fixed frame slot holds
-        // the fade row, and the other two scalars time the fall independently.
-        float row=-1,frame=0,deathStart=0,fadeTicks=0;
+        float row=-1,frame=0,groundX=0,groundY=0;
         float bank=0,light=1,baseZ=0,extra=0;
         float start=0,rate=0,track=0,segments=0;
         float rounds=0,soldier=0,strike=-1,death=-1;
@@ -234,7 +232,6 @@ struct FormationMesh {
     struct Model {
         UnitRequests::Keys keys,steps;
         bool requestedKeys=false;
-        FastArt::Block block;
         std::wstring external;
         UnitRequests::Key externalKey;
         UINT64 offset=0;
@@ -430,10 +427,7 @@ struct FormationMesh {
         requests.configure(std::wstring(path,name+1).c_str());
         wcscpy_s(name+1,MAX_PATH-(name+1-path),L"d3d9.units");
         file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
-        if (file==INVALID_HANDLE_VALUE) {
-            if (FastArt::enabled && requests.root.empty()) requests.root=std::wstring(path,name+1)+L"d3d9.unitcache\\";
-            return !requests.root.empty();
-        }
+        if (file==INVALID_HANDLE_VALUE) return !requests.root.empty();
         struct { char magic[4]; UINT count; } head;
         LARGE_INTEGER size;
         if (!GetFileSizeEx(file,&size) || !read(&head,sizeof(head)) || (memcmp(head.magic,"UNT1",4) && memcmp(head.magic,"UNT2",4))
@@ -471,128 +465,25 @@ struct FormationMesh {
         UnitKfm::locate(kfms);
         return true;
     }
-    // Workers own immutable inputs only. Plot cookies stay on the presentation
-    // thread and are revalidated against the current map before publication.
-    struct Preparation {
-        UnitRequests::Key key;
-        std::wstring file;
-        FastArt::Block block,kfm;
-        bool legacy=false;
-        UnitKfm animation;
-        std::atomic<bool> done{false};
-        static DWORD WINAPI read(void* ptr) {
-            std::unique_ptr<std::shared_ptr<Preparation>> holder(static_cast<std::shared_ptr<Preparation>*>(ptr));
-            auto& p=**holder;
-            if (!p.block) p.block=FastArt::open(p.file);
-            UnitRequests::Request expected;
-            const UINT offset=4+sizeof(expected);
-            FastArt::View h;
-            if (!p.block || p.block.bytes<offset+sizeof(Header) || p.block.bytes>offset+8*1024*1024 ||
-                !UnitRequests::describe(p.key,expected) || !h.map(p.block.slice(0,offset)) ||
-                memcmp(h.data(),"UNS2",4) || memcmp(h.data()+4,&expected,sizeof(expected))) p.block={};
-            if (p.block) {
-                p.block=p.block.slice(offset,p.block.bytes-offset);
-                FastArt::warm(p.block);
-                FastArt::View v;
-                if (p.kfm && v.map(p.kfm)) {
-                    std::vector<BYTE> data(v.data(),v.data()+v.size());
-                    if (p.animation.decode(data,p.animation.events)) p.animation.loaded=true;
-                }
-            }
-            p.done.store(true,std::memory_order_release);
-            return 0;
-        }
-    };
-    struct Pending {
-        std::shared_ptr<Preparation> job;
-        std::set<const void*> plots;
-    };
-    std::map<UnitRequests::Key,Pending> preparing;
-    void install(const Preparation& p) {
-        auto result=catalog.try_emplace(p.legacy ? p.key : UnitRequests::Key{"#"+p.key.first,p.key.second});
-        if (!result.second) return;
-        auto& m=result.first->second;
-        m.externalKey=p.key;
-        m.block=p.block;
-        m.bytes=UINT(p.block.bytes);
-        if (p.animation.loaded) m.kfm=&kfms.emplace(p.key.second,p.animation).first->second;
-    }
-    const void* completed() {
-        for (auto i=preparing.begin();i!=preparing.end();) {
-            auto& p=*i->second.job;
-            if (!p.done.load(std::memory_order_acquire)) { ++i; continue; }
-            if (p.block) {
-                install(p);
-                requests.ready.insert(i->second.plots.begin(),i->second.plots.end());
-            } else {
-                requests.failed.insert(p.key);
-                FastArt::missing("invalid unit "+p.key.first+" "+p.key.second);
-            }
-            i=preparing.erase(i);
-        }
-        return requests.completed();
-    }
     using Directory=std::map<UnitRequests::Key,Model>;
     Directory::iterator resolve(const UnitRequests::Key& key,const void* plot) {
         auto old=catalog.find(key);
-        if (!FastArt::enabled && requests.root.empty()) return old;
+        if (requests.root.empty() || (extended && old!=catalog.end() && !UnitRequests::relocatedSkin(key))) return old;
         // A legacy UNT1 model remains usable while its extended version
         // is cooking. Don't invalidate instances that still refer to it.
         UnitRequests::Key variant={"#"+key.first,key.second};
         auto it=catalog.find(variant);
         if (it!=catalog.end()) return it;
-        bool legacy=false;
-        const bool packed=old!=catalog.end() && (extended || old->second.block || !old->second.external.empty()) &&
-            !UnitRequests::relocatedSkin(key);
-        FastArt::Block block;
-        if (FastArt::enabled) {
-            if (requests.failed.count(key)) return old;
-            auto loading=preparing.find(key);
-            if (loading!=preparing.end() && plot) {
-                loading->second.plots.insert(plot);
-                return old;
-            }
-            UnitRequests::Request request;
-            if (UnitRequests::describe(key,request)) {
-                auto name=UnitRequests::name(request);
-                if (UnitRequests::relocatedSkin(key)) name+=L"-bind2";
-                const auto stem="units/"+std::string(name.begin(),name.end());
-                block=FastArt::find(stem+"-mat.unt");
-                if (!block && !packed) block=FastArt::find(stem+".unt");
-            }
-        }
-        const auto path=block ? std::wstring() : requests.find(key,plot,packed,legacy);
-        if (path.empty() && !block) {
-            if (old==catalog.end() && FastArt::enabled) FastArt::missing("unit "+key.first+" "+key.second);
-            return old;
-        }
-        if (FastArt::enabled) {
-            auto job=std::make_shared<Preparation>();
-            job->file=path; job->block=block; job->key=key; job->kfm=FastArt::find(key.second);
-            job->legacy=legacy && old==catalog.end();
-            auto holder=new std::shared_ptr<Preparation>(job);
-            if (plot && FastArt::enqueue(Preparation::read,holder)) {
-                preparing.emplace(key,Pending{job,{plot}});
-                return old;
-            }
-            // A time-critical action cannot be replayed at the next viewport update.
-            Preparation::read(holder);
-            if (!job->block) {
-                FastArt::missing("invalid unit "+key.first+" "+key.second);
-                return old;
-            }
-            install(*job);
-            return catalog.find(job->legacy ? key : variant);
-        }
+        const auto path=requests.find(key,plot);
+        if (path.empty()) return old;
         HANDLE h=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
         if (h==INVALID_HANDLE_VALUE) return old;
         UINT bytes;
         const bool valid=UnitRequests::header(h,key,bytes);
         CloseHandle(h);
         if (!valid) { requests.failed.insert(key); return old; }
-        it=catalog.try_emplace(legacy && old==catalog.end() ? key : variant).first;
+        it=catalog.try_emplace(variant).first;
         auto& m=it->second;
-        if (old!=catalog.end()) m.kfm=old->second.kfm;
         m.external=path;
         m.externalKey=key;
         m.bytes=bytes;
@@ -611,31 +502,35 @@ struct FormationMesh {
             }
         }
         if (resident+m.bytes>budget) return false;
-        FastArt::Block source=m.block;
-        if (!source) {
-            if (!m.external.empty()) {
-                HANDLE local=CreateFileW(m.external.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
-                if (local==INVALID_HANDLE_VALUE) return false;
-                UINT bytes;
-                if (UnitRequests::header(local,m.externalKey,bytes) && bytes==m.bytes)
-                    source=FastArt::open(local).slice(4+sizeof(UnitRequests::Request),bytes);
-                CloseHandle(local);
-            } else source=FastArt::open(file).slice(m.offset,m.bytes);
+        // Closing the temporary handle after upload keeps address space
+        // independent of the number and total size of cooked files.
+        struct LocalFile {
+            HANDLE h=INVALID_HANDLE_VALUE;
+            ~LocalFile() { if (h!=INVALID_HANDLE_VALUE) CloseHandle(h); }
+        } local;
+        HANDLE source=file;
+        if (!m.external.empty()) {
+            source=local.h=CreateFileW(m.external.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            UINT bytes;
+            if (source==INVALID_HANDLE_VALUE || !UnitRequests::header(source,m.externalKey,bytes) || bytes!=m.bytes) return false;
+        } else {
+            LARGE_INTEGER offset;
+            offset.QuadPart=m.offset;
+            if (!SetFilePointerEx(file,offset,nullptr,FILE_BEGIN)) return false;
         }
-        FastArt::View data;
-        if (!data.map(source) || data.size()<sizeof(Header)) return false;
-        memcpy(&m.h,data.ptr,sizeof(Header));
-        data.ptr+=sizeof(Header);
-        data.length-=sizeof(Header);
+        DWORD got;
+        if (!ReadFile(source,&m.h,sizeof(m.h),&got,nullptr) || got!=sizeof(m.h)) return false;
         const auto& h=m.h;
         if (!h.vertices || h.vertices>65535 || !h.indices || h.indices>65535 || h.indices%3
             || !h.rows || h.rows>1024 || (h.rows&1) || (h.grid!=1 && h.grid!=2 && h.grid!=4)
             || !(h.span>0 && h.span<=12)) return false;
         const UINT vb=h.vertices*40, ib=h.indices*2, pose=vb+ib+h.grid*h.grid*(128*128+64*64+32*32);
         if (sizeof(Header)+pose>m.bytes) return false;
+        std::vector<BYTE> data(m.bytes-sizeof(Header));
+        if (!ReadFile(source,data.data(),UINT(data.size()),&got,nullptr) || got!=data.size()) return false;
         size_t palette=pose;
         m.clips.clear();
-        if (extended || m.block || !m.external.empty()) {
+        if (extended || !m.external.empty()) {
             UINT count;
             if (data.size()-palette<sizeof(count)) return false;
             memcpy(&count,data.data()+palette,sizeof(count));
@@ -733,15 +628,13 @@ struct FormationMesh {
             if (file.size()<5 || file.size()>=256) continue;
             const bool animated=file.substr(file.size()-4)==".kfm";
             if (!animated && file.substr(file.size()-4)!=".nif") continue;
-            // KF labels are normalized to uppercase by the x64 reader.
-            std::string tag=e.tag;
-            for (char& c:tag) if (c>='a' && c<='z') c-='a'-'A';
-            Ammo& a=ammunition[tag];
+            // The C2C rock and rocket KFM files name the same-stem NIF.
+            Ammo& a=ammunition[e.tag];
             a.key={file.substr(0,file.size()-4)+".nif",animated ? file : ""};
             a.scale=e.scale; a.speed=e.speed; a.arc=e.arc;
             // No geometry is uploaded until the first actual shot.
             resolve(a.key,nullptr);
-            if (animated) requests.requestKeys(a.keys,a.key);
+            if (animated) requests.requestKeys(a.keys,a.key,UnitRequests::Siege);
         }
         return !ammunition.empty();
     }
@@ -756,10 +649,11 @@ struct FormationMesh {
         for (UINT i=firstCue[0];i<end && used<maximum;++i) {
             auto& cue=events.cues[i];
             if (cue.tag[0]!='E' || cue.milliseconds>=s.duration) continue;
-            // The KF launch node belongs to the firing figure, including
-            // archers on a separate tower. Only XML projectiles get a path.
+            // Use the firing figure's art scale, including an attached
+            // tower's own scale. Never rescale unrelated archer formations.
             while (launcher+1<launchers && firstCue[launcher+1]<=i) ++launcher;
             const auto& source=s.figures[launcher];
+            if (!(source.style.mechanical&UnitMotion::Siege)) continue;
             auto found=ammunition.find(cue.tag);
             if (found==ammunition.end()) continue;
             auto& a=found->second;
@@ -798,9 +692,10 @@ struct FormationMesh {
                 // Impact keys are local to the projectile, at the other
                 // end of the unwrapped route, not at the launcher.
                 auto landing=s.figures.back();
-                landing.data.dx=landing.data.dy=0;
+                landing.data.dx=s.path[1].x-s.path[0].x;
+                landing.data.dy=s.path[1].y-s.path[0].y;
                 const UINT old=events.count;
-                emit(events,s,landing,burst,float(hit),1000*v.deathTicks,1,1,0,0,&a.keys,true);
+                emit(events,s,landing,burst,float(hit),1000*v.deathTicks,1,0,0,0,&a.keys);
                 for (UINT j=old;j<events.count;++j)
                     if (!strncmp(events.cues[j].tag,"EFFECT_",7)) explosion=true;
             }
@@ -808,6 +703,19 @@ struct FormationMesh {
             cue.milliseconds=hit;
             strcpy_s(cue.tag,explosion ? "PROJECTILE_EXPLODE" : "PROJECTILE_HIT");
         }
+    }
+
+    // Mixed armies may reuse a rig. Keep the normal combat keys intact
+    // and use them until the optional siege stream arrives.
+    std::map<Model*,std::pair<UnitRequests::Key,UnitRequests::Keys>> siegeKeys;
+    const UnitRequests::Keys& weaponKeys(Figure& f) {
+        auto it=siegeKeys.find(f.model);
+        if ((f.style.mechanical&UnitMotion::Siege) && it!=siegeKeys.end()) {
+            auto& pair=it->second;
+            pair.second.load(pair.first);
+            if (!pair.second.entries.empty()) return pair.second;
+        }
+        return f.model->keys;
     }
 
     // Use the same clock as the work loop. No model or game pointer is
@@ -902,25 +810,28 @@ struct FormationMesh {
             if (i && !role && nif[i]==nif[i-1] && kfm[i]==kfm[i-1]) model=s.figures.back().model;
             else {
                 auto it=resolve({(air ? "@air/" : "")+path(nif[i]),path(kfm[i] ? kfm[i] : "")},plot);
-                if (it==catalog.end() || !upload(d,it->second)) {
-                    if (it!=catalog.end() && FastArt::enabled) FastArt::missing("upload "+it->first.first+" "+it->first.second);
-                    if (role) continue;
-                    drop(s);
-                    return false;
-                }
+                if (it==catalog.end() || !upload(d,it->second)) { if (role) continue; drop(s); return false; }
                 model=&it->second;
                 model->indexActions(air);
                 if (s.working && !role && !model->clips.empty()) {
                     auto slot=workKeys.try_emplace(model);
                     if (slot.second) {
                         auto& pair=slot.first->second;
-                        pair.first=!model->block && model->external.empty() ? it->first : model->externalKey;
+                        pair.first=model->external.empty() ? it->first : model->externalKey;
                         requests.requestKeys(pair.second,pair.first,UnitRequests::Work);
+                    }
+                }
+                if (!air && actor && (actor->style[i].mechanical&UnitMotion::Siege) && !model->clips.empty()) {
+                    auto slot=siegeKeys.try_emplace(model);
+                    if (slot.second) {
+                        auto& pair=slot.first->second;
+                        pair.first=model->external.empty() ? it->first : model->externalKey;
+                        requests.requestKeys(pair.second,pair.first,UnitRequests::Siege);
                     }
                 }
                 if (!air && role!=1 && !model->requestedKeys && !model->clips.empty()) {
                     model->requestedKeys=true;
-                    const auto& key=!model->block && model->external.empty() ? it->first : model->externalKey;
+                    const auto& key=model->external.empty() ? it->first : model->externalKey;
                     requests.requestKeys(model->keys,key);
                     if (model->action(10)>=0) requests.requestKeys(model->steps,key,UnitRequests::Movement);
                 }
@@ -1001,20 +912,14 @@ struct FormationMesh {
         auto it=active.find(key);
         if (it!=active.end()) { drop(it->second); active.erase(it); }
     }
-    void clearScene(bool keepIdle) {
-        exits[0]=exits[1]=BattleExit{};
-        // Only temporary actors installed by prepare() own a path row.
-        for (auto it=active.begin();it!=active.end();) {
-            if (keepIdle && it->second.route<0) { ++it; continue; }
-            drop(it->second);
-            it=active.erase(it);
-        }
-        restorePaths=false;
-        fx.clear();
-    }
     bool place(IDirect3DDevice9* d,const void* key,const UnitMotion::Actor* a,int x,int y,int w,int h,float size) {
         if (!a) {
-            if (!key) { clearScene(false); preparing.clear(); }
+            if (!key) {
+                exits[0]=exits[1]=BattleExit{};
+                while (!active.empty()) erase(active.begin()->first);
+                restorePaths=false;
+                fx.clear();
+            }
             else erase(key);
             return true;
         }
@@ -1298,18 +1203,16 @@ struct FormationMesh {
                 }
                 cue.angle=0;
                 if (effect) {
-                    const float heading=atan2f(dx,-dy);
+                    const float heading=atan2f(dx,-dy)+(returning ? 3.14159265f : 0);
                     const float cs=cosf(heading),sn=sinf(heading);
-                    // Match battleTurn: rotate the attachment, not the formation slot.
-                    const float u=returning ? (std::min)(1.f,t*(v.exchange!=0 ? 2.f : 4.f)) : 0.f;
-                    const float turn=heading+atan2f(v.s,v.c)-v.exchange-(3.14159265f-v.exchange)*u*u*(3-2*u);
-                    const float size=sqrtf(v.c*v.c+v.s*v.s);
-                    cue.x+=cs*v.dx-sn*v.dy+size*(cosf(turn)*key.x-sinf(turn)*key.y);
-                    cue.y+=sn*v.dx+cs*v.dy+size*(sinf(turn)*key.x+cosf(turn)*key.y);
-                    if (fx.emit(s.owner,key.tag,s.start+ms,origin.x+cue.x,origin.y+cue.y,
+                    const float x=v.dx+v.c*key.x-v.s*key.y,y=v.dy+v.s*key.x+v.c*key.y;
+                    cue.x+=cs*x-sn*y;
+                    cue.y+=sn*x+cs*y;
+                    const float turn=heading+atan2f(v.s,v.c);
+                    if (route && fx.emit(s.owner,key.tag,s.start+ms,origin.x+cue.x,origin.y+cue.y,
                                          origin.slot+cue.z*step,turn)) continue;
                     cue.angle=turn*57.2957795f;
-                    cue.z+=key.z*size;
+                    cue.z+=key.z*sqrtf(v.c*v.c+v.s*v.s);
                 }
                 if (!out || out->count>=out->capacity) continue;
                 memcpy(cue.tag,key.tag,sizeof(cue.tag));
@@ -1322,7 +1225,7 @@ struct FormationMesh {
     // on the graphics thread, only for keys that become due while visible.
     static void emit(UnitMotion::Events& out,const Stack& s,const Figure& f,int action,
                      float begin,float window,float slice,float advance,float flank,float angle,
-                     const UnitRequests::Keys* mission=nullptr,bool combat=false,float cutoff=0) {
+                     const UnitRequests::Keys* mission=nullptr,bool combat=false) {
         if (action<0 || out.count>=out.capacity) return;
         const Clip& clip=f.model->clips[action];
         const Instance& v=f.data;
@@ -1336,12 +1239,11 @@ struct FormationMesh {
             if (e.code!=clip.code || !(e.seconds>=0 && e.seconds<=clip.seconds)
                 || !(fabsf(e.x)<8 && fabsf(e.y)<8 && fabsf(e.z)<8) || e.tag[95]) continue;
             float offset=e.seconds*(std::min)(1000.f,window*slice/clip.seconds);
-            if (cutoff>0 && offset>=cutoff*slice) continue;
             if (out.count==out.capacity) break;
             const UINT ms=UINT(begin*slice+offset+.5f);
-            // Multiple figures in a wave can strike in unison. Keep
+            // Separate siege models in a wave can strike in unison. Keep
             // every emitter, but do not play the identical KF sound twice.
-            if (combat && !strncmp(e.tag,"AS3D_",5) &&
+            if (combat && (f.style.mechanical&UnitMotion::Siege) && !strncmp(e.tag,"AS3D_",5) &&
                 std::any_of(out.cues,out.cues+out.count,[&](const auto& c) {
                     return c.side==s.side && c.milliseconds==ms && !strcmp(c.tag,e.tag);
                 })) continue;
@@ -1379,11 +1281,8 @@ struct FormationMesh {
         if (volley) melee=plan.count;
         else if (plan.actors[0].ranged || plan.actors[1].ranged)
             while (melee<plan.count && plan.rounds[melee].ranged) ++melee;
-        fx.open(d,requests.root);
         const DWORD start=GetTickCount();
         for (auto& s:next) {
-            // Cancel the previous stack before queuing this one's future footsteps.
-            erase(s.owner);
             UINT firstCue[32], launchers=0;
             s.start=start;
             UINT n=0;
@@ -1443,50 +1342,22 @@ struct FormationMesh {
                 v.ranged=float(a.ranged);
                 v.hit=other.ranged && other.style[0].deathDelay>0 ?
                     (std::min)(.85f,other.style[0].deathDelay*1000.f/(6*plan.slice)) : .46f;
-                // A casualty can finish its own KF while the next wave is
-                // already fighting. Never bring the body back with survivors.
-                int fade=-1;
-                const UINT rank=v.soldier<0 ? 1 : n;
-                if (rank>plan.rounds[plan.count-1].alive[s.side]) {
-                    UINT k=0;
-                    while (rank<=plan.rounds[k].alive[s.side]) ++k;
-                    const float delay=k==engage && engage ? 2.f : 0.f;
-                    v.deathStart=4+6.f*k+delay+v.hit*(6-delay);
-                    v.hold=1;
-                    if (k<engage) v.approach=v.flank=0;
-                    // Match the actual KFM page, even after XML fallback.
-                    if (death>=0) {
-                        const UINT code=m.clips[death].code;
-                        if (code%1000==24 || code%1000==33)
-                            for (UINT j=0;j<m.clips.size();++j)
-                                if (m.clips[j].code==code+1) { fade=int(j); break; }
-                    }
-                    v.frame=clipRow(m,fade);
-                    v.fadeTicks=fade<0 ? 0 : m.clips[fade].seconds*1000.f/plan.slice;
-                    // Use the full fall before trimming a fade at battle end.
-                    const float left=(std::max)(.001f,v.ticks-v.deathStart);
-                    v.deathTicks=(std::min)(v.deathTicks,left);
-                    v.fadeTicks=(std::min)(v.fadeTicks,left-v.deathTicks);
-                }
-                if (v.soldier<0 && !tower) continue;
+                if (!events || (v.soldier<0 && !tower) || events->count==events->capacity) continue;
                 if (v.approach>0 && v.interval>0) {
                     const UINT previous=engage ? plan.rounds[engage-1].alive[s.side] : s.regular;
                     const float crossing=v.melee>0 ? 2.f : 4.f;
-                    if (n<=previous)
-                        runKeys(n==(naval ? previous : 1) ? events : nullptr,s,a,f,n-1,
-                                v.melee*plan.slice,crossing*plan.slice,crossing*v.interval);
+                    if (n==(naval ? previous : 1) && n<=previous)
+                        runKeys(events,s,a,f,n-1,v.melee*plan.slice,crossing*plan.slice,crossing*v.interval);
                     const UINT survivors=plan.rounds[plan.count-1].alive[s.side];
-                    if (!v.hold && n<=survivors) {
+                    if (!v.hold && survivors && n==(naval ? survivors : 1)) {
                         const float back=naval ? 3.f : 6.f;
-                        runKeys(n==(naval ? survivors : 1) ? events : nullptr,s,a,f,n-1,
-                                (10+6*plan.count-back)*plan.slice,back*plan.slice,back*v.interval,true);
+                        runKeys(events,s,a,f,n-1,(10+6*plan.count-back)*plan.slice,back*plan.slice,back*v.interval,true);
                     }
                 }
-                if (!events || events->count==events->capacity) continue;
                 const UINT index=tower ? a.count-1 : n-1;
                 if (!m.keys.path.empty())
                     f.model->keys.load({path(a.nif[index]),path(a.kfm[index] ? a.kfm[index] : "")});
-                const auto& keys=m.keys;
+                const auto& keys=weaponKeys(f);
                 if (keys.entries.empty()) continue;
                 const int hurt=m.action(23,n);
                 UINT alive=s.regular;
@@ -1497,23 +1368,19 @@ struct FormationMesh {
                     const float window=6-delay;
                     const bool contact=k>=engage;
                     const float advance=contact ? v.approach : 0,flank=contact ? v.flank : 0;
-                    // Use the same rotating wave as unitVS, including all
-                    // hulls firing broadsides and every casualty in a round.
-                    const bool activeWave=v.exchange!=0 ? n+round.wave>alive : (n-1+k*round.wave)%alive<round.wave;
-                    const bool strike=tower || (activeWave && (!round.ranged || a.ranged));
-                    const UINT after=round.alive[s.side];
-                    const bool casualty=!tower && n>after;
-                    const float hit=begin+v.hit*window;
+                    // Siege crews have distinct launch nodes. Match the same
+                    // active wave and hit reaction as the vertex shader.
+                    const bool siege=(f.style.mechanical&UnitMotion::Siege)!=0;
+                    const UINT offset=(n-1+k*round.wave)%alive;
+                    const bool strike=tower || ((naval ? n==alive : (siege ? offset<round.wave : !offset))
+                        && (!round.ranged || a.ranged));
                     if (strike)
-                        emit(*events,s,f,attack,begin,(std::min)(window,v.strikeTicks),plan.slice,
-                             advance,flank,v.exchange,&keys,true,casualty ? v.hit*window : 0.f);
-                    if (!tower && !strike && after<alive && !casualty)
-                        emit(*events,s,f,hurt,hit,window*(1-v.hit),plan.slice,advance,flank,v.exchange,&keys,true);
-                    if (casualty) {
-                        emit(*events,s,f,death,hit,v.deathTicks,plan.slice,advance,flank,v.exchange,&keys,true);
-                        if (v.fadeTicks>0)
-                            emit(*events,s,f,fade,hit+v.deathTicks,v.fadeTicks,plan.slice,advance,flank,v.exchange,&keys,true);
-                    }
+                        emit(*events,s,f,attack,begin,(std::min)(window,v.strikeTicks),plan.slice,advance,flank,v.exchange,&keys,true);
+                    const UINT after=round.alive[s.side];
+                    if (!tower && siege && !strike && after<alive && n<=after)
+                        emit(*events,s,f,hurt,begin+v.hit*window,window*(1-v.hit),plan.slice,advance,flank,v.exchange,&keys,true);
+                    if (!tower && (siege ? n>after : n==after+1))
+                        emit(*events,s,f,death,begin+v.hit*window,window*(1-v.hit),plan.slice,advance,flank,v.exchange,&keys,true);
                     alive=after;
                 }
             }
@@ -1726,7 +1593,7 @@ struct FormationMesh {
             // Each muzzle has its own position. Play a shared sound only
             // once per animation and timestamp, even for a whole battery.
             const UINT first=firstCue[i];
-            const auto& keys=m.keys;
+            const auto& keys=weaponKeys(f);
             const float stagger=setup && a.regular>1 ? 240.f*i/(a.regular-1) : 0;
             float begin=pillage ? float(f.idleEnd-DWORD(now)) : stagger;
             if (begin>=q.milliseconds) continue;

@@ -8,7 +8,7 @@ import sys
 import time
 
 from MapModels import Assets
-from UnitArt import cook, combat_keys, movement_keys, needs_material_update, selection_art
+from UnitArt import cook, combat_keys, movement_keys, selection_art
 
 
 REQUEST = struct.Struct('<256s256s')
@@ -34,14 +34,10 @@ def publish(path, data):
 def serve(assets, root, once):
     # Per-session failures do not poison the next attempt after art changes.
     failed = set()
-    # .evt and .sie omitted reaction, fade or secondary sound keys. Re-read
-    # only the KF events for existing meshes, with a single combat stream.
-    sidecars = {'.battle': '.fight', '.keys': '.evt', '.steps': '.run', '.actions': '.act', '.salvo': '.sie', '.work': '.wrk',
+    sidecars = {'.keys': '.evt', '.steps': '.run', '.actions': '.act', '.salvo': '.sie', '.work': '.wrk',
                 '.stride': '.gait'}
     while True:
         jobs = sorted(root.glob('*.req'), key=lambda f: f.stat().st_mtime_ns)
-        jobs.extend(root.glob('*.probe'))
-        jobs.extend(root.glob('*.battle'))
         jobs.extend(root.glob('*.salvo'))
         jobs.extend(root.glob('*.actions'))
         jobs.extend(root.glob('*.steps'))
@@ -61,7 +57,8 @@ def serve(assets, root, once):
                     # A missing attachment must never disable a usable rig.
                     records = (movement_keys(assets, kfm, job.suffix == '.work')
                                if job.suffix in ('.steps', '.work', '.stride') else
-                               combat_keys(assets, name, kfm, mission=job.suffix == '.actions'))
+                               combat_keys(assets, name, kfm, mission=job.suffix == '.actions',
+                                           siege=job.suffix == '.salvo'))
                     if job.suffix == '.stride':
                         try:
                             records += combat_keys(assets, name, kfm, movement=True)
@@ -71,13 +68,6 @@ def serve(assets, root, once):
                     publish(job.with_suffix(sidecars[job.suffix]), b'UEV1' + data + records)
                     job.unlink(missing_ok=True)
                     continue
-                if job.suffix == '.probe':
-                    path = name[5:] if name.startswith('@air/') else name
-                    if not needs_material_update(assets.read(path)):
-                        publish(job.with_suffix('.keep'), b'')
-                        job.unlink(missing_ok=True)
-                        (root/'changed').touch()
-                        continue
                 started = time.monotonic()
                 block = cook(assets, name, kfm)
                 if not block or len(block) > MAX_BLOCK:

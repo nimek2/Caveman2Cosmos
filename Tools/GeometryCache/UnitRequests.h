@@ -15,7 +15,7 @@ struct UnitRequests {
     };
     std::wstring root;
     std::map<Key,Pending> pending;
-    std::set<Key> failed,unchanged;
+    std::set<Key> failed;
     std::set<const void*> ready;
     ULONGLONG nextPoll=0;
     FILETIME changed={};
@@ -83,13 +83,13 @@ struct UnitRequests {
             CloseHandle(f);
         }
     };
-    enum Channel { Combat, Movement, Mission, Work };
+    enum Channel { Combat, Movement, Mission, Siege, Work };
     void requestKeys(Keys& keys,const Key& key,Channel channel=Combat) {
         Request request;
         if (root.empty() || key.second.empty() || !describe(key,request)) return;
         auto stem=root+name(request);
-        static const wchar_t* const outputs[]={L".fight",L".gait",L".act",L".wrk"};
-        static const wchar_t* const jobs[]={L".battle",L".stride",L".actions",L".work"};
+        static const wchar_t* const outputs[]={L".evt",L".gait",L".act",L".sie",L".wrk"};
+        static const wchar_t* const jobs[]={L".keys",L".stride",L".actions",L".salvo",L".work"};
         keys.path=stem+outputs[channel];
         if (!exists(keys.path)) publish(stem+jobs[channel],request);
     }
@@ -99,28 +99,17 @@ struct UnitRequests {
         return key.first=="art/units/ballista/khmer_elephantballista.nif" ||
             key.first=="art/units/carroballista/khmer_elephantballista.nif";
     }
-    // Existing UNT2 meshes remain available during the material check.
-    // Only rigs using the affected NIF shaders receive a local override.
-    std::wstring find(const Key& key,const void* plot,bool packed,bool& legacy) {
+    std::wstring find(const Key& key,const void* plot) {
         Request request;
-        if (root.empty() || failed.count(key) || unchanged.count(key) || !describe(key,request)) return {};
+        if (root.empty() || failed.count(key) || !describe(key,request)) return {};
         auto it=pending.find(key);
         if (it==pending.end()) {
             auto stem=root+name(request);
             if (relocatedSkin(key)) stem+=L"-bind2";
-            const auto old=stem+L".unt";
-            stem+=L"-mat";
             if (exists(stem+L".unt")) return stem+L".unt";
-            legacy=!packed && exists(old);
-            if (exists(stem+L".keep")) {
-                if (packed) { unchanged.insert(key); return {}; }
-                if (legacy) { legacy=false; return old; }
-            }
-            auto file=stem+(packed || legacy ? L".probe" : L".req");
-            if (publish(file,request))
-                it=pending.emplace(key,Pending{std::move(stem),{}}).first;
-            if (it!=pending.end() && plot) it->second.dirty.insert(plot);
-            return legacy ? old : std::wstring();
+            auto file=stem+L".req";
+            if (!publish(file,request)) return {};
+            it=pending.emplace(key,Pending{std::move(stem),{}}).first;
         }
         if (plot) it->second.dirty.insert(plot);
         return {};
@@ -149,9 +138,7 @@ struct UnitRequests {
             for (auto it=pending.begin();it!=pending.end();) {
                 const auto& entry=it->second;
                 if (exists(entry.stem+L".unt")) ready.insert(entry.dirty.begin(),entry.dirty.end());
-                else if (exists(entry.stem+L".req") || exists(entry.stem+L".probe")) { ++it; continue; }
-                else if (exists(entry.stem+L".keep")) unchanged.insert(it->first);
-                else if (exists(entry.stem+L".miss")) failed.insert(it->first);
+                else if (!exists(entry.stem+L".req") && exists(entry.stem+L".miss")) failed.insert(it->first);
                 else { ++it; continue; }
                 it=pending.erase(it);
             }

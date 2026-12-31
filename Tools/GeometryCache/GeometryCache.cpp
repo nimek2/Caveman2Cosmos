@@ -118,32 +118,27 @@ bool LandscapeCache::prepareGround(BYTE* scene) {
     return ready;
 }
 
-bool __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
-    if (!manager || !camera) return false;
-    const BYTE* scene=*reinterpret_cast<BYTE**>(manager+0x8c);
-    if (!scene || (Grid::scene && scene!=Grid::scene)) return false;
-    // Only take the queue belonging to this map. Menu and preview cameras
-    // still use the original dispatcher. Device loss cannot change ownership.
-    const bool owned=Grid::exclusive && scene==Grid::scene;
+void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
     Device* d=surfaceDevice;
-    if (!d || d->terrain.lost || (owned && !Grid::active) ||
-        !(*reinterpret_cast<const DWORD*>(0xc87340)&2)) return owned;
+    if (!d || !manager || !camera || d->terrain.lost ||
+        !*reinterpret_cast<BYTE**>(manager+0x8c) ||
+        (Grid::active && *reinterpret_cast<BYTE**>(manager+0x8c)!=Grid::scene) ||
+        !(*reinterpret_cast<const DWORD*>(0xc87340)&2)) return;
     Guard guard(d->cs);
     MapGround& ground=d->ground;
     // NiCamera stores the world-to-clip matrix before the scene queue
     // is built. No query of the engine's visible objects is required.
     const float* clip=reinterpret_cast<const float*>(camera+0xac);
     const bool overview=clip[15]==1 && clip[14]==0;
-    const bool showUnits=unitRenderer && !overview && !d->unitsHidden;
-    const bool drawRings=showUnits && !d->rings.batch.empty();
-    const bool drawUnits=showUnits && !d->units.groups.empty();
+    const bool drawRings=unitRenderer && !overview && !d->rings.batch.empty();
+    const bool drawUnits=unitRenderer && !overview && !d->units.groups.empty();
     const bool drawFlags=unitRenderer && !overview && d->flags.pending();
     auto& patches=ground.patches;
     const bool drawGround=Grid::active && ground.active && patches.select(clip);
-    if (!drawGround && !drawUnits && !drawRings && (!drawFlags || !d->flags.view.nativeGround)) return owned;
+    if (!drawGround && !drawUnits && !drawRings && (!drawFlags || !d->flags.view.nativeGround)) return;
     IDirect3DDevice9* device=d->actual;
     IDirect3DStateBlock9* saved=nullptr;
-    if (FAILED(device->CreateStateBlock(D3DSBT_ALL,&saved))) return owned;
+    if (FAILED(device->CreateStateBlock(D3DSBT_ALL,&saved))) return;
     const bool drawn=drawGround && ground.draw(device,d->surface,clip,overview);
     if (drawn) {
         d->boundTerrain=true;
@@ -167,7 +162,6 @@ bool __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
         d->flags.render(device,clip,d->surface);
     saved->Apply();
     saved->Release();
-    return owned;
 }
 
 // The last terrain view is a key for AMR's screen picks. Share the
@@ -230,7 +224,7 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapUnitReady1() {
     Device* d=surfaceDevice;
     if (!d || !unitRenderer) return 0;
     Guard guard(d->cs);
-    return unsigned(reinterpret_cast<uintptr_t>(d->units.completed()));
+    return unsigned(reinterpret_cast<uintptr_t>(d->units.requests.completed()));
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapRings1(const UnitMotion::RingView* frame) {
@@ -239,16 +233,6 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapRings1(const UnitMotion::Rin
     Guard guard(d->cs);
     if (frame && !d->units.open()) return false;
     return d->rings.set(d->actual,frame,d->units.requests.root);
-}
-
-// Autoplay can hide stationary formations without discarding their GPU slots.
-extern "C" __declspec(dllexport) bool __cdecl C2CMapUnitVisibility1(bool visible) {
-    Device* d=surfaceDevice;
-    if (!d || !unitRenderer) return false;
-    Guard guard(d->cs);
-    if (!visible) d->units.clearScene(true);
-    d->unitsHidden=!visible;
-    return true;
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapUnits1(
@@ -282,7 +266,7 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapMotion1(const void* key,cons
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapProjectiles1(const UnitMotion::Projectile* art,unsigned count) {
     Device* d=surfaceDevice;
-    if (!d || !unitRenderer || !art || count>4096) return false;
+    if (!d || !unitRenderer || !art || count>4) return false;
     Guard guard(d->cs);
     return d->units.open() && d->units.configureProjectiles(art,count);
 }
@@ -466,7 +450,6 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapObjects1(
 
 static bool wrapped=false;
 extern "C" __declspec(dllexport) void __cdecl C2CLandscapeCache1(bool requested,bool nativePatches,float scale) {
-    LandscapeCache::Grid::exclusive=false;
     enabled=paging=requested;
     if (requested && wrapped && nativePatches && !LandscapeCache::installed) {
         LandscapeCache::installed=LandscapeCache::install(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)),scale);
@@ -475,41 +458,14 @@ extern "C" __declspec(dllexport) void __cdecl C2CLandscapeCache1(bool requested,
     }
 }
 
-// FpkRamStore owns the original handles. Retain read-only references
-// without touching the EXE archive locks, stream position or mapped views.
-extern "C" __declspec(dllexport) void __cdecl C2CFpkSection1(HANDLE file,HANDLE section,DWORD bytes) {
-    if (!section) {
-        FastArt::start(false);
-        FastArt::archives.clear();
-        return;
-    }
-    if (!file || !bytes || FastArt::archives.size()>=20) return;
-    auto s=std::make_shared<FastArt::Section>();
-    if (!DuplicateHandle(GetCurrentProcess(),section,GetCurrentProcess(),&s->handle,FILE_MAP_READ,FALSE,0)) return;
-    s->bytes=bytes;
-    FastArt::archives.push_back({s,0,bytes});
-}
-
 // BUG confirms the three independent choices after device creation.
 extern "C" __declspec(dllexport) bool __cdecl C2CFastGPU1(
     bool adaptive,bool terrain,bool units,bool nativePatches,float scale) {
     C2CLandscapeCache1(adaptive || terrain,nativePatches,scale);
     paging=adaptive;
     unitRenderer=units && wrapped && nativePatches && LandscapeCache::installCamera();
-    FastArt::start(terrain && unitRenderer && LandscapeCache::installed);
     if (!unitRenderer) RingHooks::enabled=0;
     return unitRenderer;
-}
-
-// Both DLLs must agree before either one suppresses native scene objects.
-extern "C" __declspec(dllexport) bool __cdecl C2CMapExclusive1() {
-    using namespace LandscapeCache;
-    Device* d=surfaceDevice;
-    if (!d || !unitRenderer || !enabled || !installed || !d->ground.compose || d->terrain.disabled)
-        return false;
-    if (!installExclusive(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)))) return false;
-    Grid::exclusive=true;
-    return true;
 }
 
 struct Factory final : Object<IDirect3D9,Factory> {

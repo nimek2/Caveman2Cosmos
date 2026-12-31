@@ -31,13 +31,8 @@ namespace MapUnits
     bool deferResult(PlayerTypes player,bool force,int length,const CvWString& text,const char* sound,
                      InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on);
     void configure(bool enable);
-    void requireGPU(bool enable);
-    bool exclusive();
-    void missing(const char* layer, const char* asset, const CvPlot* plot);
     void reset();
     void update(const CvMap& map, bool enabled, bool globe);
-    bool retainsPlots();
-    bool retained(const CvUnit& unit);
     void mark(const CvPlot* plot);
     void wake(CvUnit& unit);
     bool execute(CvUnit& unit,float seconds,bool combat);

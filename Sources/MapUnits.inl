@@ -12,14 +12,13 @@ namespace MapUnits
     struct Formation
     {
         const CvEntity* entity;
-        int owner, id, leader, team, x, y, type, era, facing, damage, figures, activity, sleep;
-        bool promotionReady, invalid;
+        int owner, id, turn, team, x, y, type, era, facing, damage, figures, activity;
+        bool promotionReady;
 
         bool matches(const CvUnit& u) const
         {
             return entity == u.getEntity() && owner == u.getOwner() && id == u.getID()
-                && !invalid && team == GC.getGame().getActiveTeam()
-                && leader == u.getLeaderUnitType() && sleep == u.getSleepType()
+                && turn == GC.getGame().getGameTurn() && team == GC.getGame().getActiveTeam()
                 && x == u.getX() && y == u.getY() && type == u.getUnitType()
                 && era == GET_PLAYER(u.getOwner()).getCurrentEra() && facing == u.getFacingDirection(false)
                 && damage == u.getDamage() && figures == u.getGroupSize()
@@ -54,40 +53,18 @@ namespace MapUnits
     // movement, combat or action orders through the active owner.
     static const CvMap* sleepingMap;
     static const CvViewport* sleepingView;
-    typedef bool (__cdecl *Visibility)(bool);
-    static Visibility visibility;
-    static bool hidden;
     static int sleepingTurn;
     static bool sleepingSingle;
     static TeamTypes viewer = NO_TEAM;
     static UnitMotion::Place formation;
     static bool aircraft, restoring;
     static std::set<int> changes;
-    // Workers publish plot indices only. The graphics thread owns the scene
-    // and drains this fixed-size buffer after simulation has published.
-    static std::vector<LONG> workerPlots;
-    static volatile LONG workerPending;
+    static volatile LONG rescan;
 
     static bool active() { return graphicsThread && graphicsThread==GetCurrentThreadId(); }
 
     typedef std::map<const CvUnit*, DWORD> Moving;
     static Moving moving;
-
-    // Set only after both full-map bridges have passed their ABI checks.
-    // The EXE still owns selection handles, never their 3D scene in this mode.
-    static bool gpuOnly;
-    bool exclusive() { return gpuOnly; }
-
-
-    void missing(const char* layer,const char* asset,const CvPlot* plot)
-    {
-        if (!gpuOnly || !active()) return;
-        static std::set<std::string> reported;
-        const std::string key=std::string(layer)+" "+(asset ? asset : "<none>");
-        if (reported.insert(key).second)
-            gDLL->logMsg("FastGPU-missing.log",CvString::format("%s plot=(%d,%d)",key.c_str(),
-                plot ? plot->getX() : -1,plot ? plot->getY() : -1).c_str());
-    }
 
     struct Path : std::vector<const CvPlot*> {
         float heading;
@@ -108,14 +85,6 @@ namespace MapUnits
     typedef std::map<const CvUnit*,Playback> Playing;
     static Playing playing;
     static UnitMotion::Submit motion;
-    void requireGPU(bool enable)
-    {
-        // An older bridge can draw formations but still queues the native scene.
-        typedef bool (__cdecl *Exclusive)();
-        HMODULE bridge=enable && formation && motion && visibility ? GetModuleHandleA("d3d9.dll") : NULL;
-        Exclusive take=bridge ? reinterpret_cast<Exclusive>(GetProcAddress(bridge,"C2CMapExclusive1")) : NULL;
-        gpuOnly=take && take();
-    }
     static UnitMotion::SubmitWithEvents motionEvents;
     static UnitMotion::Special special;
     static UnitMotion::Action action, exactAction;
@@ -557,12 +526,6 @@ namespace MapUnits
             if (submit && submit(GC.getEffectInfo(effect).getType(),position.x,position.y,position.z,angle)) return;
         }
 #endif
-        if (gpuOnly)
-        {
-            if (WorldTurn::onWorker()) deferEffect(effect,position,angle);
-            else if (owner && effect>=0 && effect<GC.getNumEffectInfos()) missing("effect",GC.getEffectInfo(effect).getType(),NULL);
-            return;
-        }
         gDLL->getEngineIFace()->TriggerEffect(effect,position,angle);
     }
 
@@ -661,7 +624,7 @@ namespace MapUnits
             || stepDistance(from->getX(),from->getY(),to->getX(),to->getY())!=1
             || (it!=paths.end() && !it->second.empty() && it->second.back()!=from))
         {
-            if (!gpuOnly && it!=paths.end()) replay(u,it->second);
+            if (it!=paths.end()) replay(u,it->second);
             paths[&u].clear();
             paths[&u].rejected=true;
             return false;
@@ -687,10 +650,8 @@ namespace MapUnits
 
     void configure(bool enable)
     {
-        gpuOnly=false;
         HMODULE bridge=enable ? GetModuleHandleA("d3d9.dll") : NULL;
         formation=bridge ? reinterpret_cast<UnitMotion::Place>(GetProcAddress(bridge,"C2CMapUnits1")) : NULL;
-        visibility=formation ? reinterpret_cast<Visibility>(GetProcAddress(bridge,"C2CMapUnitVisibility1")) : NULL;
         motion=formation ? reinterpret_cast<UnitMotion::Submit>(GetProcAddress(bridge,"C2CMapMotion1")) : NULL;
         motionEvents=motion ? reinterpret_cast<UnitMotion::SubmitWithEvents>(GetProcAddress(bridge,"C2CMapMotion2")) : NULL;
         showRings=formation ? reinterpret_cast<UnitMotion::ShowRings>(GetProcAddress(bridge,"C2CMapRings1")) : NULL;
@@ -704,27 +665,20 @@ namespace MapUnits
             GetProcAddress(bridge,"C2CMapProjectiles1")) : NULL;
         if (projectiles)
         {
-            // KF keys name EffectInfo entries. Let the active XML set supply
-            // the art and ballistics, including cultural and mod variants.
-            std::vector<UnitMotion::Projectile> ammo;
-            for (int id=0;id<GC.getNumEffectInfos();++id)
+            // Only ammunition actually referenced by the siege KF sets.
+            // A bolt already skinned to a ballista is not a separate shot.
+            const char* const tags[]={"EFFECT_CATAPULT_ROCK","EFFECT_TREBUCHET_ROCK","EFFECT_CHINESEARROW","EFFECT_HWACHA_ROCKET"};
+            UnitMotion::Projectile ammo[sizeof(tags)/sizeof(tags[0])];
+            unsigned count=0;
+            for (const char* tag:tags)
             {
+                const int id=GC.getInfoTypeForString(tag,true);
+                if (id<0 || id>=GC.getNumEffectInfos()) continue;
                 const CvEffectInfo& fx=GC.getEffectInfo(id);
-                if (!fx.isProjectile() || !(fx.getProjectileSpeed()>0)) continue;
-                ammo.push_back({fx.getType(),fx.getPath(),fx.getScale(),fx.getProjectileSpeed(),fx.getProjectileArc()});
+                if (!fx.isProjectile() || strcmp(fx.getType(),tag)) continue;
+                ammo[count++]={tag,fx.getPath(),fx.getScale(),fx.getProjectileSpeed(),fx.getProjectileArc()};
             }
-            bool loaded=!ammo.empty() && projectiles(&ammo[0],unsigned(ammo.size()));
-            if (!loaded && ammo.size()>4)
-            {
-                // Older bridges accept only the original four siege effects.
-                const char* const tags[]={"EFFECT_CATAPULT_ROCK","EFFECT_TREBUCHET_ROCK","EFFECT_CHINESEARROW","EFFECT_HWACHA_ROCKET"};
-                std::vector<UnitMotion::Projectile> siege;
-                for (const auto& shot:ammo)
-                    for (const char* tag:tags)
-                        if (!strcmp(tag,shot.tag)) siege.push_back(shot);
-                loaded=!siege.empty() && projectiles(&siege[0],unsigned(siege.size()));
-            }
-            if (loaded) siegeCombat=GC.getInfoTypeForString("UNITCOMBAT_SIEGE",true);
+            if (projectiles(ammo,count)) siegeCombat=GC.getInfoTypeForString("UNITCOMBAT_SIEGE",true);
         }
         special=motion ? reinterpret_cast<UnitMotion::Special>(GetProcAddress(bridge,"C2CMapSpecial1")) : NULL;
         duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
@@ -758,36 +712,14 @@ namespace MapUnits
         }
     }
 
-    bool retainsPlots()
-    {
-        return visibility && (owner || sleepingMap) && MapFlags::active() && !GC.isGraphicalPaging();
-    }
-
-    bool retained(const CvUnit& unit)
-    {
-        return active() && instances.count(&unit)!=0;
-    }
-
     void mark(const CvPlot* p)
     {
         if (!graphicsThread || !p) return;
+        if (!active()) { InterlockedExchange(&rescan,1); return; }
         const CvMap* map=owner ? owner : sleepingMap;
         if (!map) return;
         const int index=map->plotIndexIfOwned(p);
-        if (index<0) return;
-        if (active() && !sleepingMap) changes.insert(index);
-        else
-        {
-            const unsigned mask=1u<<(index%32);
-            LONG& word=workerPlots[index/32];
-            // During sleep many notifications refer to the same stack.
-            // No drain happens until the worker has published the world.
-            if (!(word&mask))
-            {
-                _InterlockedOr(&word,mask);
-                if (!workerPending) InterlockedExchange(&workerPending,1);
-            }
-        }
+        if (index>=0) changes.insert(index);
     }
 
     static int patrolAudio(int id,const CvPlot* start)
@@ -824,16 +756,11 @@ namespace MapUnits
         if (it!=instances.end()) patrolAudio(it->second.patrol,NULL);
     }
 
-    static void dropFormation(const CvUnit* key)
-    {
-        stopPatrol(key);
-        if (!instances.erase(key)) return;
-        formation(key,NULL,0,0,0,0,0);
-    }
-
     static void remove(const CvUnit& u)
     {
-        dropFormation(&u);
+        stopPatrol(&u);
+        if (!instances.erase(&u)) return;
+        formation(&u,NULL,0,0,0,0,0);
     }
 
     void forget(const CvUnit& u)
@@ -845,8 +772,14 @@ namespace MapUnits
         remove(u);
     }
 
-    static void finishActions()
+    void reset()
     {
+        if (!active()) return;
+        releaseBattleCamera(battleCamera);
+        formation(NULL,NULL,0,0,0,0,0);
+        for (auto& pair:instances) patrolAudio(pair.second.patrol,NULL);
+        instances.clear();
+        capacities.clear();
         moving.clear();
         paths.clear();
         playing.clear();
@@ -858,19 +791,6 @@ namespace MapUnits
         }
         strikes.clear();
         presentations.clear();
-    }
-
-    void reset()
-    {
-        if (!active()) return;
-        releaseBattleCamera(battleCamera);
-        formation(NULL,NULL,0,0,0,0,0);
-        if (hidden) visibility(true);
-        hidden=false;
-        for (auto& pair:instances) patrolAudio(pair.second.patrol,NULL);
-        instances.clear();
-        capacities.clear();
-        finishActions();
         if (showRings) showRings(NULL);
         enemyRings.clear();
         selection.style=UnitMotion::NoRing;
@@ -878,21 +798,13 @@ namespace MapUnits
         changes.clear();
         owner=sleepingMap=NULL;
         sleepingView=NULL;
-        workerPlots.clear();
-        workerPending=0;
     }
 
     void wake(CvUnit& unit)
     {
-        if (!active())
-        {
-            if (graphicsThread) mark(unit.plot());
-            return;
-        }
-        if (!instances.count(&unit) && !playing.count(&unit)) return;
+        if (!active() || (!instances.count(&unit) && !playing.count(&unit))) return;
         cancel(&unit);
         remove(unit);
-        if (gpuOnly) return;
         if (CvUnit::isRealEntity(unit.getEntity()) && unit.plot() && unit.isInViewport()
             && unit.getGroup() && !unit.isDead() && !unit.isDelayedDeath() && !CvPlotPaging::landmarksOnly())
         {
@@ -1176,11 +1088,7 @@ namespace MapUnits
     static bool supply(CvUnit& unit, const CvPlot& plot, const CvViewport& view, Resident& r)
     {
         UnitMotion::Actor actor;
-        if (!describe(unit,r,actor))
-        {
-            missing("unit description",unit.getUnitInfo().getType(),&plot);
-            return false;
-        }
+        if (!describe(unit,r,actor)) return false;
         // Stable integer cookie. Never give a worker a game object pointer.
         const void* cookie=completed ? reinterpret_cast<const void*>(owner->plotIndexIfOwned(&plot)+1) : &plot;
         return formation(cookie,&actor,r.x,r.y,view.getGridWidth(),view.getGridHeight(),GC.getPLOT_SIZE());
@@ -1212,10 +1120,10 @@ namespace MapUnits
                 return old.gpu;
             }
         }
-        Resident r={{u->getEntity(),u->getOwner(),u->getID(),u->getLeaderUnitType(),
+        Resident r={{u->getEntity(),u->getOwner(),u->getID(),GC.getGame().getGameTurn(),
             GC.getGame().getActiveTeam(),u->getX(),u->getY(),u->getUnitType(),
             GET_PLAYER(u->getOwner()).getCurrentEra(),u->getFacingDirection(false),u->getDamage(),
-            u->getGroupSize(),u->getGroup()->getActivityType(),u->getSleepType(),u->isPromotionReady(),false},p,x,y,n,visual,index,planes,fort,false,build};
+            u->getGroupSize(),u->getGroup()->getActivityType(),u->isPromotionReady()},p,x,y,n,visual,index,planes,fort,false,build};
         r.layoutEvent=formationEvent(*u,r);
         if (r.layoutEvent>=0 && !GC.getEntityEventInfo(r.layoutEvent).getUpdateFormation())
             r.layoutEvent=it!=instances.end() && it->second.plot==p ? it->second.layoutEvent :
@@ -1224,7 +1132,7 @@ namespace MapUnits
         const bool wasGPU=it!=instances.end() && it->second.gpu;
         if (wasGPU && (it->second.plot!=p || (!planes && (it->second.index!=0)!=(index!=0)))) remove(*u);
         r.gpu=supply(*u,*p,view,r);
-        if (r.gpu && !wasGPU && !initial && !gpuOnly)
+        if (r.gpu && !wasGPU && !initial)
         {
             // setVisible(false) alone does not stop BtS submitting the formation.
             // Keep an entity for indicators but skip setup of its native scene.
@@ -1240,7 +1148,7 @@ namespace MapUnits
         else if (!r.gpu && wasGPU)
         {
             remove(*u);
-            if (!gpuOnly) u->setupGraphical();
+            u->setupGraphical();
         }
         if (r.gpu)
         {
@@ -1272,11 +1180,8 @@ namespace MapUnits
         // engine's selection target in the middle of a move order.
         stopPatrol(&u);
         instances.erase(&u);
-        if (!gpuOnly)
-        {
-            gDLL->getEntityIFace()->StopAnimation(u.getEntity());
-            u.removeEntity();
-        }
+        gDLL->getEntityIFace()->StopAnimation(u.getEntity());
+        u.removeEntity();
         Playback p={u.getOwner(),u.getID(),end,u.getEntity(),
                     u.plot()->getViewportX(),u.plot()->getViewportY(),path};
         accepted(u);
@@ -1289,7 +1194,7 @@ namespace MapUnits
     {
         accepted(unit);
         forget(unit);
-        if (!gpuOnly && CvUnit::isRealEntity(unit.getEntity())) unit.removeEntity();
+        if (CvUnit::isRealEntity(unit.getEntity())) unit.removeEntity();
         mark(unit.plot());
     }
 
@@ -2065,14 +1970,6 @@ namespace MapUnits
         path.swap(it->second);
         paths.erase(it);
         if (!path.empty() && playRoute(u,path,seconds,combat,NULL)) return true;
-        if (gpuOnly)
-        {
-            if (!path.empty()) missing("unit motion",u.getUnitInfo().getType(),u.plot());
-            moving.erase(&u);
-            mark(u.plot());
-            if (order && runAhead()) recordOrder(u.getGroup(),false);
-            return true;
-        }
         // A single native route keeps the timer for the whole stack, even
         // if another member has already submitted its move to the GPU.
         if ((rejected || !path.empty()) && order && seconds>0 && runAhead())
@@ -2258,43 +2155,18 @@ namespace MapUnits
     {
         if (!active() || WorldTurn::pending() || WorldTurn::inSimulation()) return;
         const TeamTypes team=GC.getGame().getActiveTeam();
-        const bool limited=CvPlotPaging::landmarksOnly();
-        if (!enabled || gDLL->GetWorldBuilderMode() || team==NO_TEAM || (limited && !retainsPlots()))
+        if (!enabled || gDLL->GetWorldBuilderMode() || team==NO_TEAM)
         {
             if (owner || sleepingMap) reset();
             return;
         }
-        // A suspended scene cannot accept orders. Hide the whole GPU layer
-        // once, keeping the formations until their changed plots are applied.
-        if (limited && !hidden)
-        {
-            if (!visibility(false)) { reset(); return; }
-            hidden=true;
-            // Movement can start before the first autoplay frame. The bridge
-            // has retired only its path actors, leaving stationary slots intact.
-            releaseBattleCamera(battleCamera);
-            for (const auto& e:playing)
-            {
-                const Playback& actor=e.second;
-                if (!actor.path.empty()) mark(actor.path.back());
-                CvUnit* unit=GET_PLAYER(actor.owner).getUnit(actor.id);
-                if (unit) mark(unit->plot());
-            }
-            for (const auto& e:paths) if (!e.second.empty()) mark(e.second.back());
-            for (const auto& p:presentations) { mark(p.plot); mark(p.destination); }
-            for (const auto& shot:strikes) mark(shot.source);
-            finishActions();
-        }
         if (sleepingMap)
         {
             if (sleepingMap!=&map || sleepingView!=map.getCurrentViewport() || viewer!=team
-                || (!hidden && sleepingTurn!=GC.getGame().getGameTurn())
-                || (!globe && !limited && sleepingSingle!=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS)))
-            {
+                || sleepingTurn!=GC.getGame().getGameTurn()
+                || (!globe && sleepingSingle!=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS)))
                 reset();
-                if (limited) return;
-            }
-            else if (globe || limited) return;
+            else if (globe) return;
             else
             {
                 // Positions stay in map space. AMR reconciles the retained
@@ -2304,7 +2176,7 @@ namespace MapUnits
                 sleepingView=NULL;
             }
         }
-        if (globe || limited)
+        if (globe)
         {
             if (!owner) return;
             // Finish transient scenes as before, including any pending
@@ -2320,20 +2192,13 @@ namespace MapUnits
             sleepingTurn=GC.getGame().getGameTurn();
             sleepingSingle=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
             owner=NULL;
-            if (limited)
-            {
-                // Orders issued before the first hidden frame belong to the
-                // same batch as changes published while the scene sleeps.
-                for (int index:changes) mark(map.plotByIndex(index));
-                changes.clear();
-            }
             for (auto& entry:instances)
             {
                 Resident& r=entry.second;
                 if (r.patrol<0) continue;
                 patrolAudio(r.patrol,NULL);
                 r.patrol=-1;
-                r.state.invalid=true;
+                r.state.turn=-1;
                 mark(r.plot);
             }
             if (showRings) showRings(NULL);
@@ -2344,51 +2209,11 @@ namespace MapUnits
         if (changed)
         {
             reset();
-            workerPlots.assign((map.numPlots()+31)/32,0);
             owner=&map;
             viewer=team;
         }
         const bool hideEnemies=showRings && gDLL->getGraphicOption(GRAPHICOPTION_NO_ENEMY_GLOW);
-        if (workerPending && InterlockedExchange(&workerPending,0))
-        {
-            // A removed unit is no longer in the old plot's list. Resolve
-            // only resident GPU handles, never dereference an old pointer.
-            for (auto it=instances.begin();it!=instances.end();)
-            {
-                const auto old=it++;
-                const Resident& r=old->second;
-                const int index=map.plotIndexIfOwned(r.plot);
-                if (index<0 || !(workerPlots[index/32] & (1u<<(index%32)))) continue;
-                const CvUnit* unit=GET_PLAYER((PlayerTypes)r.state.owner).getUnit(r.state.id);
-                if (unit==old->first && unit->plot()==r.plot)
-                {
-                    // Reconcile an existing actor even if it left the view or
-                    // disappeared into fog while the map was hidden.
-                    changes.insert(index);
-                    continue;
-                }
-                if (unit!=old->first) capacities.erase(old->first);
-                dropFormation(old->first);
-            }
-            for (size_t i=0;i<workerPlots.size();++i)
-            {
-                if (!workerPlots[i]) continue;
-                unsigned bits=InterlockedExchange(&workerPlots[i],0);
-                for (int bit=0;bits;++bit,bits>>=1)
-                {
-                    if (!(bits&1)) continue;
-                    const int index=int(32*i+bit);
-                    const CvPlot& plot=*map.plotByIndex(index);
-                    // AMR will request off-camera models when they enter its
-                    // window. Enemy indicators also cover visible distant plots.
-                    if (plot.isUnit() && plot.isActiveVisible(false) && !LandscapeOverlays::outsideUnitModels(plot))
-                        changes.insert(index);
-                    else if (showRings && (plot.isUnit() || enemyRings.count(index)) && !changes.count(index))
-                        updateEnemyRing(index,plot,team);
-                }
-            }
-        }
-        if (changed || hideEnemies!=noEnemyGlow)
+        if (changed || InterlockedExchange(&rescan,0) || hideEnemies!=noEnemyGlow)
         {
             noEnemyGlow=hideEnemies;
             for (const auto& e:enemyRings) changes.insert(e.first);
@@ -2440,13 +2265,11 @@ namespace MapUnits
         if (!strikes.empty()) updateStrikes(now);
         if (!presentations.empty()) updatePresentations(now);
         // The worker publishes immutable model blocks. Only plots which
-        // requested the finished block need to retry the formation.
+        // asked for the finished block need to reconsider their native model.
         static DWORD nextPoll=0;
         if (completed && LONG(now-nextPoll)>=0)
         {
-            // Memory completions may arrive on the next frame. UnitRequests
-            // independently throttles its external directory poll to 500 ms.
-            nextPoll=now+(gpuOnly ? 16 : 500);
+            nextPoll=now+500;
             for (unsigned i=0;i<32;++i)
             {
                 const unsigned key=completed();
@@ -2456,7 +2279,7 @@ namespace MapUnits
                 foreach_(CvUnit* u,p->units())
                 {
                     Instances::iterator it=instances.find(u);
-                    if (it!=instances.end()) it->second.state.invalid=true;
+                    if (it!=instances.end()) it->second.state.turn=-1;
                 }
                 mark(p);
             }
@@ -2465,11 +2288,6 @@ namespace MapUnits
         {
             for (int i:changes) updateEnemyRing(i,*map.plotByIndex(i),team);
             syncRings(*map.getCurrentViewport());
-        }
-        if (hidden)
-        {
-            visibility(true);
-            hidden=false;
         }
         if (changes.empty()) return;
         std::set<int> batch;

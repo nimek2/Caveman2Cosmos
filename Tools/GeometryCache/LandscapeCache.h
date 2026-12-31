@@ -93,8 +93,6 @@ namespace LandscapeCache {
     static constexpr UINT nativeNew=0x8f4345,nativeDelete=0x8f46b0;
 #include "LandscapeMeshes.h"
     namespace Grid {
-        // Ownership survives a failed GPU build. Only active grids can draw.
-        static bool exclusive=false;
         static bool active=false;
         static BYTE* scene=nullptr;
         static void clear() {
@@ -107,7 +105,7 @@ namespace LandscapeCache {
     // The optional patch and render-object slots start null. Do not
     // populate or register them in the spatial index in AMR scenes.
     static bool __fastcall skipPatches(const void* land) {
-        if (!Grid::scene || *reinterpret_cast<void**>(Grid::scene+4)!=land) return false;
+        if (!Grid::active || !Grid::scene || *reinterpret_cast<void**>(Grid::scene+4)!=land) return false;
         *reinterpret_cast<BYTE*>(0xc87560)=0;
         return true;
     }
@@ -128,21 +126,16 @@ namespace LandscapeCache {
     // The current world camera is passed separately from the object list.
     // Render before the engine sorts/draws units. Wrapped views have their
     // own translated cameras, even if no other objects happen to be visible.
-    static bool __fastcall drawCamera(BYTE* manager,const BYTE* camera);
+    static void __fastcall drawCamera(BYTE* manager,const BYTE* camera);
     __declspec(naked) static void renderCamera() {
         __asm {
             push eax
             mov ecx,eax
             mov edx,[esp+8]
             call drawCamera
-            test al,al
             pop eax
-            jnz handled
             mov edx,0x45d530
             jmp edx
-        handled:
-            // Skip the native world-object queue, including on a missed draw.
-            ret 16
         }
     }
 
@@ -313,27 +306,16 @@ namespace LandscapeCache {
     static bool prepareGround(BYTE* scene);
     static void __stdcall buildTerrain(BYTE* scene) {
         Grid::active=enabled && prepareGround(scene);
-        Grid::scene=Grid::active || Grid::exclusive ? scene : nullptr;
+        Grid::scene=Grid::active ? scene : nullptr;
         if (Grid::active) return;
-        if (Grid::exclusive) {
-            OutputDebugStringA("C2C: FastGPU terrain unavailable, skipping map geometry.\n");
-            return;
-        }
         reinterpret_cast<void (__stdcall*)(BYTE*)>(composeTerrain)(scene);
     }
     // This tile-art query is private to the native crest builder. Never
     // change isWater for terrain, resources, the simulation or picking.
     static bool coastReady();
     static int __stdcall coastMask(int x,int y) {
-        if (Grid::exclusive || coastReady()) return 0;
+        if (coastReady()) return 0;
         return reinterpret_cast<int (__stdcall*)(int,int)>(0x477ec0)(x,y);
-    }
-    static bool waterReleaseCompatible(const BYTE* image) {
-        return matchesCode(image,0x477127,
-                "\x8b\x73\x10\x57\x33\xff\x3b\xf7\x74\x12\x56\xe8\x89\x5e\x05\x00\x56\xe8\x79\xd5\x47\x00\x83\xc4\x04\x89\x7b\x10") &&
-            matchesCode(image,0x4ccfc0,"\x64\xa1\x00\x00\x00\x00\x6a\xff") &&
-            matchesCode(image,0x8f46b6,"\xff\x25\x08\xc4\xa9\x00") &&
-            imageRange(image,reinterpret_cast<const void*>(0xa9c408),sizeof(void*),dataRead);
     }
     static bool waterEnabled() {
         // Check the release sequence and the live RENDER_WATER lookup before
@@ -341,7 +323,9 @@ namespace LandscapeCache {
         const BYTE* image=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
         if (!imageRange(image,reinterpret_cast<const void*>(0xbc195c),sizeof(void*),dataRead) ||
             !imageRange(image,reinterpret_cast<const void*>(0xbc1aac),sizeof(void*),dataRead) ||
-            !waterReleaseCompatible(image) ||
+            !imageRange(image,reinterpret_cast<const void*>(0x4ccfc0),1,codeAccess) ||
+            !matchesCode(image,0x47712d,
+                "\x3b\xf7\x74\x12\x56\xe8\x89\x5e\x05\x00\x56\xe8\x79\xd5\x47\x00\x83\xc4\x04\x89\x7b\x10") ||
             !matchesCode(image,0x4cd077,
                 "\x68\x7c\xce\xc9\x00\xff\x15\x5c\x19\xbc\x00\x8b\xc8\xff\x15\xac\x1a\xbc\x00")) return false;
         using Globals=void* (__cdecl*)();
@@ -355,7 +339,7 @@ namespace LandscapeCache {
     // tick and the shader parameter provider already accept an empty slot.
     // On a rebuild dispose of an existing node exactly as the scene does.
     static bool __fastcall replaceWater(BYTE* scene) {
-        if (!(Grid::exclusive && scene==Grid::scene) && !coastReady()) return false;
+        if (!coastReady()) return false;
         void*& node=*reinterpret_cast<void**>(scene+0x10);
         if (node) {
             reinterpret_cast<void (__stdcall*)(void*)>(0x4ccfc0)(node);
@@ -473,50 +457,6 @@ namespace LandscapeCache {
             !matchesCode(image,0x45d530,"\x83\xec\x10\x8b\x88\xcc\x00\x00\x00\x8b\x44\x24\x1c")) return false;
         constexpr UINT pages[]={0x45d000,0x469000,0x46a000,0x48c000,0x4d3000};
         static const bool hooked=redirectSites(image,cameraSites,pages);
-        return hooked;
-    }
-
-    // The six world camera passes collect objects before submitting the
-    // corresponding queue. Skip only these queries on the owned scene tree.
-    // Other users of the spatial index (including picking) are untouched.
-    template<UINT target>
-    static void __fastcall collectVisible(void* tree,void*,void* planes,void* list,void* mask,void* filter) {
-        if (Grid::exclusive && Grid::scene) {
-            const BYTE* manager=*reinterpret_cast<BYTE**>(0xc8733c);
-            if (manager && *reinterpret_cast<BYTE* const*>(manager+0x8c)==Grid::scene) {
-                auto root=*reinterpret_cast<void** const*>(manager+0x3c);
-                if (root && *root==tree) return;
-            }
-        }
-        using Collect=void (__thiscall*)(void*,void*,void*,void*,void*);
-        reinterpret_cast<Collect>(target)(tree,planes,list,mask,filter);
-    }
-
-    static bool installExclusive(const BYTE* image) {
-        constexpr UINT visible=0x45db70,overview=0x4d4090;
-        static const Site queries[]={
-            {0x45d133,visible,"\x50\x8d\x44\x24\x7c\x50","\x8b\x56\x44\x8b\x4e\x48\x8b",UINT(collectVisible<visible>)},
-            {0x469237,visible,"\x24\xc8\x01\x00\x00\x52","\xf6\x05\x54\x8a\xbe\x00\x02",UINT(collectVisible<visible>)},
-            {0x46a043,visible,"\x24\xc8\x00\x00\x00\x50","\x8d\x4c\x24\x18\x51\x57\xe8",UINT(collectVisible<visible>)},
-            {0x48c1d4,visible,"\x24\xb0\x01\x00\x00\x50","\x8b\x4c\x24\x5c\x8b\x54\x24",UINT(collectVisible<visible>)},
-            {0x48c57f,visible,"\xfe\xff\xff\x51\x8b\x0e","\x8b\x55\xc8\x8b\x45\xc4\x52",UINT(collectVisible<visible>)},
-            {0x4d3f82,overview,"\x4c\x24\x44\x51\x8b\x0f","\x8b\x54\x24\x30\x8b\x44\x24",UINT(collectVisible<overview>)}
-        };
-        // Validate both collector ABIs, the scene and root lookups and the
-        // empty-range return used by renderCamera before switching ownership.
-        const char entry[]="\x51\x53\x8b\x5c\x24\x14\x56\x8b\x74\x24\x10\x57\x8b\xf9\x8b\x07";
-        const char leave[]="\x5f\x5e\x5b\x59\xc2\x10\x00";
-        if (!imageRange(image,reinterpret_cast<const void*>(0xc8733c),sizeof(void*),dataRead) ||
-            !matchesCode(image,0x4d7740,"\xa1\x3c\x73\xc8\x00\x8b\x80\x8c\x00\x00\x00\x85\xc0") ||
-            !matchesCode(image,0x45d0cc,"\x8b\x46\x3c") ||
-            !matchesCode(image,0x45d11a,"\x8b\x4c\x24\x0c\x8b\x09") ||
-            !matchesCode(image,visible,entry) || !matchesCode(image,overview,entry) ||
-            !matchesCode(image,0x45dc22,leave) || !matchesCode(image,0x4d4146,leave) ||
-            !matchesCode(image,0x45d53d,"\x3b\x44\x24\x20\x53\x55\x8b\x6c\x24\x1c\x89\x4c\x24\x1c\x8b\xd8\x0f\x84\xbe\x00\x00\x00") ||
-            !matchesCode(image,0x45d611,"\x5d\x5b\x83\xc4\x10\xc2\x10\x00") ||
-            !waterReleaseCompatible(image)) return false;
-        constexpr UINT pages[]={0x45d000,0x469000,0x46a000,0x48c000,0x4d3000};
-        static const bool hooked=redirectSites(image,queries,pages);
         return hooked;
     }
 

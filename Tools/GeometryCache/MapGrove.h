@@ -29,7 +29,7 @@ struct Grove {
         std::vector<Vertex> vertices(points);
         std::vector<WORD> ix(indices);
         if (!file.read(vertices.data(),points*sizeof(Vertex)) ||
-            !file.seek(indexOffset) || !file.read(ix.data(),indices*2)) return false;
+            SetFilePointer(file.h,indexOffset,nullptr,FILE_BEGIN)!=indexOffset || !file.read(ix.data(),indices*2)) return false;
         // Group identical material states without reordering alpha passes.
         std::vector<int> group(art.draws.size(),-1);
         UINT longest=0;

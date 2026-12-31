@@ -25,12 +25,7 @@ struct UnitEffects {
         float widthRange,speedRange,lifeRange,spinRange;
         float emissive[3],period;
     } emitters[8];
-    struct Burst {
-        float origin[3],grow;
-        float axis[3],peak;
-        float start,count,speedRange,radiusRange;
-    } bursts[16];
-    UINT emitterCount=0,burstCount=0;
+    UINT emitterCount=0;
     std::vector<Layer> layers;
     std::vector<Item> items;
     IDirect3DVertexBuffer9 *buffer=nullptr,*corners=nullptr;
@@ -41,7 +36,7 @@ struct UnitEffects {
     IDirect3DPixelShader9* ps=nullptr;
     UINT capacity=0,quads=0,slots=0;
     DWORD expire=0;
-    bool dirty=false,hasGlow=false,hasBursts=false;
+    bool dirty=false,hasGlow=false;
     ULONGLONG retry=0;
     static constexpr UINT limit=2048;
 
@@ -78,7 +73,7 @@ struct UnitEffects {
                            nullptr,OPEN_EXISTING,0,nullptr);
         struct { char id[4]; UINT count; } header;
         if (file.h==INVALID_HANDLE_VALUE || !file.read(&header,sizeof(header)) ||
-            memcmp(header.id,"UFX3",4) || !header.count || header.count>128) return false;
+            memcmp(header.id,"UFX2",4) || !header.count || header.count>128) return false;
         std::vector<Layer> data(header.count);
         if (!file.read(data.data(),UINT(data.size()*sizeof(Layer)))) return false;
         for (const auto& l:data)
@@ -92,14 +87,6 @@ struct UnitEffects {
             if (!file.read(&e,sizeof(e)) || !(e.lifeRange>=0 && e.lifeRange<60 &&
                   e.period>=.001f && e.period<3600)) return false;
             size=(std::max)(size,UINT(ceilf(l.rate*(l.life+.5f*e.lifeRange))));
-        }
-        burstCount=0;
-        for (const auto& l:data) if (l.kind==2) {
-            if (l.rate<=0 || burstCount==_countof(bursts)) return false;
-            auto& b=bursts[burstCount++];
-            if (!file.read(&b,sizeof(b)) || !(b.start>=0 && b.count>=1 && b.count<=64 &&
-                b.start+b.count/l.rate<30 && b.peak>=0 && b.peak<1)) return false;
-            size=(std::max)(size,UINT(b.count));
         }
         const D3DVERTEXELEMENT9 format[]={
             {0,0,D3DDECLTYPE_FLOAT3,0,D3DDECLUSAGE_POSITION,0},
@@ -135,11 +122,10 @@ struct UnitEffects {
     bool emit(const void* actor,const char* tag,DWORD start,float x,float y,float z,float turn,
               const float* route=nullptr,float w=0,float h=0,float delay=0,float fade=0,float travel=0) {
         bool found=false;
-        UINT nextEmitter=0,nextBurst=0;
+        UINT nextEmitter=0;
         for (const auto& l:layers) {
             const bool glow=l.kind==1;
             const UINT emitter=glow ? nextEmitter++ : 0;
-            const Burst* burst=l.kind==2 ? &bursts[nextBurst++] : nullptr;
             if (strcmp(l.tag,tag)) continue;
             found=true;
             // Recycle a slot only after the longest possible lifetime.
@@ -153,13 +139,11 @@ struct UnitEffects {
                 const float tick=(start%DWORD(e.period*1000+.5f))*.001f*l.rate;
                 phase=tick-floorf(tick);
             }
-            if (burst) count=int(burst->count);
             // Charge the old particle budget, including partially admitted layers.
             const UINT take=(std::min)(UINT(count),limit-slots);
             if (!take) break;
             const float life=fade>0 ? fade : l.life;
-            const float birth=burst ? burst->start+(take-1)/l.rate : 0.f;
-            const DWORD end=start+DWORD(1000*(birth+delay+life+travel)+1);
+            const DWORD end=start+DWORD(1000*(delay+life+travel)+1);
             Item row={actor,start,glow ? 0ul : (end ? end : 1ul)};
             auto& v=row.v;
             v.rate=l.rate;
@@ -177,10 +161,6 @@ struct UnitEffects {
                 v.turn=float(3*emitter);
                 v.delay=count/l.rate;
                 v.h=float(start>>16);
-            }
-            if (burst) {
-                v.phase=float(3*(nextBurst-1));
-                v.delay=burst->start;
             }
             memcpy(v.color,l.color,sizeof(v.color));
             if (route) memcpy(v.route,route,sizeof(v.route));
@@ -214,10 +194,9 @@ struct UnitEffects {
             if (FAILED(buffer->Lock(0,n*sizeof(Instance),&ptr,D3DLOCK_DISCARD))) return;
             Instance* dst=static_cast<Instance*>(ptr);
             expire=0;
-            hasGlow=hasBursts=false;
+            hasGlow=false;
             for (const auto& item:items) {
                 if (!item.end) hasGlow=true;
-                if (item.v.kind==2) hasBursts=true;
                 if (item.end && (!expire || LONG(item.end-expire)<0)) expire=item.end;
                 quads=(std::max)(quads,item.v.kind==3 ? 8u : UINT(item.v.count));
                 *dst++=item.v;
@@ -237,7 +216,6 @@ struct UnitEffects {
             d->SetVertexShaderConstantF(16,&emitters[0].z,3*emitterCount);
             d->SetVertexShaderConstantF(40,sun,3);
         }
-        if (hasBursts && burstCount) d->SetVertexShaderConstantF(43,bursts[0].origin,3*burstCount);
         // All seven promotion systems use SRCALPHA / INVSRCALPHA, like marks.
         d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,4*quads,0,2*quads);
     }

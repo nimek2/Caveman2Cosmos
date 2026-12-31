@@ -90,8 +90,6 @@ namespace MapFlags
     bool flush(CvMap& map)
     {
         if (owner != &map || WorldTurn::inSimulation()) return false;
-        // Keep actual flag edits pending while the layer is globally hidden.
-        if (CvPlotPaging::landmarksOnly() && MapUnits::retainsPlots()) return true;
         if (!pending || !InterlockedExchange(&pending, 0)) return true;
         for (size_t b = 0; b < dirty.size(); ++b)
         {
@@ -182,8 +180,6 @@ namespace MapFlags
         // Native terrain has no GPU height atlas. Sample once per changed stack.
         a.height = b.height = nativeGround ? p.getPoint().z : 0.f;
         const bool ok = apply(p.getX(), p.getY(), &a, offset != NO_PLAYER ? &b : NULL, NULL);
-        if (!ok) MapUnits::missing("flag",GET_PLAYER(main).getCivilizationType() == NO_CIVILIZATION ? NULL :
-            GC.getCivilizationInfo(GET_PLAYER(main).getCivilizationType()).getType(),&p);
         if (ok) live[i/32] |= 1u << (i%32);
         else live[i/32] &= ~(1u << (i%32));
         return ok;

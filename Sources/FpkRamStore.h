@@ -4,15 +4,6 @@
 namespace FpkRamStore
 {
 #if defined(_WIN32) && defined(_M_IX86)
-	// The optional renderer duplicates the section, not the EXE file cursor.
-	// It never retains a pointer into this DLL or a sliding window.
-	typedef void (__cdecl *ShareArt)(HANDLE, HANDLE, DWORD);
-	static ShareArt artBridge()
-	{
-		HMODULE bridge = GetModuleHandleA("d3d9.dll");
-		return bridge ? reinterpret_cast<ShareArt>(GetProcAddress(bridge, "C2CFpkSection1")) : NULL;
-	}
-
 	class Buffer;
 	struct File
 	{
@@ -137,11 +128,6 @@ namespace FpkRamStore
 			owner = &archive;
 			f.buffer = this;
 			return true;
-		}
-
-		void publish(ShareArt share) const
-		{
-			if (section && owner) share(owner->stream.file, section, owner->stream.size);
 		}
 
 		static bool copySource(void* dest, const void* source, DWORD length)
@@ -310,26 +296,13 @@ namespace FpkRamStore
 			&& (!_wcsicmp(value, L"True") || !wcscmp(value, L"1"))) start();
 	}
 
-	// startFromSettings can run before the local D3D9 bridge is loaded.
-	// Share the live sections only once BUG has confirmed the renderers.
-	static void publish()
-	{
-		if (ShareArt share = artBridge())
-			for (unsigned int i = 0; i < used; ++i) buffers[i].publish(share);
-	}
-
 	static void shutdown()
 	{
-		if (used)
-		{
-			if (ShareArt share = artBridge()) share(NULL, NULL, 0);
-			while (used) buffers[--used].detach();
-		}
+		while (used) buffers[--used].detach();
 	}
 #else
 	static void start() {}
 	static void startFromSettings() {}
 	static void shutdown() {}
-	static void publish() {}
 #endif
 }

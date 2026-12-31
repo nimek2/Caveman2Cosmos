@@ -11,7 +11,7 @@ from MapModels import N, key
 def unit_effects(assets):
     xml = ET.fromstring(assets.read('xml/misc/civ4effectinfos.xml'))
     atlas = Image.new('RGBA', (512, 512))
-    cells, layers, promotion, bursts = {}, [], [], []
+    cells, layers, promotion = {}, [], []
 
     def tile(name):
         path = key(name).split('/')[-1]
@@ -57,29 +57,15 @@ def unit_effects(assets):
                 # BtS draws the promotion system in world units. Its 17-unit
                 # sparkle becomes a 34-unit quad even with fScale set to .6.
                 factor = 1 if glow else scale
-                transform = emitter.emitter_object.get_transform()
-                origin = transform.get_translation()
-                grow = next((m.grow_time for m in obj.modifiers if isinstance(m, N.NiPSysGrowFadeModifier)), 0)
                 if glow:
+                    origin = emitter.emitter_object.get_transform().get_translation()
                     rotation = next(m for m in obj.modifiers if isinstance(m, N.NiPSysRotationModifier))
+                    grow = next((m.grow_time for m in obj.modifiers if isinstance(m, N.NiPSysGrowFadeModifier)), 0)
                     light = next(p.emissive_color for p in obj.properties if isinstance(p, N.NiMaterialProperty))
                     promotion.append(struct.pack('<12f', origin.z, emitter.height, grow, rotation.initial_rotation_speed,
                                                  2*emitter.radius_variation, emitter.speed_variation, emitter.life_span_variation,
                                                  rotation.initial_rotation_speed_variation, light.r, light.g, light.b,
                                                  ctl.stop_time - ctl.start_time))
-                else:
-                    # Dust and propeller systems have one finite emission window.
-                    visibility = ctl.visibility_interpolator.data.data.keys
-                    start = next(k.time for k in visibility if k.value)
-                    end = next(k.time for k in visibility if k.time > start and not k.value)
-                    count = min(obj.data.num_vertices, round((end-start)*rate))
-                    if count < 1:
-                        continue
-                    axis = transform.get_matrix_33()
-                    peak = max(ramp, key=lambda k: k.value.a).time
-                    bursts.append(struct.pack('<12f', origin.x*factor, origin.y*factor, origin.z*factor, grow,
-                                              axis.m_31, axis.m_32, axis.m_33, peak, start, count,
-                                              emitter.speed_variation*factor, emitter.radius_variation*factor))
                 size = 2*emitter.initial_radius*factor
                 layer(tag, filename, 1 if glow else 2, size, size,
                       emitter.life_span, emitter.speed*factor, getattr(emitter, 'radius', 0)*factor, rate,
@@ -97,7 +83,5 @@ def unit_effects(assets):
         layer(path, path, 3, 1, 1, 1)
     if len(promotion) > 8:
         raise ValueError('Too many promotion emitters')
-    if len(bursts) > 16:
-        raise ValueError('Too many movement emitters')
-    return (struct.pack('<4sI', b'UFX3', len(layers)) + b''.join(layers) + b''.join(promotion) + b''.join(bursts)
+    return (struct.pack('<4sI', b'UFX2', len(layers)) + b''.join(layers) + b''.join(promotion)
             + struct.pack('<4I', 512, 512, 1, 21) + atlas.tobytes('raw', 'BGRA'))

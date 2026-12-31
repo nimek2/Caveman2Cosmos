@@ -82,7 +82,7 @@ struct MapBorders {
         d->SetRenderState(D3DRS_FOGENABLE,FALSE);
         d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
         if (coast.batched() && models.wet) {
-            if (!coast.bind(d) || !patches.draw(d)) coast.groundOnly=true;
+            if (!coast.draw(d,patches,surface,models.wrap)) coast.groundOnly=true;
             d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
         }
         if (!active) return true;

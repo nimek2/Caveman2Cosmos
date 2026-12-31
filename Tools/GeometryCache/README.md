@@ -114,11 +114,13 @@ The mod publishes the visible owner, colours and up to seven movement medallions
 
 ## AMR water and shorelines
 
-Rebuild `C2CMapCoast.bin` with `--bts` and install it beside the matching bridge. The CST2 pack includes the original wave textures and NIF keys, the base water DDS with its mip levels and both layers from `XML/Misc/CIV4WaterPlaneInfos.xml`. Rebuild after changing these assets. A missing, incompatible or unreadable pack at scene creation leaves the native water and waves in place.
+Rebuild `C2CMapCoast.bin` with `--bts` and install it beside the matching bridge. CST3 adds the installed CoastWave meshes, vertex opacity, UV transforms and variant counts to the water textures, animation keys and water plane settings. Rebuild after changing the NIF or DDS files in `Art/Terrain/waves` or `XML/Misc/CIV4WaterPlaneInfos.xml`. A missing or incompatible pack (including CST2) at scene creation leaves native water and waves in place.
 
 On a supported BtS 3.19 landscape with water enabled, AMR skips the native water node at scene creation and full terrain rebuild. The engine already skips animation and shader updates when the node is absent. Gameplay water flags, sea height and picking stay unchanged.
 
-In the main view, the shader projects shared terrain patches onto the sea plane, animates two texture layers and combines the water and foam with team visibility. Interpolated depth controls shoreline coverage. The overhead globe atlas and early frames before the team mask arrives use the ground shader with native fog and the same water parameters.
+In the main view, the water shader projects terrain patches onto the sea plane and animates two texture layers. Interpolated depth controls shoreline coverage. A second draw reuses the same visible patches for all wave meshes. The vertex shader reads the four water flags at each corner, chooses and rotates the mesh, then offsets the two scrolling textures using the BtS coordinate seed and a shared clock. Moving the camera does not restart the waves. The foam respects scene depth and team visibility.
+
+The overhead globe atlas and early frames before the team mask arrives use the ground shader with native fog and the same water parameters.
 
 ## Geometry buffer and I/O on the fallback path
 

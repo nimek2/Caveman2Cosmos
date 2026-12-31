@@ -69,7 +69,7 @@ def main():
                         ('vs_3_0','flagsVS'),('ps_3_0','flagsPS'),
                         ('vs_3_0','flagsNativeVS'),('ps_3_0','flagsNativePS'),
                         ('vs_3_0','citiesVS'),('ps_3_0','citiesPS'),
-                        ('vs_3_0','coastVS'),('ps_3_0','coastPS')]:
+                        ('vs_3_0','coastVS'),('ps_3_0','coastPS'),('vs_3_0','wavesVS'),('ps_3_0','wavesPS')]:
         shader='Map'+name[:-2].capitalize()+'.hlsl'
         defines=['/D','SURFACE_VERTEX=1'] if target=='vs_3_0' else []
         if name.startswith('flagsNative'):

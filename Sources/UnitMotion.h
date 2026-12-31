@@ -122,6 +122,7 @@ namespace UnitMotion
     enum ActionResult { Unsupported, Loading, Started, NoClip };
     // A null tile list prefetches art. The owner key identifies a presentation,
     // not a live game unit. Loading never blocks the game thread.
+    typedef ActionResult (__cdecl *Bombard)(const Request*, Events*, unsigned* start);
     typedef ActionResult (__cdecl *Action)(unsigned category, const Request*, Events*, unsigned* start, unsigned* duration);
     // The bridge returns the authored duration and the same clock used by
     // the GPU. Only a presentation key survives the lifetime of a missile.

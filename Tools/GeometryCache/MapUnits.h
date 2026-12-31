@@ -1275,6 +1275,53 @@ struct FormationMesh {
         return true;
     }
 
+    // Use the same combat sidecars and DefaultTo variants as a ranged round.
+    // The XML path still owns the strike and the transition back to fortified.
+    UnitMotion::ActionResult bombard(IDirect3DDevice9* d,const UnitMotion::Request& q,
+                                      UnitMotion::Events& events,unsigned& start) {
+        const auto& a=*q.actor;
+        if (!a.regular || a.regular>a.count || a.count>32 || !a.sequence.count
+            || a.sequence.count>32 || a.sequence.entries[0].code!=32) return UnitMotion::Unsupported;
+        Stack next;
+        if (!prepare(d,q,next)) {
+            for (UINT i=0;i<a.regular;++i)
+                if (a.nif[i] && a.kfm[i] && requests.pending.count({path(a.nif[i]),path(a.kfm[i])}))
+                    return UnitMotion::Loading;
+            return UnitMotion::Unsupported;
+        }
+        bool strike=false;
+        for (UINT i=0;i<a.regular;++i) {
+            const auto& f=next.figures[i];
+            auto& m=*f.model;
+            const int clip=m.action(32,f.variant);
+            if (clip<0) continue;
+            strike=true;
+            if (!m.keys.path.empty()) {
+                m.keys.load({path(a.nif[i]),path(a.kfm[i] ? a.kfm[i] : "")});
+                if (!m.keys.path.empty()) { drop(next); return UnitMotion::Loading; }
+            }
+            // Each muzzle has its own position. Play a shared sound only
+            // once per animation and timestamp, even for a whole battery.
+            const UINT first=events.count;
+            emit(events,next,f,clip,0,float(q.milliseconds),1,0,0,0,&m.keys);
+            UINT keep=first;
+            for (UINT j=first;j<events.count;++j) {
+                const auto& cue=events.cues[j];
+                if (!strncmp(cue.tag,"AS3D_",5) && std::any_of(events.cues,events.cues+first,
+                    [&](const auto& x){return x.milliseconds==cue.milliseconds && !strcmp(x.tag,cue.tag);})) continue;
+                events.cues[keep++]=cue;
+            }
+            events.count=keep;
+        }
+        if (!strike) { drop(next); return UnitMotion::Unsupported; }
+        std::stable_sort(events.cues,events.cues+events.count,[](const auto& a,const auto& b){
+            return a.milliseconds<b.milliseconds;
+        });
+        start=next.start=GetTickCount();
+        install(next);
+        return UnitMotion::Started;
+    }
+
     bool move(IDirect3DDevice9* d,const void* key,const UnitMotion::Request* q,
               UnitMotion::Events* events,unsigned* start) {
         if (!q) {

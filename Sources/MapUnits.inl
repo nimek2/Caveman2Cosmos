@@ -81,6 +81,7 @@ namespace MapUnits
     static UnitMotion::SubmitWithEvents motionEvents;
     static UnitMotion::Special special;
     static UnitMotion::Action action, exactAction;
+    static UnitMotion::Bombard bombard;
     static UnitMotion::ShowRings showRings;
 
     static Order* order;
@@ -153,6 +154,8 @@ namespace MapUnits
         unsigned next;
         const CvPlot* opponent;
         const CvPlot* destination;
+        const CvPlot* bombardTarget;
+        unsigned bombardTime,impact;
         bool advancing,captured,gesture;
     };
     static std::list<Presentation> presentations;
@@ -437,6 +440,7 @@ namespace MapUnits
         showRings=formation ? reinterpret_cast<UnitMotion::ShowRings>(GetProcAddress(bridge,"C2CMapRings1")) : NULL;
         action=motion ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction1")) : NULL;
         exactAction=action ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction2")) : NULL;
+        bombard=motion ? reinterpret_cast<UnitMotion::Bombard>(GetProcAddress(bridge,"C2CMapBombard1")) : NULL;
         special=motion ? reinterpret_cast<UnitMotion::Special>(GetProcAddress(bridge,"C2CMapSpecial1")) : NULL;
         duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
         battleEvents=duel ? reinterpret_cast<UnitMotion::FightWithEvents>(GetProcAddress(bridge,"C2CMapBattle2")) : NULL;
@@ -967,15 +971,32 @@ namespace MapUnits
     {
         const UnitMotion::Tile tile={p.plot,p.x,p.y,p.actor.ground};
         const UnitMotion::Tile tiles[]={tile,tile};
-        const UnitMotion::Request q={view.getGridWidth(),view.getGridHeight(),GC.getPLOT_SIZE(),1,2,tiles,&p.actor};
+        const UnitMotion::Request q={view.getGridWidth(),view.getGridHeight(),GC.getPLOT_SIZE(),
+            p.bombardTarget ? p.bombardTime : 1u,2,tiles,&p.actor};
         UnitMotion::Cue cues[128];
         UnitMotion::Events events={0,0,128,cues};
         const UnitMotion::Action submit=exactAction && runAhead() ? exactAction : action;
-        const UnitMotion::ActionResult result=submit(p.category,&q,&events,&p.start,&p.duration);
+        const UnitMotion::ActionResult result=p.bombardTarget
+            ? bombard(&q,&events,&p.start) : submit(p.category,&q,&events,&p.start,&p.duration);
         if (noClip) *noClip=result==UnitMotion::NoClip;
         if (result==UnitMotion::Loading) p.retry=GetTickCount()+100;
         if (result!=UnitMotion::Started) return result==UnitMotion::Loading;
         p.cues.assign(cues,cues+std::min(events.count,128u));
+        if (p.bombardTarget)
+        {
+            p.duration=q.milliseconds;
+            // Use the same hit timing as ranged combat. A late muzzle key
+            // takes precedence over an earlier XML hit time.
+            const float delay=p.actor.style[0].deathDelay;
+            p.impact=std::max(1u,unsigned(delay>0 ? delay*1000.f+.5f : p.duration*.46f));
+            for (const auto& cue:p.cues)
+                if (!strncmp(cue.tag,"EFFECT_",7))
+                {
+                    p.impact=std::max(p.impact,cue.milliseconds);
+                    break;
+                }
+            p.impact=std::min(p.impact,p.duration);
+        }
         return true;
     }
 
@@ -1045,12 +1066,23 @@ namespace MapUnits
             bool show=view && view->getTransformType()==VIEWPORT_TRANSFORM_TYPE_WINDOW
                 && p.plot->isInViewport() && p.plot->isActiveVisible(false)
                 && p.x==p.plot->getViewportX() && p.y==p.plot->getViewportY()
-                && (!p.opponent || (p.opponent->isInViewport() && p.opponent->isActiveVisible(false)));
+                && (!p.opponent || (p.opponent->isInViewport() && p.opponent->isActiveVisible(false)))
+                && (!p.bombardTarget || (p.bombardTarget->isInViewport() && p.bombardTarget->isActiveVisible(false)));
             if (show && !p.duration)
             {
-                if (now-p.requested>=5000) show=false;
-                else if (LONG(now-p.retry)<0 || submitAction(p,*view)) { ++it; continue; }
-                else show=false;
+                // An AI shot may be issued a whole turn before the next
+                // scene update. The loading timeout starts at that update.
+                if (p.bombardTarget && !p.requested)
+                {
+                    p.requested=now;
+                    if (submitAction(p,*view)) { ++it; continue; }
+                }
+                else if (now-p.requested<5000 && (LONG(now-p.retry)<0 || submitAction(p,*view)))
+                {
+                    ++it;
+                    continue;
+                }
+                show=false;
             }
             if (show)
             {
@@ -1064,6 +1096,17 @@ namespace MapUnits
                     pos.y+=cue.y*GC.getPLOT_SIZE();
                     pos.z+=cue.z*GC.getPLOT_SIZE();
                     playCue(cue.tag,pos,cue.angle);
+                }
+                if (p.bombardTarget && p.impact && elapsed>=p.impact)
+                {
+                    const EntityEventTypes event=GC.getMissionInfo(MISSION_BOMBARD).getEntityEvent();
+                    if (elapsed-p.impact<=250 && event>=0 && GC.getEntityEventInfo(event).getEffectTypeCount())
+                    {
+                        const EffectTypes effect=GC.getEntityEventInfo(event).getEffectType();
+                        if (effect>=0 && effect<GC.getNumEffectInfos())
+                            gDLL->getEngineIFace()->TriggerEffect(effect,p.bombardTarget->getPoint(),0);
+                    }
+                    p.impact=0;
                 }
                 if (elapsed<p.duration) { ++it; continue; }
             }
@@ -1307,7 +1350,7 @@ namespace MapUnits
         const CvMissionInfo& info=GC.getMissionInfo(type);
         const float seconds=mission.getMissionTime()>0 ? mission.getMissionTime() : info.getTime()*gDLL->getSecsPerTurn();
         if (!(seconds>0)) return false;
-        UnitMotion::Actor actor;
+        UnitMotion::Actor actor={};
         const int count=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(*u);
         if (!describeAction(*u,count,actor)) return false;
         readSequence(animationPath(info.getEntityEvent()),actor.sequence);
@@ -1321,6 +1364,26 @@ namespace MapUnits
         const UnitMotion::Tile tiles[]={tile,tile};
         const DWORD duration=DWORD(seconds*1000.f+.5f);
         const UnitMotion::Request q={view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE(),duration,2,tiles,&actor};
+        if (type==MISSION_BOMBARD && bombard && target && actor.sequence.entries[0].code==32 && runAhead())
+        {
+            if (presenting(*u)) supersede(*u,false);
+            std::list<Presentation> pending;
+            Presentation& p=reserveActor(pending,*u,actor);
+            p.actor=actor;
+            p.gesture=true;
+            p.bombardTarget=target;
+            p.bombardTime=duration;
+            p.start=p.duration=p.next=p.requested=p.retry=0;
+            if (GET_PLAYER(GC.getGame().getActivePlayer()).isTurnActive())
+            {
+                p.requested=GetTickCount();
+                if (!submitAction(p,*view)) return false;
+            }
+            Results::attach(p);
+            presentations.splice(presentations.end(),pending);
+            detach(*u);
+            return true;
+        }
         if ((type==MISSION_SURRENDER || (collecting && !collecting->pending.empty())) && runAhead())
         {
             std::list<Presentation> pending;

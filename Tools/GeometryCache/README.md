@@ -106,7 +106,7 @@ The helper creates `d3d9.unitcache` beside the executable. For a different writa
 
 The game requests normalized NIF and KFM names, checks the full key on receipt and revisits only the plots waiting for the completed file. Unsupported units or missing data keep native rendering. An existing UNT1 model keeps its resident loops while waiting for extra actions. Stop the helper with Ctrl+C after exiting the game.
 
-Restart the updated helper before playing with the updated game DLL and bridge. It writes `effects.ufx` from the local effect definitions, NIFs and textures. Promotion readiness follows the displayed formation. These assets are independent of the unit mesh catalogue.
+Restart the updated helper before playing with the updated game DLL and bridge. It regenerates `effects.ufx` (UFX2) from the local effect definitions, NIFs and textures. The promotion effect follows the displayed formation. Its seven particle systems use the NIF sizes in world units, emitter origins, lifetimes, rotation, growth and emissive materials. The shader advances each emitter without calling the gameplay RNG. No unit mesh catalogue rebuild is needed.
 
 Build with `--bts` and install `C2CMapFlags.bin` alongside `d3d9.dll`. Regenerate the pack after changing the era flag art, idle clips or civilization decals. It contains the three NIF meshes, 64 samples per KF cycle and a texture atlas. Decal alpha controls the second player colour.
 

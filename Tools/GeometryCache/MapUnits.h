@@ -1672,7 +1672,7 @@ struct FormationMesh {
         if (!timers.empty()) runTimers();
         const DWORD now=GetTickCount();
         const float mode[]={surface.texture && field.valid(width,height) ? 1.f : 0.f,
-                            float(now&65535)*.001f,0,0};
+                            float(now&65535)*.001f,0,float(now>>16)};
         if (!routes) for (const auto& item:active)
             if (item.second.route>=0 && !sendPath(d,item.second)) { failed=true; return; }
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;
@@ -1738,7 +1738,7 @@ struct FormationMesh {
             }
         }
         if (cull) d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
-        fx.draw(d,requests.root,now);
+        fx.draw(d,requests.root,now,sun[0]);
         if (marks.marks.empty()) return;
         d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1);
         d->SetVertexDeclaration(markDecl);

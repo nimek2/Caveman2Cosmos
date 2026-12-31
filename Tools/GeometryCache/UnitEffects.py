@@ -11,7 +11,7 @@ from MapModels import N, key
 def unit_effects(assets):
     xml = ET.fromstring(assets.read('xml/misc/civ4effectinfos.xml'))
     atlas = Image.new('RGBA', (512, 512))
-    cells, layers = {}, []
+    cells, layers, promotion = {}, [], []
 
     def tile(name):
         path = key(name).split('/')[-1]
@@ -53,10 +53,22 @@ def unit_effects(assets):
                 rate = ctl.interpolator.float_value
                 if not math.isfinite(rate) or not 0 < rate < 1000:
                     continue
-                spread = getattr(emitter, 'radius', 0)
-                size = 2*emitter.initial_radius*scale
-                layer(tag, filename, 1 if tag == 'EFFECT_PROMOTION_UNIT' else 2, size, size,
-                      emitter.life_span, emitter.speed*scale, spread*scale, rate,
+                glow = tag == 'EFFECT_PROMOTION_UNIT'
+                # BtS draws the promotion system in world units. Its 17-unit
+                # sparkle becomes a 34-unit quad even with fScale set to .6.
+                factor = 1 if glow else scale
+                if glow:
+                    origin = emitter.emitter_object.get_transform().get_translation()
+                    rotation = next(m for m in obj.modifiers if isinstance(m, N.NiPSysRotationModifier))
+                    grow = next((m.grow_time for m in obj.modifiers if isinstance(m, N.NiPSysGrowFadeModifier)), 0)
+                    light = next(p.emissive_color for p in obj.properties if isinstance(p, N.NiMaterialProperty))
+                    promotion.append(struct.pack('<12f', origin.z, emitter.height, grow, rotation.initial_rotation_speed,
+                                                 2*emitter.radius_variation, emitter.speed_variation, emitter.life_span_variation,
+                                                 rotation.initial_rotation_speed_variation, light.r, light.g, light.b,
+                                                 ctl.stop_time - ctl.start_time))
+                size = 2*emitter.initial_radius*factor
+                layer(tag, filename, 1 if glow else 2, size, size,
+                      emitter.life_span, emitter.speed*factor, getattr(emitter, 'radius', 0)*factor, rate,
                       (color.r, color.g, color.b, color.a))
             else:
                 mat = next(p for p in obj.properties if isinstance(p, N.NiMaterialProperty))
@@ -69,5 +81,7 @@ def unit_effects(assets):
 
     for path in ('art/shared/tanktread.dds', 'art/shared/wheeltread.dds'):
         layer(path, path, 3, 1, 1, 1)
-    return (struct.pack('<4sI', b'UFX1', len(layers)) + b''.join(layers)
+    if len(promotion) > 8:
+        raise ValueError('Too many promotion emitters')
+    return (struct.pack('<4sI', b'UFX2', len(layers)) + b''.join(layers) + b''.join(promotion)
             + struct.pack('<4I', 512, 512, 1, 21) + atlas.tobytes('raw', 'BGRA'))

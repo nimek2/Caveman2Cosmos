@@ -275,6 +275,19 @@ void unitRingVS(float4 v : POSITION, float4 layer : TEXCOORD0, float3 anchor : T
     uv=v.zw;
 }
 
+float4 emitters[24] : register(c16);
+float4 effectSun : register(c40);
+float4 effectDirect : register(c41);
+float4 effectAmbient : register(c42);
+
+// One reproducible set of particle attributes per birth, independent of
+// the game RNG. Advancing the camera does not change particle positions.
+float4 variation(float seed) {
+    float4 r=frac(seed*float4(.1031,.1030,.0973,.1099));
+    r+=dot(r,r.wzxy+33.33);
+    return frac((r.xxyz+r.yzzw)*r.zywx);
+}
+
 void unitFxVS(float4 v:POSITION,float4 anchor:TEXCOORD0,float4 shape:TEXCOORD1,
               float4 timing:TEXCOORD2,float4 tint:TEXCOORD3,float4 route:TEXCOORD4,
               out float4 pos:POSITION,out float2 uv:TEXCOORD0,out float4 color:COLOR0,
@@ -285,6 +298,39 @@ void unitFxVS(float4 v:POSITION,float4 anchor:TEXCOORD0,float4 shape:TEXCOORD1,
     float elapsed=frac((mode.y-timing.x)/65.536)*65.536;
     float2 tile=anchor.xy;
     bool glow=shape.w==1;
+    float3 right=normalize(clipMatrix[0].xyz);
+    float3 up=normalize(clipMatrix[1].xyz);
+    float3 offset=0;
+    if (glow) {
+        // Promotion can last longer than the 16-bit movement clock.
+        float high=mode.w-shape.y;
+        elapsed=mode.y-timing.x+(high<0 ? high+65536 : high)*65.536;
+        float cycle=(elapsed-v.w)/timing.w;
+        float seconds=frac(cycle)*timing.w;
+        float seed=floor(cycle)*7.37+v.w*23.1+anchor.w+dot(tile,float2(3.7,2.1));
+        float4 a=variation(seed),b=variation(seed+47.25);
+        int layer=(int)anchor.w;
+        float4 params=emitters[layer],delta=emitters[layer+1];
+        float life=shape.z+delta.z*(a.w-.5);
+        if (cycle<0 || seconds>=life) {
+            pos=float4(0,0,-1,1);
+            return;
+        }
+        float age=seconds/life;
+        // The seven NiPSysColorModifier tracks share the same linear
+        // alpha envelope: peak at 1/4, two thirds at 1/2, zero at death.
+        color.a*=min(age*4,(1-age)/.75);
+        float light=saturate(dot(cross(right,up),effectSun.xyz));
+        color.rgb=saturate(emitters[layer+2].rgb+tint.rgb*(effectAmbient.rgb+light*effectDirect.rgb));
+        float size=shape.x+delta.x*(2*b.x-1);
+        if (params.z>0) size*=saturate(seconds/params.z);
+        float spin=(params.w+delta.w*(2*b.y-1))*(b.z<.5 ? -1 : 1);
+        float2 q=rotateBy(float2(v.x-.5,.5-v.y)*size,spin*seconds);
+        offset=right*q.x+up*q.y;
+        offset.xy+=rotateBy(float2(timing.z*sqrt(a.x),0),6.2831853*a.y);
+        offset.z+=params.x+params.y*(a.z-.5)+(timing.y+delta.y*(b.w-.5))*seconds;
+        elapsed-=seconds; // world-space particles stay where they were born
+    }
     if (glow && route.y>0) {
         float t=saturate(elapsed*route.y);
         float p=(route.w<0 ? smoothstep(0,1,t) : t)*abs(route.w);
@@ -299,32 +345,21 @@ void unitFxVS(float4 v:POSITION,float4 anchor:TEXCOORD0,float4 shape:TEXCOORD1,
     tile+=floor((center/grid.z-tile)/grid.xy+1)*grid.xy*layout.zw;
     float2 corner=(v.xy-.5)*shape.xy;
     float z=anchor.z;
-    float3 offset=0;
-    if (glow || shape.w==2) {
-        float cycle=elapsed/shape.z+v.w;
-        float age=glow ? frac(cycle) : elapsed/shape.z;
-        float seed=frac(floor(cycle)*.618034+v.w*7+dot(tile,float2(.39,.57)));
-        // Centre the broad radial layers on the formation. The small
-        // sparkles use the full emitter radius as they rise.
-        bool aura=glow && shape.x>100;
-        tile+=rotateBy(float2(timing.z*(aura ? .28 : 1),0),seed*6.2831853)/grid.z;
-        if (glow) {
-            corner*=aura ? 1.26 : 1.1;
-            color.g=min(color.b,color.g*1.28);
-        }
-        color.a*=glow ? (aura ? .42 : .85)*min(age*4,(1-age)/.75) : .16*saturate((1-age)*1.5);
-        float3 right=normalize(clipMatrix[0].xyz);
-        float3 up=normalize(clipMatrix[1].xyz);
+    if (shape.w==2) {
+        float age=elapsed/shape.z;
+        float seed=frac(v.w*7+dot(tile,float2(.39,.57)));
+        tile+=rotateBy(float2(timing.z,0),seed*6.2831853)/grid.z;
+        color.a*=.16*saturate((1-age)*1.5);
         offset=right*corner.x-up*corner.y;
-        offset.z+=timing.y*shape.z*age+(glow ? 45 : 4);
-    } else {
+        offset.z+=timing.y*elapsed+4;
+    } else if (!glow) {
         // Interpolate time of contact, not endpoint opacity. Pixels behind
         // the rear axle become visible on the very first moving frame.
         contact=float3(elapsed-(shape.w==3 ? v.y*timing.y : 0),timing.w,1/shape.z);
         tile+=rotateBy(float2(corner.x,-corner.y),anchor.w)/grid.z;
     }
     if (mode.x>0) z=max(grid.w,ground(tile));
-    pos=mul(clipMatrix,float4(float3((tile-.5*grid.xy)*grid.z,z+grid.z*.009)+offset,1));
+    pos=mul(clipMatrix,float4(float3((tile-.5*grid.xy)*grid.z,z+(glow ? 0 : grid.z*.009))+offset,1));
 }
 
 void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : TEXCOORD5,

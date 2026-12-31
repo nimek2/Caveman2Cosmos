@@ -49,6 +49,12 @@ namespace MapUnits
     static const CvUnit* converting;
 
     static const CvMap* owner;
+    // A sleeping scene still receives plot invalidations, but cannot accept
+    // movement, combat or action orders through the active owner.
+    static const CvMap* sleepingMap;
+    static const CvViewport* sleepingView;
+    static int sleepingTurn;
+    static bool sleepingSingle;
     static TeamTypes viewer = NO_TEAM;
     static UnitMotion::Place formation;
     static bool aircraft, restoring;
@@ -710,8 +716,9 @@ namespace MapUnits
     {
         if (!graphicsThread || !p) return;
         if (!active()) { InterlockedExchange(&rescan,1); return; }
-        if (!owner) return;
-        const int index=owner->plotIndexIfOwned(p);
+        const CvMap* map=owner ? owner : sleepingMap;
+        if (!map) return;
+        const int index=map->plotIndexIfOwned(p);
         if (index>=0) changes.insert(index);
     }
 
@@ -789,7 +796,8 @@ namespace MapUnits
         selection.style=UnitMotion::NoRing;
         ringsDirty=true;
         changes.clear();
-        owner=NULL;
+        owner=sleepingMap=NULL;
+        sleepingView=NULL;
     }
 
     void wake(CvUnit& unit)
@@ -2047,7 +2055,15 @@ namespace MapUnits
 
     static bool setup(CvUnit& u)
     {
-        if (!active() || !owner || restoring || !u.plot()) return false;
+        if (!active() || restoring || !u.plot()) return false;
+        if (sleepingMap)
+        {
+            // A new native entity must not coexist with its old GPU copy.
+            mark(u.plot());
+            remove(u);
+            return false;
+        }
+        if (!owner) return false;
         if (u.getGroupSize()>0) capacities.insert(std::make_pair(&u,u.getGroupSize()));
         if (playing.count(&u) || presenting(u)) return true;
         const CvPlot& p=*u.plot();
@@ -2135,13 +2151,58 @@ namespace MapUnits
         if (!showRings(&frame)) showRings=NULL;
     }
 
-    void update(const CvMap& map,bool show)
+    void update(const CvMap& map,bool enabled,bool globe)
     {
         if (!active() || WorldTurn::pending() || WorldTurn::inSimulation()) return;
         const TeamTypes team=GC.getGame().getActiveTeam();
-        if (!show || gDLL->GetWorldBuilderMode() || team==NO_TEAM)
+        if (!enabled || gDLL->GetWorldBuilderMode() || team==NO_TEAM)
         {
-            if (owner) reset();
+            if (owner || sleepingMap) reset();
+            return;
+        }
+        if (sleepingMap)
+        {
+            if (sleepingMap!=&map || sleepingView!=map.getCurrentViewport() || viewer!=team
+                || sleepingTurn!=GC.getGame().getGameTurn()
+                || (!globe && sleepingSingle!=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS)))
+                reset();
+            else if (globe) return;
+            else
+            {
+                // Positions stay in map space. AMR reconciles the retained
+                // window with the actual landing area, including wrap.
+                owner=sleepingMap;
+                sleepingMap=NULL;
+                sleepingView=NULL;
+            }
+        }
+        if (globe)
+        {
+            if (!owner) return;
+            // Finish transient scenes as before, including any pending
+            // combat messages. Only stationary formations may sleep.
+            if (owner!=&map || viewer!=team || !playing.empty() || !moving.empty() || !paths.empty()
+                || !effects.empty() || !strikes.empty() || !presentations.empty())
+            {
+                reset();
+                return;
+            }
+            sleepingMap=owner;
+            sleepingView=map.getCurrentViewport();
+            sleepingTurn=GC.getGame().getGameTurn();
+            sleepingSingle=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
+            owner=NULL;
+            for (auto& entry:instances)
+            {
+                Resident& r=entry.second;
+                if (r.patrol<0) continue;
+                patrolAudio(r.patrol,NULL);
+                r.patrol=-1;
+                r.state.turn=-1;
+                mark(r.plot);
+            }
+            if (showRings) showRings(NULL);
+            ringsDirty=true;
             return;
         }
         const bool changed=owner!=&map || viewer!=team;

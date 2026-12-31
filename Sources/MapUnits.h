@@ -32,7 +32,7 @@ namespace MapUnits
                      InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on);
     void configure(bool enable);
     void reset();
-    void update(const CvMap& map, bool show);
+    void update(const CvMap& map, bool enabled, bool globe);
     void mark(const CvPlot* plot);
     void wake(CvUnit& unit);
     bool execute(CvUnit& unit,float seconds,bool combat);

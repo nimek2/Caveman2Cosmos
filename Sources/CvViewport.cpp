@@ -2191,7 +2191,7 @@ namespace LandscapeOverlays
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
 		updateBorders(!all && !globe);
-		if (unitRenderer) MapUnits::update(map, !all && !globe && !CvPlotPaging::landmarksOnly());
+		if (unitRenderer) MapUnits::update(map, !all && !CvPlotPaging::landmarksOnly(), globe);
 		if (unitRenderer) MapFlags::sync(map, !all, !globe && !gDLL->getInterfaceIFace()->isBareMapMode());
 		if (all) MapCityArt::display(false);
 		// Special views, fading exploration and the city screen can deliberately

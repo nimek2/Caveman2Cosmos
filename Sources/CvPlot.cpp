@@ -1708,8 +1708,13 @@ bool CvPlot::setPagingGraphicsLimited(bool limited, bool fort)
 		return false;
 	}
 	m_pagingGraphicsLimited = limited;
-	if (limited) MapFlags::remove(*this);
-	else if (MapFlags::active() && getNumUnits()) setFlagDirty(true);
+	// The GPU hides its whole layer. Only native flags need per-plot restoration.
+	const bool retain = MapUnits::retainsPlots();
+	if (!retain)
+	{
+		if (limited) MapFlags::remove(*this);
+		else if (MapFlags::active() && getNumUnits()) setFlagDirty(true);
+	}
 	m_pagingFortVisible = limited && fort;
 	if (m_graphics && m_graphics->feature)
 	{
@@ -1744,7 +1749,7 @@ bool CvPlot::setPagingGraphicsLimited(bool limited, bool fort)
 	}
 	foreach_(CvUnit* unit, units())
 	{
-		unit->setPagingGraphicsHidden(limited);
+		if (!retain || !MapUnits::retained(*unit)) unit->setPagingGraphicsHidden(limited);
 	}
 	if (limited)
 	{
@@ -1769,7 +1774,8 @@ void CvPlot::refreshPagingGraphics(ECvPlotGraphics::type layers)
 	{
 		updateRiverSymbol();
 	}
-	if (layers & ECvPlotGraphics::UNIT)
+	// Retained stacks are updated by actual unit, selection and visibility changes.
+	if ((layers & ECvPlotGraphics::UNIT) && !MapUnits::retainsPlots())
 	{
 		updateCenterUnit();
 		setFlagDirty(true);
@@ -11672,7 +11678,7 @@ void CvPlot::updateFlagSymbol()
 		ePlayerOffset = NO_PLAYER;
 	}
 
-	if (MapFlags::supply(*this, m_pagingGraphicsLimited ? NO_PLAYER : ePlayer, ePlayerOffset))
+	if (MapFlags::supply(*this, m_pagingGraphicsLimited && !MapUnits::retainsPlots() ? NO_PLAYER : ePlayer, ePlayerOffset))
 	{
 		if (m_graphics && m_graphics->flag) destroyUnitFlag(m_graphics->flag, m_bBarbarianFlag);
 		if (m_graphics && m_graphics->offsetFlag) destroyUnitFlag(m_graphics->offsetFlag, m_bBarbarianFlagOffset);

@@ -33,6 +33,8 @@ namespace MapUnits
     void configure(bool enable);
     void reset();
     void update(const CvMap& map, bool enabled, bool globe);
+    bool retainsPlots();
+    bool retained(const CvUnit& unit);
     void mark(const CvPlot* plot);
     void wake(CvUnit& unit);
     bool execute(CvUnit& unit,float seconds,bool combat);

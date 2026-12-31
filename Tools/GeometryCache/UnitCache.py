@@ -34,10 +34,13 @@ def publish(path, data):
 def serve(assets, root, once):
     # Per-session failures do not poison the next attempt after art changes.
     failed = set()
-    sidecars = {'.keys': '.evt', '.steps': '.run', '.actions': '.act', '.salvo': '.sie', '.work': '.wrk',
+    # .evt and .sie omitted reaction, fade or secondary sound keys. Re-read
+    # only the KF events for existing meshes, with a single combat stream.
+    sidecars = {'.battle': '.fight', '.keys': '.evt', '.steps': '.run', '.actions': '.act', '.salvo': '.sie', '.work': '.wrk',
                 '.stride': '.gait'}
     while True:
         jobs = sorted(root.glob('*.req'), key=lambda f: f.stat().st_mtime_ns)
+        jobs.extend(root.glob('*.battle'))
         jobs.extend(root.glob('*.salvo'))
         jobs.extend(root.glob('*.actions'))
         jobs.extend(root.glob('*.steps'))
@@ -57,8 +60,7 @@ def serve(assets, root, once):
                     # A missing attachment must never disable a usable rig.
                     records = (movement_keys(assets, kfm, job.suffix == '.work')
                                if job.suffix in ('.steps', '.work', '.stride') else
-                               combat_keys(assets, name, kfm, mission=job.suffix == '.actions',
-                                           siege=job.suffix == '.salvo'))
+                               combat_keys(assets, name, kfm, mission=job.suffix == '.actions'))
                     if job.suffix == '.stride':
                         try:
                             records += combat_keys(assets, name, kfm, movement=True)

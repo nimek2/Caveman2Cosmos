@@ -174,7 +174,8 @@ struct MapSurface {
                 occupied[y*w+x]=((data[y*w+x]&0xf0000)|(roads>>24))!=0;
             }
         }
-        return 3;
+        // Rivers, routes, and (with AMR4) floodplains in the river pass.
+        return 3u | (models.active && models.flood ? 4u : 0u);
     }
 
     template<class Buffer> void collect(IDirect3DDevice9* d,const Buffer& vb,UINT count,UINT start,const float* placement) {

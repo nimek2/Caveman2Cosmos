@@ -323,7 +323,7 @@ def movement_keys(assets, kfm, work=False):
     return b''.join(records[:512])
 
 
-def combat_keys(assets, name, kfm, mission=False, siege=False, movement=False):
+def combat_keys(assets, name, kfm, mission=False, movement=False):
     """Sample each emitter at its KF text key, in the skin's local plot space."""
     if movement:
         selected = [(code, clip) for code, clip in movement_clips(assets, kfm)
@@ -337,12 +337,10 @@ def combat_keys(assets, name, kfm, mission=False, siege=False, movement=False):
     nodes = {n.name.lower(): n for n in model.get_global_iterator() if isinstance(n, N.NiAVObject)}
     basis = np.diag([1/180, 1/180, 1/180, 1])
     result = []
-    categories = (1, 2, 15, 16, 17, 40) if mission else (22, 32, 24, 33, 42)
+    wake_times = set()
+    categories = (1, 2, 15, 16, 17, 40) if mission else (20, 22, 23, 24, 25, 30, 32, 33, 34, 42)
     if movement:
         categories = (10,)
-    if siege:
-        # Keep the extra fortification and hit tracks out of old .evt files.
-        categories += (20, 23, 30)
     for code, clip in selected:
         if code % 1000 not in categories or not clip.text_keys:
             continue
@@ -360,22 +358,23 @@ def combat_keys(assets, name, kfm, mission=False, siege=False, movement=False):
                 if len(fields) == 2 and fields[0].lower() == b'sound':
                     if movement:
                         continue  # movement_keys already keeps the complete audio list
-                    tags = fields[1].split(b',')
-                    if siege:
-                        # The ballista flight sound shares a key with the
-                        # mechanism, including two copies of PULL_BOW.
-                        tags = dict.fromkeys(t.strip().upper() for t in tags)
-                    elif not mission:
-                        tags = tags[:1]
+                    # One KF key can contain several distinct sounds and
+                    # repeated copies of one of them (e.g. ballista PULL_BOW).
+                    tags = dict.fromkeys(t.strip().upper() for t in fields[1].split(b','))
                     for tag in tags:
-                        tag = tag.strip().upper()
                         if len(tag) < 96 and tag.startswith(b'AS3D_'):
                             result.append(struct.pack('<If3f96s', code, seconds, *point, tag))
                     continue
                 elif len(fields) == 3 and fields[0].lower() == b'effect':
                     node = nodes.get(fields[1].strip().lower())
                     if node is None and not mission:
-                        continue
+                        # Some ship rigs omit the WaterTrail nodes named by their KF.
+                        # Keep one wake at the root per timestamp, not four stacked bursts.
+                        if not movement or fields[2].strip().upper() != b'EFFECT_PROPELLER_BUBBLES':
+                            continue
+                        if (code, seconds) in wake_times:
+                            continue
+                        wake_times.add((code, seconds))
                     if node and node not in tracks:
                         chain = next(filter(None, (r.find_chain(node) for r in model.roots
                                                   if isinstance(r, N.NiAVObject))), None)
@@ -468,8 +467,20 @@ def cook(assets, name, kfm, attach=''):
         name = name[5:]
         atlas.clip_dir = kfm.rpartition('/')[0]
     tracks, actions = clips(assets, kfm, atlas.aircraft)
+    raw = assets.read(name)
+    if not raw and not kfm:
+        # Some XML paths predate the move into cultural unit folders.
+        # Accept only an unambiguous match, preferring the same parent.
+        suffix = '/' + name.rsplit('/', 1)[-1]
+        matches = [path for path in assets.packed if path.endswith(suffix)]
+        if len(matches)>1:
+            suffix = '/' + '/'.join(name.split('/')[-2:])
+            matches = [path for path in matches if path.endswith(suffix)]
+        if len(matches)==1:
+            name = matches[0]
+            raw = assets.read(name)
     model = N.Data()
-    model.read(io.BytesIO(assets.read(name)))
+    model.read(io.BytesIO(raw))
 
     def formation(vertices, indices, shapes):
         # Coordinates are in plot widths before applying the art's fScale.
@@ -491,7 +502,9 @@ def cook(assets, name, kfm, attach=''):
                     if not chain:
                         raise ValueError('missing bone')
                     index = len(bones)
-                    bones.append((chain[1:], np.array(group.get_transform().as_list()).T @ inverse))
+                    # ArrowProjectile3D weights its vertices to the root
+                    # itself, with no child transform below the skeleton.
+                    bones.append((chain[1:] or [bone], np.array(group.get_transform().as_list()).T @ inverse))
                     for w in group.vertex_weights:
                         if w.weight > 0:
                             weights[start+w.index].append((w.weight, index))

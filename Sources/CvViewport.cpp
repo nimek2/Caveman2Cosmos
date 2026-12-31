@@ -1489,9 +1489,19 @@ namespace LandscapeOverlays
 		return variety < 16 ? featureArt[16*feature+variety] : 0;
 	}
 
+	static bool riverArt(const CvPlot& p)
+	{
+		const FeatureTypes feature = p.getFeatureType();
+		const CvArtInfoFeature* art = feature==NO_FEATURE ? NULL : GC.getFeatureInfo(feature).getArtInfo();
+		return art && art->isRiverArt();
+	}
+
 	bool surfaceTileArt(const CvPlot& plot)
 	{
-		if (artReady) return featureId(plot) != 0;
+		if (artReady && featureId(plot)) return true;
+		// Only a river pass with floodplain textures can own the bank mask.
+		if ((layers & 4) && riverArt(plot)) return true;
+		if (artReady) return false;
 		// The first terrain draw opens the model pack. Avoid constructing
 		// temporary native entities while the bridge is still loading it.
 		return pendingWonders && upload && objectArt && improvementArt && CvPlot::isSurfaceLandmark(plot.getFeatureType());
@@ -1706,9 +1716,7 @@ namespace LandscapeOverlays
 		if (p.isWOfRiver()) { arms |= 2; if (p.getRiverNSDirection() == CARDINALDIRECTION_NORTH) flow |= 2; }
 		if (east && east->isNOfRiver()) { arms |= 4; if (east->getRiverWEDirection() == CARDINALDIRECTION_EAST) flow |= 4; }
 		if (south && south->isWOfRiver()) { arms |= 8; if (south->getRiverNSDirection() == CARDINALDIRECTION_SOUTH) flow |= 8; }
-		const FeatureTypes feature = p.getFeatureType();
-		const CvArtInfoFeature* art = feature==NO_FEATURE ? NULL : GC.getFeatureInfo(feature).getArtInfo();
-		if (art && art->isRiverArt()) flow |= 64; // Shared bank mask, bit 14.
+		if (riverArt(p)) flow |= 64; // Shared bank mask, bit 14.
 		const DWORD style = routeStyle(p.getRevealedRouteType(team, true));
 		const bool visible = p.isVisible(team, true);
 		const DWORD state = borders ? ((visible ? 128 : 0) | DWORD(p.getRevealedOwner(team, true)+1)) : (visible ? 255 : 0);
@@ -2223,8 +2231,9 @@ namespace LandscapeOverlays
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
 		updateBorders(!all && !globe);
-		if (unitRenderer) MapUnits::update(map, !all && !CvPlotPaging::landmarksOnly(), globe);
-		if (unitRenderer) MapFlags::sync(map, !all, !globe && !gDLL->getInterfaceIFace()->isBareMapMode());
+		if (unitRenderer) MapUnits::update(map, !all, globe);
+		if (unitRenderer) MapFlags::sync(map, !all, !globe && !CvPlotPaging::landmarksOnly()
+			&& !gDLL->getInterfaceIFace()->isBareMapMode());
 		if (all) MapCityArt::display(false);
 		// Special views, fading exploration and the city screen can deliberately
 		// shade a visible plot differently from the active team visibility.

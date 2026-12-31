@@ -64,7 +64,7 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
             float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
             float4 transition : TEXCOORD12, float4 event : TEXCOORD13, float4 timing : TEXCOORD14,
             out float4 pos : POSITION, out float4 tex : TEXCOORD0,
-            out float4 color : TEXCOORD1, out float2 material : TEXCOORD2,
+            out float4 color : TEXCOORD1, out float3 material : TEXCOORD2,
             out float3 surfacePos : TEXCOORD3)
 {
     // Modes 0/1 are idle/fortified. Air uses 2/3 for idle/in flight.
@@ -74,7 +74,7 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
     float rate = action.x>=0 ? -action.y : lerp(rates.x,rates.y,row);
     float frame = frac(sceneTime.x*(1./6.2831853)*rate+tint.w)*64;
     float restFrame=frac(sceneTime.x*(1./6.2831853)*rates.x+tint.w)*64;
-    float mixPose=1;
+    float mixPose=1,coverage=1;
     float elevation=0, pitch=0;
     bool track=action.x>=0;
     if (track) {
@@ -125,14 +125,17 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
             float begin=4+k*6;
             float advance=begin==event.x ? 2 : 0;
             phase=(tick-begin-advance)/(6-advance);
-            bool casualty=battle.y>=wave.y || (battle.y<0 && wave.y==0);
-            if (battle.y>=wave.x || (casualty && phase>=1)) local.zw=0;
-            if (casualty && phase>=roundTime.w) {
-                row=battle.w;
-                float remaining=(6-advance)*(1-roundTime.w);
-                phase=(phase-roundTime.w)*(6-advance)/min(remaining,max(.001,timing.y));
+            // Dead figures keep their original position and KF clock even
+            // after the round texture has advanced to the next wave.
+            if (action.z>0 && tick>=action.z) {
+                float age=tick-action.z;
+                bool ending=age>=timing.y;
+                row=ending ? action.y : battle.w;
+                phase=ending ? (age-timing.y)/max(.001,action.w) : age/max(.001,timing.y);
                 frame=63*saturate(phase);
-                transition.y=0;
+                if (ending) coverage=action.w>0 ? 1-saturate(phase) : 0;
+                if (coverage<=0) local.zw=0;
+                transition.xy=0;
             } else if (roundTime.y>0 && ((during>0 && during<1) || (tick>=home && timing.w==0))) {
                 // Advance on foot instead of sliding forward in the idle pose.
                 phase=tick>=home ? (tick-home)/back : during;
@@ -172,7 +175,7 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
                 pitch=atan2(6*u*(1-u)*roundTime.y,4*arc*(1-2*u)+endHeight);
             }
         } else if (track) frame=frac(-action.y*t+tint.w)*64;
-        if (track) mixPose=saturate(min(phase/max(.0001,transition.x),(1-phase)/max(.0001,transition.y)));
+        if (track && any(transition.xy>0)) mixPose=saturate(min(phase/max(.0001,transition.x),(1-phase)/max(.0001,transition.y)));
         float4 a=tex2Dlod(routes,float4((segment+.5)/128,motion.z,0,0));
         float4 b=tex2Dlod(routes,float4((segment+1.5)/128,motion.z,0,0));
         anchor.xyz=lerp(a.xyz,b.xyz,progress-segment);
@@ -199,7 +202,7 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
     }
     float damage=anchor.w==4 ? 0 : floor(style.w*.5);
     float height = (style.w-2*damage)*flight.x;
-    float2 feet = local.xy+action.zw;
+    float2 feet = local.xy;
     if (style.x!=0) {
         float sn,cs;
         sincos(style.x,sn,cs);
@@ -242,7 +245,7 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
     // interpolation to retain precision even on a very large map.
     surfacePos=float3(offset,p.z*length(local.zw));
     color = float4(tint.xyz,style.y);
-    material = float2(1/cells,v.w<0);
+    material = float3(1/cells,v.w<0,coverage);
 }
 
 // Reuse the resident instance stream. No CPU geometry is generated for
@@ -278,6 +281,7 @@ float4 emitters[24] : register(c16);
 float4 effectSun : register(c40);
 float4 effectDirect : register(c41);
 float4 effectAmbient : register(c42);
+float4 bursts[48] : register(c43);
 
 // One reproducible set of particle attributes per birth, independent of
 // the game RNG. Advancing the camera does not change particle positions.
@@ -358,12 +362,22 @@ void unitFxVS(float3 vertex:POSITION,float4 layerData:TEXCOORD5,
     float2 corner=(v.xy-.5)*shape.xy;
     float z=anchor.z;
     if (shape.w==2) {
-        float age=elapsed/shape.z;
-        float seed=frac(v.w*7+dot(tile,float2(.39,.57)));
-        tile+=rotateBy(float2(timing.z,0),seed*6.2831853)/grid.z;
-        color.a*=.16*saturate((1-age)*1.5);
-        offset=right*corner.x-up*corner.y;
-        offset.z+=timing.y*elapsed+4;
+        timing.w+=vertex.z/layerData.x;
+        float seconds=elapsed-timing.w;
+        if (seconds<0 || seconds>=shape.z) {
+            pos=float4(0,0,-1,1);
+            return;
+        }
+        int layer=(int)v.w;
+        float4 source=bursts[layer],axis=bursts[layer+1],ranges=bursts[layer+2];
+        float age=seconds/shape.z;
+        float4 noise=variation(timing.x*13+timing.w*29+v.w+dot(tile,float2(1.3,3.1)));
+        float diameter=shape.x+2*ranges.w*(2*noise.x-1);
+        if (source.w>0) diameter*=saturate(seconds/source.w);
+        color.a*=min(axis.w>0 ? age/axis.w : 1,(1-age)/(1-axis.w));
+        float3 drift=source.xyz+axis.xyz*((timing.y+ranges.z*(noise.y-.5))*seconds);
+        offset=float3(rotateBy(drift.xy,anchor.w),drift.z);
+        offset+=(right*(v.x-.5)+up*(.5-v.y))*diameter;
     } else if (!glow) {
         // Interpolate time of contact, not endpoint opacity. Pixels behind
         // the rear axle become visible on the very first moving frame.
@@ -376,7 +390,7 @@ void unitFxVS(float3 vertex:POSITION,float4 layerData:TEXCOORD5,
 
 void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : TEXCOORD5,
                 float4 stamp : TEXCOORD6,
-                float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
+                float4 action : TEXCOORD7, float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
                 float4 transition : TEXCOORD12, float4 event : TEXCOORD13, float4 timing : TEXCOORD14,
                 out float4 pos : POSITION, out float3 uv : TEXCOORD0)
 {
@@ -401,9 +415,8 @@ void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : T
             progress=roundTime.y*travel;
             offset.x+=timing.z*travel;
             shape=rotateBy(shape,-battleTurn(tick,home,event.y,roundTime.y,timing.w,event.x));
-            float k=clamp(floor((tick-4)/6),0,battle.x-1);
-            float4 wave=tex2Dlod(routes,float4((k+2.5)/128,motion.z,0,0));
-            if (battle.y>=wave.x || ((battle.y>=wave.y || wave.y==0) && tick>=4+6*(k+1))) uv.z=0;
+            if (action.z>0 && tick>=action.z+timing.y)
+                uv.z*=saturate(1-(tick-action.z-timing.y)/max(.001,action.w));
         }
         if (stamp.y>0) {
             float tail=min(progress,min(stamp.z,stamp.w*motion.y*n));
@@ -447,7 +460,7 @@ float4 unitMarkPS(float3 uv : TEXCOORD0) : COLOR0
 float4 sun : register(c0);
 float4 direct : register(c1);
 float4 ambient : register(c2);
-float4 unitPS(float4 tex : TEXCOORD0, float4 color : TEXCOORD1, float2 material : TEXCOORD2,
+float4 unitPS(float4 tex : TEXCOORD0, float4 color : TEXCOORD1, float3 material : TEXCOORD2,
               float3 surfacePos : TEXCOORD3) : COLOR0
 {
     float2 p = tex.zw + (.016+frac(tex.xy)*.968)*material.x;
@@ -460,7 +473,7 @@ float4 unitPS(float4 tex : TEXCOORD0, float4 color : TEXCOORD1, float2 material 
     float3 light=lerp(ambient.rgb+direct.rgb*diffuse,1,.55*color.a);
     // Team decals store the player-colour mask in alpha. Ordinary
     // textures (e.g. a moving propeller) store actual coverage instead.
-    float opacity=max(c.a,material.y);
+    float opacity=max(c.a,material.y)*material.z;
     clip(opacity-1./255);
     return float4(lerp(c.rgb,color.rgb,material.y*(1-c.a))*light,opacity);
 }

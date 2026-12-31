@@ -90,6 +90,8 @@ namespace MapFlags
     bool flush(CvMap& map)
     {
         if (owner != &map || WorldTurn::inSimulation()) return false;
+        // Keep actual flag edits pending while the layer is globally hidden.
+        if (CvPlotPaging::landmarksOnly() && MapUnits::retainsPlots()) return true;
         if (!pending || !InterlockedExchange(&pending, 0)) return true;
         for (size_t b = 0; b < dirty.size(); ++b)
         {

@@ -638,7 +638,7 @@ struct MapModels {
             } else if ((art>>27) && improvements.active)
                 improvements.selectWonder(*build,art>>27,x+.5f,y+.5f,support);
             if ((q[0] & (1u<<20)) && improvements.active)
-                improvements.select(*this,*build,key,x+.5f,y+.5f);
+                improvements.select(*this,*build,key,x+.5f,y+.5f,(data&4096) ? objects.sea : 0.f);
             if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(*build,x,y,q,seed);
         }
         if (build && network.active) {

@@ -324,6 +324,15 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapFlags1(
     return d->flags.apply(d->actual,x,y,main,offset,setup);
 }
 
+extern "C" __declspec(dllexport) bool __cdecl C2CMapEffect1(const char* tag,float x,float y,float z,float angle) {
+    Device* d=surfaceDevice;
+    if (!d || !enabled || !unitRenderer) return false;
+    Guard guard(d->cs);
+    if (!d->ground.active || !LandscapeCache::Grid::active || d->terrain.disabled ||
+        !d->surface.models.active || !d->surface.texture) return false;
+    return d->surface.effects.submit(d->actual,tag,x,y,z,angle);
+}
+
 extern "C" __declspec(dllexport) bool __cdecl C2CMapCities1(int x,int y,const MapCities::Selection* selection) {
     Device* d=surfaceDevice;
     if (!d || !enabled) return false;

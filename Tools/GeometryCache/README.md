@@ -84,6 +84,10 @@ The same build with `--bts` produces `C2CMapBorders.bin`. Place it beside the ex
 
 AMR uses the active team's revealed owner and visibility in the existing surface mask. The shader reads the four neighbouring owners, chooses the mask for the displayed river variant and places it on the shared terrain grids before native units. Camera movement only submits patch offsets. Fog and ownership changes can update the mask without regenerating model placements. The globe, WorldBuilder and installations without the required caches retain native borders. Minimap ownership still comes from the game.
 
+## World effects
+
+The `--bts` build produces `C2CMapEffects.bin` from the local XML, NIF and texture files. Install it with the matching bridge. Regenerate it after changing effect art or controller data. With both renderers enabled the game submits supported world effects by XML type. The shader uses the effect clock and particle birth times. Projectile animation still uses the unit renderer. An unavailable bridge, missing pack or unrecognized effect keeps the original engine call.
+
 ## AMR city art
 
 Build and install `C2CMapCities.bin` alongside the other packs. Regenerate it with `--bts` after changing building art, city L-system rules, textures, controllers or emitters. CTY2 adds embedded NIF animation tracks and particle schedules to the model catalogue and compressed atlas. The bridge also reads static CTY1 packs.

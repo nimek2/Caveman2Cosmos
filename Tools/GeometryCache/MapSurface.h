@@ -3,6 +3,7 @@
 #include "MapModels.h"
 #include "MapBorders.h"
 #include "MapCities.h"
+#include "MapEffects.h"
 #include "surfaceVS.h"
 #include "surfacePS.h"
 
@@ -13,6 +14,7 @@ struct MapSurface {
     MapModels models;
     MapBorders borders;
     MapCities cities;
+    MapEffects effects;
     bool pending() const { return !batches.empty() || !models.blocks.empty(); }
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
@@ -85,6 +87,7 @@ struct MapSurface {
         texture=nullptr; vs=nullptr; ps=nullptr;
         occupied.clear();
         cities.clear();
+        effects.clear();
         borders.lost();
         models.lost();
         models=MapModels();
@@ -222,6 +225,7 @@ struct MapSurface {
             if (models.active) cities.render(d,models,field,texture,borders.coast.sea);
             d->SetStreamSourceFreq(0,1);
             d->SetStreamSourceFreq(1,1);
+            if (models.active && !overview) effects.render(d,models,field,texture,borders.coast.sea);
         }
         // Procedural road and river fallback when the model pack is missing.
         if (ready && shared) {

@@ -15,9 +15,14 @@ Output particle(float4 slot,float2 uv,float4 site,float field,float2 basis) {
     float row=slot.x*poseTime.x;
     float variant=floor(frac(site.w/64)*8);
     float phase=frac(slot.x*.618034+variant*.381966);
+#ifdef WORLD_EFFECT
+    float age=poseTime.y-slot.z;
+    float seed=slot.w+phase*79;
+#else
     float clock=poseTime.w*slot.y+phase-slot.z;
     float age=frac(clock)*(4096/slot.y);
     float seed=slot.w+phase*79+frac(floor(clock)/slot.y)*503;
+#endif
     Output o=(Output)0;
     float4 random = noise4(seed)-.5;
     float4 life = emitterData(row,6);
@@ -66,6 +71,19 @@ Output particle(float4 slot,float2 uv,float4 site,float field,float2 basis) {
     float3 fade = emitterData(row,7).xyz;
     float2 growth = saturate(float2(age,duration-age)/max(fade.xy,.00001));
     float radius = max(0,life.z+random.y*life.w)*min(growth.x,growth.y);
+#ifdef WORLD_EFFECT
+    float2 motion=emitterData(row,139).xy;
+    [branch] if (motion.x) {
+        float f=31*saturate((motion.y ? slot.z : poseTime.y)/slot.y);
+        float a=140+3*floor(f),b=min(233,a+3);
+        float4 right=lerp(emitterData(row,a),emitterData(row,b),frac(f));
+        float4 up=lerp(emitterData(row,a+1),emitterData(row,b+1),frac(f));
+        float4 front=lerp(emitterData(row,a+2),emitterData(row,b+2),frac(f));
+        float4 localPoint=float4(at,1);
+        at=float3(dot(right,localPoint),dot(up,localPoint),dot(front,localPoint));
+        radius*=length(right.xyz);
+    }
+#endif
     float4 spin = emitterData(row,8);
     float speed = spin.x+jitter.z*spin.y;
     if (z.w && random.w<0) speed = -speed;

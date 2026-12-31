@@ -333,7 +333,7 @@ def onCityAcquired(argsList):
 						iRand = iMaxDamage
 
 					ppUnit.changeDamage(iRand, 0)
-					CyEngine().triggerEffect(GC.getInfoTypeForString("EFFECT_EXPLOSION_CITY"), ppUnit.plot().getPoint())
+					triggerMapEffect(GC.getInfoTypeForString("EFFECT_EXPLOSION_CITY"), ppUnit.plot().getPoint())
 					iDamage += iRand
 
 					if iPlayerAct == iOwnerNew:

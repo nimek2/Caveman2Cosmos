@@ -37,12 +37,18 @@ static bool deferCaptureMessage(int player, const std::wstring& text, int durati
 		MESSAGE_TYPE_INFO, icon, ColorTypes(color), x, y, true, true);
 }
 
+static void triggerMapEffect(int effect,const NiPoint3& point)
+{
+    MapUnits::triggerEffect(effect,point);
+}
+
 void CyGameCoreUtilsPythonInterface()
 {
 	OutputDebugString("Python Extension Module - CyGameCoreUtilsPythonInterface\n");
 	python::def("initializeTechDiffusionScore", TechDiffusion::initializeScore);
 	python::def("captureMilitaryUnit", captureMilitaryUnit);
 	python::def("deferCaptureMessage", deferCaptureMessage);
+	python::def("triggerMapEffect", triggerMapEffect);
 
 	python::def("cyIntRange", cyIntRange,"int (int iNum, int iLow, int iHigh)");
 	python::def("cyFloatRange", cyFloatRange,"float (float fNum, float fLow, float fHigh)");

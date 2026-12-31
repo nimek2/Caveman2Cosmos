@@ -10,7 +10,7 @@ def controllers(node):
     return [c for c in node.get_controllers() if 0 < c.stop_time-c.start_time < 10000]
 
 
-def motion(art, root, shape, base):
+def motion(art, root, shape, base, once=False):
     # Transform tracks are local to the parent. Restore the city lot origin
     # after sampling the complete chain, including the root's basis.
     chain = [n for n in root.find_chain(shape) if isinstance(n, N.NiAVObject)]
@@ -29,12 +29,28 @@ def motion(art, root, shape, base):
     if not all_tracks:
         return None
     duration = max((c.stop_time-c.start_time)/max(.001, abs(c.frequency)) for c in all_tracks)
-    clock = np.arange(FRAMES) * duration / FRAMES
+    if once:
+        # Independent tracks of one burst have different start/stop times.
+        # Include frame zero and the terminal sample, including its opacity.
+        duration = max(c.stop_time/max(.001, abs(c.frequency)) for c in all_tracks)
+        if not 0 < duration < 10000:
+            return None
+        clock = np.linspace(0, duration, FRAMES)
+    else:
+        clock = np.arange(FRAMES) * duration / FRAMES
     extra = np.zeros((FRAMES, 4))
     extra[:, 2] = 1
     extra[:, 3] = max(1, round(4096 / duration))
 
     def times(c):
+        if once:
+            time = c.frequency*clock + c.phase
+            if int(c.flags) & 6 == 4:  # NiTimeController CYCLE_CLAMP
+                return np.clip(time, c.start_time, c.stop_time)
+            if int(c.flags) & 6 == 2:
+                span = c.stop_time-c.start_time
+                return c.stop_time - abs((time-c.start_time) % (2*span)-span)
+            return c.start_time + (time-c.start_time) % (c.stop_time-c.start_time)
         return c.start_time + (c.frequency*clock + c.phase) % (c.stop_time-c.start_time)
 
     def curve(c):

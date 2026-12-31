@@ -6817,7 +6817,7 @@ void CvUnit::move(CvPlot* pPlot, bool bShow, int travelCost)
 		&& GC.getASyncRand().get(100) < GC.getFeatureInfo(featureType).getEffectProbability())
 		{
 			EffectTypes eEffect = (EffectTypes)GC.getInfoTypeForString(GC.getFeatureInfo(featureType).getEffectType());
-			gDLL->getEngineIFace()->TriggerEffect(eEffect, pPlot->getPoint(), (float)(GC.getASyncRand().get(360)));
+			MapUnits::triggerEffect(eEffect, pPlot->getPoint(), (float)(GC.getASyncRand().get(360)));
 			gDLL->getInterfaceIFace()->playGeneralSound("AS3D_UN_BIRDS_SCATTER", pPlot->getPoint());
 		}
 	}
@@ -8630,7 +8630,7 @@ bool CvUnit::nuke(int iX, int iY, bool bTrap)
 
 			if (GC.getInfoTypeForString("EFFECT_JETFIGHTER_NUKE_EXPLODE") != -1)
 			{
-				gDLL->getEngineIFace()->TriggerEffect((EffectTypes)GC.getInfoTypeForString("EFFECT_JETFIGHTER_NUKE_EXPLODE"), nukePlot->getPoint(), 0);
+				MapUnits::triggerEffect((EffectTypes)GC.getInfoTypeForString("EFFECT_JETFIGHTER_NUKE_EXPLODE"), nukePlot->getPoint(), 0);
 				gDLL->getInterfaceIFace()->playGeneralSound("AS2D_NUKE_EXPLODES", nukePlot->getPoint());
 			}
 		}
@@ -29893,7 +29893,7 @@ void CvUnit::spyNuke(int iX, int iY, bool bCaught)
 	//This is just so the espionage mission makes the cool explosion effect.
 	if (!queued && GC.getInfoTypeForString("EFFECT_ICBM_NUCLEAR_EXPLOSION") != -1)
 	{
-		gDLL->getEngineIFace()->TriggerEffect((EffectTypes)GC.getInfoTypeForString("EFFECT_ICBM_NUCLEAR_EXPLOSION"), pPlot->getPoint(), 0);
+		MapUnits::triggerEffect((EffectTypes)GC.getInfoTypeForString("EFFECT_ICBM_NUCLEAR_EXPLOSION"), pPlot->getPoint(), 0);
 		gDLL->getInterfaceIFace()->playGeneralSound("AS2D_NUKE_EXPLODES", pPlot->getPoint());
 	}
 	pPlot->nukeExplosion(0);

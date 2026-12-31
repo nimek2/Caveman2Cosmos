@@ -335,6 +335,7 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
     surface.borders.lost();
     surface.borders.restart=true;
     surface.cities.lost();
+    surface.effects.clear();
     flags.lost();
     units.reset();
     rings.reset();

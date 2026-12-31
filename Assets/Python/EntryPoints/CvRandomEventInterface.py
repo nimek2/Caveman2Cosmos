@@ -6488,7 +6488,7 @@ def doVolcanoReport(argsList):
 
       if pPlot.isInViewport():
         point = pPlot.getPoint()
-        CyEngine().triggerEffect(GC.getInfoTypeForString('EFFECT_ARTILLERY_SHELL_EXPLODE'), point)
+        triggerMapEffect(GC.getInfoTypeForString('EFFECT_ARTILLERY_SHELL_EXPLODE'), point)
         CyAudioGame().Play3DSound("AS3D_UN_GRENADE_EXPLODE", point.x, point.y, point.z)
 
 

@@ -153,7 +153,7 @@ class WoodlandCycle:
 
 		if plot.isInViewport() and plot.isActiveVisible(GAME.isDebugMode()) and not GC.getActivePlayer().isHumanDisabled():
 			point = plot.getPoint()
-			CyEngine().triggerEffect(GC.getInfoTypeForString('EFFECT_FOREST_FIRE'), point)
+			triggerMapEffect(GC.getInfoTypeForString('EFFECT_FOREST_FIRE'), point)
 			CyAudioGame().Play3DSound("AS3D_FOREST_FIRE", point.x, point.y, point.z)
 
 		for CyUnit in plot.units():

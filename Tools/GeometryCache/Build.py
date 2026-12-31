@@ -54,6 +54,7 @@ def main():
         from MapBorders import compile_borders
         from MapCoast import compile_coast
         from MapCities import compile_cities
+        from MapEffects import compile_effects
         from MapFlags import compile_flags
         mod=a.mod or a.bts/'Mods/Caveman2Cosmos/Assets'
         network=compile_models(a.bts, mod, out/'C2CMapModels.bin')
@@ -63,11 +64,13 @@ def main():
         compile_borders(a.bts, mod, out/'C2CMapBorders.bin')
         compile_coast(a.bts, mod, out/'C2CMapCoast.bin')
         compile_cities(a.bts, mod, out/'C2CMapCities.bin')
+        compile_effects(a.bts, mod, out/'C2CMapEffects.bin')
         compile_flags(a.bts, mod, out/'C2CMapFlags.bin')
     for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('ps_3_0','modelsPS'),
                         ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS'),
                         ('vs_3_0','flagsVS'),('ps_3_0','flagsPS'),
                         ('vs_3_0','flagsNativeVS'),('ps_3_0','flagsNativePS'),
+                        ('vs_3_0','effectsVS'),('ps_3_0','effectsPS'),
                         ('vs_3_0','citiesVS'),('ps_3_0','citiesPS'),
                         ('vs_3_0','coastVS'),('ps_3_0','coastPS'),('vs_3_0','wavesVS'),('ps_3_0','wavesPS')]:
         shader='Map'+name[:-2].capitalize()+'.hlsl'

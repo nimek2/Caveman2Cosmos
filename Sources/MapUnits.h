@@ -24,6 +24,7 @@ namespace MapUnits
     bool holdsBattleCamera();
     void commission(CvUnit& unit,MissionTypes mission);
     bool sabotage(CvUnit* spy,const CvPlot& target,bool nuclear);
+    void triggerEffect(int effect,NiPoint3 position,float angle=0);
     bool deferEffect(int effect,NiPoint3 position,float angle);
     bool deferSound(const char* sound,NiPoint3 position);
     bool deferSound(int id,int type,NiPoint3 position);

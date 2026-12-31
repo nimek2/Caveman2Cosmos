@@ -508,11 +508,26 @@ namespace MapUnits
         return WorldTurn::deferCompletion(new Visual<F>(fn),method);
     }
 
+    void triggerEffect(int effect,NiPoint3 position,float angle)
+    {
+        // Resolve on the presentation thread. A worker still uses the game
+        // bridge, which preserves the event order and the active viewer.
+#if defined(_WIN32) && defined(_M_IX86)
+        if (active() && owner && !WorldTurn::onWorker() && effect>=0 && effect<GC.getNumEffectInfos())
+        {
+            typedef bool (__cdecl *Submit)(const char*,float,float,float,float);
+            static Submit submit=reinterpret_cast<Submit>(GetProcAddress(GetModuleHandleA("d3d9.dll"),"C2CMapEffect1"));
+            if (submit && submit(GC.getEffectInfo(effect).getType(),position.x,position.y,position.z,angle)) return;
+        }
+#endif
+        gDLL->getEngineIFace()->TriggerEffect(effect,position,angle);
+    }
+
     bool deferEffect(int effect,NiPoint3 position,float angle)
     {
         if (!deferVisuals()) return false;
         return queueVisual("CvDLLEngineIFaceBase::TriggerEffect",[=]() {
-            gDLL->getEngineIFace()->TriggerEffect(effect,position,angle);
+            MapUnits::triggerEffect(effect,position,angle);
         });
     }
 
@@ -1186,7 +1201,7 @@ namespace MapUnits
         {
             const int id=GC.getInfoTypeForString(tag,true);
             if (id>=0 && id<GC.getNumEffectInfos() && !strcmp(GC.getEffectInfo(id).getType(),tag))
-                gDLL->getEngineIFace()->TriggerEffect(EffectTypes(id),position,angle);
+                MapUnits::triggerEffect(EffectTypes(id),position,angle);
         }
     }
 
@@ -1202,7 +1217,7 @@ namespace MapUnits
         {
             const EntityEventTypes event=GC.getMissionInfo(MISSION_BOMBARD).getEntityEvent();
             if (event>=0 && GC.getEntityEventInfo(event).getEffectTypeCount())
-                gDLL->getEngineIFace()->TriggerEffect(GC.getEntityEventInfo(event).getEffectType(),pos,0);
+                MapUnits::triggerEffect(GC.getEntityEventInfo(event).getEffectType(),pos,0);
             playCue("AS3D_UN_CITY_EXPLOSION",pos,0);
         }
     }
@@ -1417,7 +1432,7 @@ namespace MapUnits
                     {
                         const EffectTypes effect=GC.getEntityEventInfo(event).getEffectType();
                         if (effect>=0 && effect<GC.getNumEffectInfos())
-                            gDLL->getEngineIFace()->TriggerEffect(effect,p.bombardTarget->getPoint(),0);
+                            MapUnits::triggerEffect(effect,p.bombardTarget->getPoint(),0);
                     }
                     p.impact=0;
                 }

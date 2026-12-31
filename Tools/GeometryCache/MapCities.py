@@ -96,9 +96,11 @@ def city_paths(mod):
             yield path, set(), None
 
 
-def building(art, path, root, span):
+def building(art, path, root, span, only=None):
     points, indices = [], []
     for shape in root.get_global_iterator():
+        if only is not None and shape is not only:
+            continue
         if not isinstance(shape, (N.NiTriShape, N.NiTriStrips)) or b'shadow' in shape.name.lower():
             continue
         if shape.flags & 1 and not any(isinstance(c, N.NiVisController) for c in shape.get_controllers()):
@@ -131,7 +133,7 @@ def building(art, path, root, span):
         # its basis and all child transforms in authored model units.
         m = (shape.get_transform(root) * root.get_transform()
              if shape != root else root.get_transform()).as_list()
-        tracks = motion(art, root, shape, m) if span is None else None
+        tracks = motion(art, root, shape, m, once=only is not None) if span is None else None
         first = len(points)
         for i, v in enumerate(d.vertices):
             xyz = [v.x*m[0][j]+v.y*m[1][j]+v.z*m[2][j]+m[3][j]-root.translation.as_list()[j]
@@ -154,7 +156,7 @@ def building(art, path, root, span):
         mx, my = (min(xs)+max(xs))*.5, (min(ys)+max(ys))*.5
         scale = 50*span/(max(xs)-min(xs)) if span and max(xs)>min(xs) else 1.
         points = [((x-mx)*scale, (y-my)*scale, z*scale, *uv) for x,y,z,*uv in points]
-    fx = particles(art, path, root, points, indices) if span is None else 0
+    fx = particles(art, path, root, points, indices) if span is None and only is None else 0
     return art.model(points, indices, fx)
 
 

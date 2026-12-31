@@ -1352,6 +1352,21 @@ namespace LandscapeOverlays
 	// owner. Only use this encoding with a bridge that understands both.
 	typedef bool (__cdecl *BorderBridge)(int first, const DWORD* data, unsigned count);
 	static BorderBridge borders = NULL;
+	static bool allViewBorders = false;
+#if defined(_WIN32) && defined(_M_IX86)
+	// The EXE delay-loads the owner getter. Do not hide owners until its
+	// import actually points to the export used by this DLL.
+	static const BYTE* borderImage = NULL;
+	static FARPROC ownerGetter = NULL;
+	static void resolveBorderReader()
+	{
+		if (borderImage && !memcmp(borderImage + 0x7C2958, &ownerGetter, sizeof(ownerGetter)))
+		{
+			borderReader = borderImage + 0x1FCF09;
+			borderImage = NULL;
+		}
+	}
+#endif
 	typedef void (__cdecl *FogBridge)(bool);
 	static FogBridge plotFog = NULL;
 	typedef bool (__cdecl *ViewBridge)(int, int, float*);
@@ -1366,9 +1381,12 @@ namespace LandscapeOverlays
 
 	static void updateBorders(bool normalView)
 	{
-		if (!borders) return;
+#if defined(_WIN32) && defined(_M_IX86)
+		if (borderImage) resolveBorderReader();
+#endif
+		if (!borders || !borderReader) return;
 		bool active = false;
-		if (!normalView || !layers)
+		if ((!normalView && !allViewBorders) || !layers)
 		{
 			if (gpuBorders) borders(-1, NULL, 0);
 		}
@@ -1393,6 +1411,7 @@ namespace LandscapeOverlays
 		{
 			gpuBorders = active;
 			gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
+			if (allViewBorders) gDLL->getEngineIFace()->SetDirty(GlobeTexture_DIRTY_BIT, true);
 		}
 	}
 	// The bridge publishes its supported art only after a successful GPU
@@ -2111,17 +2130,30 @@ namespace LandscapeOverlays
 		upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface3"));
 		crossingArt = upload != NULL;
 		if (!upload) upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface2"));
-		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? RollingCameraScroll::compatibleImage() : NULL;
+		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? reinterpret_cast<const BYTE*>(GetModuleHandleA(NULL)) : NULL;
 		const BYTE lookup[] = { 0x6A, 0x01, 0x51, 0x8B, 0xC8, 0xFF, 0x15, 0x58, 0x29, 0xBC, 0x00, 0x83, 0xF8, 0xFF };
-		if (image && !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup)))
-			borderReader = image + 0x1FCF09;
+		HMODULE core = GetModuleHandleA("CvGameCoreDLL.dll");
+		ownerGetter = core ? GetProcAddress(core, "?getRevealedOwner@CvPlot@@QBE?AW4PlayerTypes@@W4TeamTypes@@_N@Z") : NULL;
+		if (ownerGetter && size_t(image) == 0x400000
+			&& RollingTerrainMaterials::imageRange(image, image + 0x1FCEFE, sizeof(lookup), RollingTerrainMaterials::codeAccess)
+			&& RollingTerrainMaterials::imageRange(image, image + 0x7C2958, sizeof(ownerGetter), RollingTerrainMaterials::dataAccess)
+			&& !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup)))
+		{
+			borderImage = image;
+			resolveBorderReader();
+		}
 		if (upload && RollingTerrainMaterials::ground) MapCityArt::configure();
 		if (adaptive && upload && RollingTerrainMaterials::ground)
 			terrainView = reinterpret_cast<ViewBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapView1"));
 		if (upload && RollingTerrainMaterials::ground)
 			plotFog = reinterpret_cast<FogBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapFog1"));
-		if (upload && borderReader && RollingTerrainMaterials::ground)
-			borders = reinterpret_cast<BorderBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapBorders1"));
+		if (upload && (borderReader || borderImage) && RollingTerrainMaterials::ground)
+		{
+			HMODULE bridge = GetModuleHandleA("d3d9.dll");
+			borders = reinterpret_cast<BorderBridge>(GetProcAddress(bridge, "C2CMapBorders2"));
+			allViewBorders = borders != NULL;
+			if (!borders) borders = reinterpret_cast<BorderBridge>(GetProcAddress(bridge, "C2CMapBorders1"));
+		}
 #endif
 	}
 

@@ -82,7 +82,7 @@ Partial patches and other mesh types keep their native storage. The original des
 
 The same build with `--bts` produces `C2CMapBorders.bin`. Place it beside the executable with the other caches. Rebuild the set together after changing river models, routes, their XML entries or the border DDS files. The atlas uses the network model IDs in `C2CMapModels.bin`.
 
-AMR uses the active team's revealed owner and visibility in the existing surface mask. The shader reads the four neighbouring owners, chooses the mask for the displayed river variant and places it on the shared terrain grids before native units. Camera movement only submits patch offsets. Fog and ownership changes can update the mask without regenerating model placements. The globe, WorldBuilder and installations without the required caches retain native borders. Minimap ownership still comes from the game.
+AMR uses the active team's revealed owner and visibility in the existing surface mask. The shader reads the four neighbouring owners, chooses the mask for the displayed river variant and places it on the shared terrain grids before native units. Camera movement only submits patch offsets. Fog and ownership changes can update the mask without regenerating model placements. With both DLLs updated, `C2CMapBorders2` keeps the same palette and ownership mask in WorldBuilder and renders borders into the globe texture. Older DLLs retain native borders in those views. Without the required caches the game uses native borders. Minimap ownership still comes from the game.
 
 ## World effects
 

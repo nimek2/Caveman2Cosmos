@@ -7,7 +7,7 @@
 // Reuse the terrain instance stream for water and borders before native units.
 struct MapBorders {
     MapCoast coast;
-    bool active=false,failed=false,restart=false;
+    bool active=false,failed=false,restart=false,allViews=false;
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
     IDirect3DTexture9 *sheets=nullptr,*masks=nullptr,*palette=nullptr;
@@ -18,7 +18,7 @@ struct MapBorders {
         MapModels::release(sheets);
         MapModels::release(masks);
         MapModels::release(palette);
-        active=false;
+        active=allViews=false;
         failed=restart=false;
     }
     ~MapBorders() { lost(); }
@@ -46,7 +46,7 @@ struct MapBorders {
     }
 
     bool render(IDirect3DDevice9* d,GroundGrid& patches,const MapHeights& field,
-                const MapModels& models,IDirect3DTexture9* surface) {
+                const MapModels& models,IDirect3DTexture9* surface,bool overview) {
         const float grid[]={float(models.w),float(models.h),models.scale,coast.sea};
         const float inv[]={1.f/field.tw,1.f/field.th,0,0};
         const float step[]={1.f/models.w,1.f/models.h,(GetTickCount()%4096000)*(.001f/4096),0};
@@ -81,7 +81,8 @@ struct MapBorders {
         d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE,FALSE);
         d->SetRenderState(D3DRS_FOGENABLE,FALSE);
         d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
-        if (coast.batched() && models.wet) {
+        // The overhead ground pass already includes water.
+        if (!overview && coast.batched() && models.wet) {
             if (!coast.draw(d,patches,surface,models.wrap)) coast.groundOnly=true;
             d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
         }
@@ -90,8 +91,8 @@ struct MapBorders {
     }
 
     void finish(IDirect3DDevice9* d,GroundGrid& patches,const MapHeights& field,
-                const MapModels& models,IDirect3DTexture9* surface) {
-        if ((active && !models.objects.network) || !field.terrain || !render(d,patches,field,models,surface)) {
+                const MapModels& models,IDirect3DTexture9* surface,bool overview) {
+        if ((active && !models.objects.network) || !field.terrain || !render(d,patches,field,models,surface,overview)) {
             failed=true;
             coast.groundOnly=true;
         }

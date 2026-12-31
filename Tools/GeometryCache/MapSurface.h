@@ -238,7 +238,8 @@ struct MapSurface {
         if (ready && models.active) {
             models.objects.sea=borders.coast.sea;
             if (!models.render(d,field,overview)) models.active=false;
-            if (patches && !overview && models.active && (borders.active || borders.coast.batched())) borders.finish(d,*patches,field,models,texture);
+            if (patches && models.active && (overview ? borders.active && borders.allViews : borders.active || borders.coast.batched()))
+                borders.finish(d,*patches,field,models,texture,overview);
             if (models.active) cities.render(d,models,field,texture,borders.coast.sea);
             d->SetStreamSourceFreq(0,1);
             d->SetStreamSourceFreq(1,1);

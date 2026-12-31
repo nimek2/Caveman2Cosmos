@@ -391,7 +391,7 @@ extern "C" __declspec(dllexport) void __cdecl C2CMapFog1(bool usePlots) {
 
 // -2 checks the entire rendering path, -1 installs or clears the palette.
 // Non-negative offsets patch owner/visibility changes in the shared mask.
-extern "C" __declspec(dllexport) bool __cdecl C2CMapBorders1(int first,const DWORD* data,UINT count) {
+static bool mapBorders(int first,const DWORD* data,UINT count,bool allViews) {
     Device* d=surfaceDevice;
     if (!d || !enabled) return false;
     Guard guard(d->cs);
@@ -406,7 +406,18 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapBorders1(int first,const DWO
         b.active=false;
         return false;
     }
-    return first==-2 || b.enable(d->actual,data,count);
+    if (first==-2) return true;
+    b.allViews=allViews;
+    return b.enable(d->actual,data,count);
+}
+
+// The original DLL hands the globe and editor back to BtS. Only the new
+// entry point transfers the overhead texture pass along with the main view.
+extern "C" __declspec(dllexport) bool __cdecl C2CMapBorders1(int first,const DWORD* data,UINT count) {
+    return mapBorders(first,data,count,false);
+}
+extern "C" __declspec(dllexport) bool __cdecl C2CMapBorders2(int first,const DWORD* data,UINT count) {
+    return mapBorders(first,data,count,true);
 }
 
 // A null query checks readiness. Resolve XML tags once at map setup and

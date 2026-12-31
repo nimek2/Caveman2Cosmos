@@ -328,10 +328,18 @@ struct PlotCatalog {
         if (goals.count(c.improvement)) search.request("goal:"+c.improvement,Goal);
         auto resource=goals.find(c.bonus);
         if (resource!=goals.end()) {
+            const Rule* goal=resource->second.front();
+            // A plantation already budgets its crop leaves (including the
+            // worked/idle variation). The unplaced resource goal is for a
+            // standalone crop, not twelve more cells on top of that budget.
+            if (c.improvement=="IMPROVEMENT_PLANTATION" && out.improvement &&
+                !goal->number("bPlace",1) && goal->number("bIsPartOfBonus") && search.usable(*goal,Goal)) {
+                out.bonus=true;
+                if (!search.area) search.area=goal->number("iCropArea");
+            }
             // The corn goal is declared on a farm leaf. Without a farm its
             // area still controls the resource, but no house is requested.
-            const Rule* goal=resource->second.front();
-            if (goal->number("iCropAreaMultiplier") && search.usable(*goal,Goal)) {
+            else if (goal->number("iCropAreaMultiplier") && search.usable(*goal,Goal)) {
                 search.area+=c.yields*goal->number("iCropAreaMultiplier");
                 search.twist=-strtof(goal->get("fTwist"),nullptr);
                 out.bonus=goal->number("bIsPartOfBonus")!=0;

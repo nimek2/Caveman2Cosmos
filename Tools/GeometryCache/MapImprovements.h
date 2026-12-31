@@ -146,7 +146,9 @@ struct Improvements {
                 }
                 if (!layout.primary) return 0;
             }
-            combined=layout.bonus && !layout.pieces.empty();
+            // A plantation can consume a bPlace=0 bonus without producing
+            // any leaves. Do not add the standalone wild resource NIF.
+            combined=layout.bonus && (!layout.pieces.empty() || c.improvement=="IMPROVEMENT_PLANTATION");
         }
         const auto& layout=site.layout;
         const auto& farm=site.farm;

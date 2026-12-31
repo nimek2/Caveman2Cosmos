@@ -1976,6 +1976,13 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 		owner.AI_changeNumAIUnits(AI_getUnitAIType(), -1);
 		AI_killed(); // Update AI counts for this unit
 
+		// Detached mission actors can outlive the unit. Cycling may be
+		// disabled and IsSelected() on the retired entity is not authoritative.
+		if (MapUnits::active() && getOwner()==GC.getGame().getActivePlayer()
+		&& gDLL->getInterfaceIFace()->getHeadSelectedUnit()==this)
+		{
+			gDLL->getInterfaceIFace()->removeFromSelectionList(this);
+		}
 		setCommander(false);
 		setCommodore(false);
 		setXY(INVALID_PLOT_COORD, INVALID_PLOT_COORD, true);
@@ -11559,7 +11566,7 @@ bool CvUnit::espionage(EspionageMissionTypes eMission, int iData)
 			// If it died in the mission (e.g. - nuke and blew itself up) then nothing else needs doing
 			if (!isDelayedDeath())
 			{
-				if (plot()->isActiveVisible(false)
+				if (!results.spyAction && plot()->isActiveVisible(false)
 					&& !MapUnits::perform(*this,MISSION_ESPIONAGE,&GC.getEspionageMissionInfo(eMission)))
 				{
 					NotifyEntity(MISSION_ESPIONAGE);
@@ -29869,6 +29876,7 @@ void CvUnit::spyNuke(int iX, int iY, bool bCaught)
 	else szBuffer = worldTurnText("TXT_KEY_MISC_NUKE_UNKNOWN", GET_PLAYER(pPlot->getOwner()).getNameKey());
 
 
+	const bool queued = MapUnits::sabotage(this, *pPlot, true);
 	for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
 	{
 		if (GET_PLAYER((PlayerTypes)iI).isAlive())
@@ -29882,7 +29890,7 @@ void CvUnit::spyNuke(int iX, int iY, bool bCaught)
 	}
 
 	//This is just so the espionage mission makes the cool explosion effect.
-	if (GC.getInfoTypeForString("EFFECT_ICBM_NUCLEAR_EXPLOSION") != -1)
+	if (!queued && GC.getInfoTypeForString("EFFECT_ICBM_NUCLEAR_EXPLOSION") != -1)
 	{
 		gDLL->getEngineIFace()->TriggerEffect((EffectTypes)GC.getInfoTypeForString("EFFECT_ICBM_NUCLEAR_EXPLOSION"), pPlot->getPoint(), 0);
 		gDLL->getInterfaceIFace()->playGeneralSound("AS2D_NUKE_EXPLODES", pPlot->getPoint());

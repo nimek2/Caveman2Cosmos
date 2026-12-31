@@ -148,6 +148,7 @@ namespace MapUnits
         CvTalkingHeadMessage message;
     };
     typedef std::vector<Notice> Notices;
+    enum Blast { NonePending, Sabotage, Nuclear };
     struct Presentation {
         Notices results;
         PlayerTypes player;
@@ -162,6 +163,7 @@ namespace MapUnits
         const CvPlot* destination;
         const CvPlot* bombardTarget;
         unsigned bombardTime,impact;
+        Blast blast;
         bool advancing,captured,gesture;
     };
     static std::list<Presentation> presentations;
@@ -218,7 +220,7 @@ namespace MapUnits
         const Presentation* clip;
         PlayerTypes player;
         int id;
-        bool opportunity=false;
+        bool opportunity=false,spyAction=false;
         // Localization is a synchronous engine call too. Send the two name
         // keys with the shot and format the notices on the graphics thread.
         bool deferFire()
@@ -289,8 +291,11 @@ namespace MapUnits
                      InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on)
     {
         Results* scope=active() ? collecting : (WorldTurn::onWorker() ? workerResults : NULL);
+        const bool detonation=scope && scope->spyAction && type==MESSAGE_TYPE_MAJOR_EVENT
+            && sound && !strcmp(sound,"AS2D_NUKE_EXPLODES");
+        if (detonation) sound=NULL; // The blast has its own positional sound.
         if (!scope || player!=GC.getGame().getActivePlayer()
-            || (type!=MESSAGE_TYPE_INFO && type!=MESSAGE_TYPE_DISPLAY_ONLY && type!=MESSAGE_TYPE_MINOR_EVENT))
+            || (type!=MESSAGE_TYPE_INFO && type!=MESSAGE_TYPE_DISPLAY_ONLY && type!=MESSAGE_TYPE_MINOR_EVENT && !detonation))
             return false;
         Notice n={player,force,CvTalkingHeadMessage(GC.getGame().getGameTurn(),length,text.c_str(),
             sound ? sound : "",type,icon ? icon : "",color,x,y,off,on)};
@@ -1106,6 +1111,23 @@ namespace MapUnits
         }
     }
 
+    static void detonate(Blast blast,const CvPlot& plot)
+    {
+        const NiPoint3 pos=plot.getPoint();
+        if (blast==Nuclear)
+        {
+            playCue("EFFECT_ICBM_NUCLEAR_EXPLOSION",pos,0);
+            playCue("AS3D_UN_ICBM_BOMB_EXPLODE",pos,0);
+        }
+        else
+        {
+            const EntityEventTypes event=GC.getMissionInfo(MISSION_BOMBARD).getEntityEvent();
+            if (event>=0 && GC.getEntityEventInfo(event).getEffectTypeCount())
+                gDLL->getEngineIFace()->TriggerEffect(GC.getEntityEventInfo(event).getEffectType(),pos,0);
+            playCue("AS3D_UN_CITY_EXPLOSION",pos,0);
+        }
+    }
+
     static bool submitAction(Presentation& p,const CvViewport& view,bool* noClip=NULL)
     {
         const UnitMotion::Tile tile={p.plot,p.x,p.y,p.actor.ground};
@@ -1126,6 +1148,26 @@ namespace MapUnits
         if (result==UnitMotion::Loading) p.retry=GetTickCount()+100;
         if (result!=UnitMotion::Started) return result==UnitMotion::Loading;
         p.cues.assign(cues,cues+std::min(events.count,128u));
+        if (p.category==2 && p.blast!=NonePending) p.impact=p.duration/2;
+        if (p.category==17)
+        {
+            // Some rigs repeat the explosion key on consecutive frames.
+            // Replace only the blast, retaining the fuse, torch and footsteps.
+            bool sounded=false;
+            unsigned impact=0;
+            for (auto& cue:p.cues)
+            {
+                const bool burst=!strcmp(cue.tag,"EFFECT_SPY_SABOTAGE");
+                const bool sound=!strcmp(cue.tag,"AS3D_UN_EXPLOSION");
+                if (!burst && !sound) continue;
+                if (!impact) impact=cue.milliseconds;
+                if (p.blast==Nuclear || (sound && sounded)) cue.tag[0]=0;
+                if (sound) sounded=true;
+                if (burst && p.blast==Sabotage) p.blast=NonePending;
+            }
+            if (p.blast!=NonePending)
+                p.impact=impact ? impact : p.duration*4/5;
+        }
         if (p.bombardTarget)
         {
             p.duration=q.milliseconds;
@@ -1152,7 +1194,7 @@ namespace MapUnits
         return true;
     }
 
-    static bool perform(CvUnit& u,MissionTypes type,const CvEspionageMissionInfo* spy=NULL)
+    static bool perform(CvUnit& u,MissionTypes type,const CvEspionageMissionInfo* spy=NULL,Blast blast=NonePending)
     {
         if (!active() || !action || !owner || type<0 || type==MISSION_DAMAGE || type==MISSION_IDLE
             || type==MISSION_MULTI_SELECT || type>=GC.getNumMissionInfos()
@@ -1163,7 +1205,7 @@ namespace MapUnits
         if (type==MISSION_ESPIONAGE)
         {
             if (!spy) return false;
-            const bool damage=spy->isDestroyImprovement() || spy->getDestroyBuildingCostFactor()>0
+            const bool damage=spy->isNuke() || spy->isDestroyImprovement() || spy->getDestroyBuildingCostFactor()>0
                 || spy->getDestroyProductionCostFactor()>0 || spy->getDestroyProjectCostFactor()>0
                 || spy->getDestroyUnitCostFactor()>0 || spy->getCityPoisonWaterCounter()>0
                 || spy->getCityUnhappinessCounter()>0 || spy->getCityRevoltCounter()>0
@@ -1186,6 +1228,7 @@ namespace MapUnits
         p.player=u.getOwner(); p.id=u.getID(); p.plot=u.plot();
         p.x=p.plot->getViewportX(); p.y=p.plot->getViewportY();
         p.category=category;
+        p.blast=blast;
         p.requested=GetTickCount();
         p.start=p.duration=p.next=0;
         const int count=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(u);
@@ -1198,12 +1241,37 @@ namespace MapUnits
             presentations.pop_back();
             // An absent KF needs neither a detached actor nor a native timer.
             // Real renderer failures still go through NotifyEntity.
-            if (noClip) accepted(u);
+            if (noClip)
+            {
+                accepted(u);
+                if (blast!=NonePending) detonate(blast,*u.plot());
+            }
             return noClip;
         }
         Results::attach(p);
         detach(u);
         return true;
+    }
+
+    // Submit before a nuclear spy can be removed by the simulation.
+    bool sabotage(CvUnit* spy,const CvPlot& target,bool nuclear)
+    {
+        if (!spy || !runAhead() || !collecting || collecting->player!=spy->getOwner()
+            || collecting->id!=spy->getID()) return false;
+        const Blast blast=nuclear ? Nuclear : Sabotage;
+        // Interception on the way out has already started surrender.
+        // Keep its actor and synchronize the successful hit with that clip.
+        for (auto& p:presentations)
+            if (&p==collecting->clip && p.category==2 && p.plot==&target)
+            {
+                p.blast=blast;
+                p.impact=p.duration/2;
+                collecting->spyAction=true;
+                return true;
+            }
+        if (!spy->getGroup() || spy->plot()!=&target || presenting(*spy)) return false;
+        collecting->spyAction=perform(*spy,MISSION_SABOTAGE,NULL,blast);
+        return collecting->spyAction;
     }
 
     static bool advanceAfterBattle(CvUnit& u,Presentation& p);
@@ -1234,15 +1302,21 @@ namespace MapUnits
                     ++it;
                     continue;
                 }
+                if (p.blast!=NonePending) detonate(p.blast,*p.plot);
                 show=false;
             }
             if (show)
             {
                 const DWORD elapsed=now-p.start;
+                if (p.blast!=NonePending && elapsed>=p.impact)
+                {
+                    detonate(p.blast,*p.plot);
+                    p.blast=NonePending;
+                }
                 while (p.next<p.cues.size() && p.cues[p.next].milliseconds<=elapsed)
                 {
                     const UnitMotion::Cue& cue=p.cues[p.next++];
-                    if (elapsed-cue.milliseconds>250) continue;
+                    if (!cue.tag[0] || elapsed-cue.milliseconds>250) continue;
                     NiPoint3 pos=p.plot->getPoint();
                     pos.x+=cue.x*GC.getPLOT_SIZE();
                     pos.y+=cue.y*GC.getPLOT_SIZE();

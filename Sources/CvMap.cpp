@@ -2146,6 +2146,12 @@ void CvMap::read(FDataStreamBase* pStream)
 		for (int iI = 0; iI < numPlots(); iI++)
 		{
 			m_pMapPlots[iI].read(pStream, hasSharedFoundValues ? m_sharedFoundValues : NULL, true);
+			// Legacy saves contain complete rows. Reuse the first plot's values
+			// as the same map-owned template used by newer saves.
+			if (iI == 0 && !wrapper.usesSharedFoundValues())
+			{
+				hasSharedFoundValues = m_pMapPlots[iI].foundValuesForSave(m_sharedFoundValues) != NULL;
+			}
 		}
 	}
 
@@ -2202,12 +2208,13 @@ void CvMap::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvMap", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonus);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvMap", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonusOnLand);
 
+	unsigned int foundBuffer[MAX_PLAYERS];
 	const unsigned int* sharedFoundValues = NULL;
 	if (wrapper.usesSharedFoundValues())
 	{
 		if (numPlots() > 0)
 		{
-			sharedFoundValues = m_pMapPlots[0].foundValuesForSave();
+			sharedFoundValues = m_pMapPlots[0].foundValuesForSave(foundBuffer);
 		}
 		const bool hasSharedFoundValues = sharedFoundValues != NULL;
 		WRAPPER_WRITE_DECORATED(wrapper, "CvMap", hasSharedFoundValues, "hasSharedFoundValues");

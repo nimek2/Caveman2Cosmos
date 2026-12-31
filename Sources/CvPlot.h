@@ -1012,7 +1012,7 @@ public:
 	DllExport bool shouldDisplayBridge(CvPlot* pToPlot, PlayerTypes ePlayer) const;
 	DllExport bool checkLateEra() const;
 
-	const unsigned int* foundValuesForSave() const { return m_aiFoundValue; }
+	const unsigned int* foundValuesForSave(unsigned int* buffer) const;
 	void read(FDataStreamBase* pStream, unsigned int* sharedFoundValues);
 	void read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, bool freshlyConstructed);
 	void write(FDataStreamBase* pStream, const unsigned int* sharedFoundValues);
@@ -1110,7 +1110,7 @@ protected:
 	bst::array<short, NUM_YIELD_TYPES> m_aExtraYield;
 	std::vector<std::pair<PlayerTypes,int> > m_aiCulture;
 	std::vector<PlotTeamVisibilityIntensity> m_aPlotTeamVisibilityIntensity;
-	unsigned int* m_aiFoundValue;
+	unsigned int* m_aiFoundValue; // Shared map array or privately owned packed scores.
 	void releaseFoundValues();
 	char* m_aiPlayerCityRadiusCount;
 	int* m_aiPlotGroup; // IDs - keep as int

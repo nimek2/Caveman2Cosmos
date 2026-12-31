@@ -9805,6 +9805,172 @@ void CvPlot::changeCulture(PlayerTypes eIndex, int iChange, bool bUpdate)
 	}
 }
 
+namespace PlotFoundValues
+{
+	// Private rows contain a bitmap of occupied groups of 32 players. Each
+	// group has two masks, then the nonzero scores in player order. A player
+	// in neither mask has a known score of zero. NULL means all zeros.
+	typedef unsigned int Word;
+	enum { Groups = (MAX_PLAYERS + 31) / 32, Header = (Groups + 31) / 32 };
+
+	static inline Word bit(int index)
+	{
+		return 1U << (index % 32);
+	}
+
+	static inline int count(Word mask)
+	{
+		int n = 0;
+		while (mask)
+		{
+			mask &= mask - 1;
+			++n;
+		}
+		return n;
+	}
+
+	static inline bool present(const Word* row, int group)
+	{
+		return (row[group / 32] & bit(group)) != 0;
+	}
+
+	static Word* findGroup(Word* row, int group)
+	{
+		if (!row || !present(row, group))
+		{
+			return NULL;
+		}
+		Word* p = row + Header;
+		for (int g = 0; g < group; ++g)
+		{
+			if (present(row, g))
+			{
+				p += 2 + count(p[1]);
+			}
+		}
+		return p;
+	}
+
+	static Word get(Word* row, int player)
+	{
+		const Word* p = findGroup(row, player / 32);
+		if (!p)
+		{
+			return 0;
+		}
+		const Word flag = bit(player);
+		if (p[0] & flag)
+		{
+			return INVALID_FOUND_VALUE;
+		}
+		return (p[1] & flag) ? p[2 + count(p[1] & (flag - 1))] : 0;
+	}
+
+	// Only changing the number of groups or stored scores requires a new row.
+	static bool updateInPlace(Word* row, int player, Word value)
+	{
+		Word* p = findGroup(row, player / 32);
+		if (!p)
+		{
+			return value == 0;
+		}
+		const Word flag = bit(player);
+		const bool scored = value != 0 && value != INVALID_FOUND_VALUE;
+		if (scored != ((p[1] & flag) != 0))
+		{
+			return false;
+		}
+		if (scored)
+		{
+			p[2 + count(p[1] & (flag - 1))] = value;
+		}
+		else
+		{
+			const Word invalid = value == 0 ? p[0] & ~flag : p[0] | flag;
+			if (!invalid && !p[1])
+			{
+				return false;
+			}
+			p[0] = invalid;
+		}
+		return true;
+	}
+
+	static Word* pack(const Word* values)
+	{
+		Word packed[Header + 2 * Groups + MAX_PLAYERS];
+		std::fill(packed, packed + Header, 0U);
+		Word* end = packed + Header;
+		for (int g = 0; g < Groups; ++g)
+		{
+			Word invalid = 0, scored = 0;
+			int n = 0;
+			for (int i = 32 * g; i < 32 * (g + 1) && i < MAX_PLAYERS; ++i)
+			{
+				if (values[i] == INVALID_FOUND_VALUE)
+				{
+					invalid |= bit(i);
+				}
+				else if (values[i])
+				{
+					scored |= bit(i);
+					end[2 + n++] = values[i];
+				}
+			}
+			if (invalid || scored)
+			{
+				packed[g / 32] |= bit(g);
+				end[0] = invalid;
+				end[1] = scored;
+				end += 2 + n;
+			}
+		}
+		if (end == packed + Header)
+		{
+			return NULL;
+		}
+		Word* row = new Word[end - packed];
+		std::copy(packed, end, row);
+		return row;
+	}
+
+	static void unpack(const Word* row, Word* values)
+	{
+		std::fill_n(values, MAX_PLAYERS, 0U);
+		const Word* p = row + Header;
+		for (int g = 0; g < Groups; ++g)
+		{
+			if (!present(row, g))
+			{
+				continue;
+			}
+			const Word invalid = *p++;
+			const Word scored = *p++;
+			for (int i = 32 * g; i < 32 * (g + 1) && i < MAX_PLAYERS; ++i)
+			{
+				if (invalid & bit(i))
+				{
+					values[i] = INVALID_FOUND_VALUE;
+				}
+				else if (scored & bit(i))
+				{
+					values[i] = *p++;
+				}
+			}
+		}
+	}
+}
+
+const unsigned int* CvPlot::foundValuesForSave(unsigned int* buffer) const
+{
+	if (!m_aiFoundValue || m_foundValuesShared)
+	{
+		return m_aiFoundValue;
+	}
+	PlotFoundValues::unpack(m_aiFoundValue, buffer);
+	return buffer;
+}
+
 int CvPlot::getFoundValue(PlayerTypes eIndex)
 {
 	FASSERT_BOUNDS(0, MAX_PLAYERS, eIndex);
@@ -9814,17 +9980,18 @@ int CvPlot::getFoundValue(PlayerTypes eIndex)
 		return 0;
 	}
 
-	// Note - m_aiFoundValue is scaled by a factor of 10 to prevent wrapping since it's only a short (extra policing is present on the set)
-	if (m_aiFoundValue[eIndex] == INVALID_FOUND_VALUE)
+	int value = m_foundValuesShared ? m_aiFoundValue[eIndex] : PlotFoundValues::get(m_aiFoundValue, eIndex);
+	if (value == INVALID_FOUND_VALUE)
 	{
-		setFoundValue(eIndex, GET_PLAYER(eIndex).AI_foundValue(getX(), getY(), -1, true));
+		value = GET_PLAYER(eIndex).AI_foundValue(getX(), getY(), -1, true);
+		setFoundValue(eIndex, value);
 
-		if (area()->hasBestFoundValue(eIndex) && (int) m_aiFoundValue[eIndex] > area()->getBestFoundValue(eIndex))
+		if (area()->hasBestFoundValue(eIndex) && value > area()->getBestFoundValue(eIndex))
 		{
-			area()->setBestFoundValue(eIndex, m_aiFoundValue[eIndex]);
+			area()->setBestFoundValue(eIndex, value);
 		}
 	}
-	return m_aiFoundValue[eIndex];
+	return value;
 }
 
 
@@ -9871,26 +10038,29 @@ void CvPlot::setFoundValue(PlayerTypes eIndex, int iNewValue)
 	FASSERT_NOT_NEGATIVE(iNewValue);
 
 	const unsigned int value = static_cast<unsigned int>(iNewValue);
-	if (m_aiFoundValue == NULL)
+	if (m_foundValuesShared ? m_aiFoundValue[eIndex] == value
+		: PlotFoundValues::updateInPlace(m_aiFoundValue, eIndex, value))
 	{
-		if (value == 0)
-		{
-			return;
-		}
-		m_aiFoundValue = new unsigned int[MAX_PLAYERS]();
+		return;
 	}
-	else if (m_foundValuesShared)
+
+	unsigned int values[MAX_PLAYERS];
+	if (m_foundValuesShared)
 	{
-		if (m_aiFoundValue[eIndex] == value)
-		{
-			return;
-		}
-		unsigned int* ownValues = new unsigned int[MAX_PLAYERS];
-		std::copy(m_aiFoundValue, m_aiFoundValue + MAX_PLAYERS, ownValues);
-		m_aiFoundValue = ownValues;
-		m_foundValuesShared = false;
+		std::copy(m_aiFoundValue, m_aiFoundValue + MAX_PLAYERS, values);
 	}
-	m_aiFoundValue[eIndex] = value;
+	else if (m_aiFoundValue)
+	{
+		PlotFoundValues::unpack(m_aiFoundValue, values);
+	}
+	else
+	{
+		std::fill_n(values, MAX_PLAYERS, 0U);
+	}
+	values[eIndex] = value;
+	unsigned int* next = PlotFoundValues::pack(values);
+	releaseFoundValues();
+	m_aiFoundValue = next;
 }
 
 
@@ -12672,8 +12842,9 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &hasOverride, "hasFoundValuesOverride");
 		if (hasOverride)
 		{
-			m_aiFoundValue = new unsigned int[MAX_PLAYERS]();
-			WRAPPER_READ_ARRAY(wrapper, "CvPlot", MAX_PLAYERS, m_aiFoundValue);
+			unsigned int values[MAX_PLAYERS] = {};
+			WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", MAX_PLAYERS, values, "m_aiFoundValue");
+			m_aiFoundValue = PlotFoundValues::pack(values);
 		}
 		else if (sharedFoundValues != NULL)
 		{
@@ -12696,8 +12867,17 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 		}
 		if (cFoundValuesPresent > 0)
 		{
-			m_aiFoundValue = new unsigned int[MAX_PLAYERS]();
-			WRAPPER_READ_ARRAY(wrapper, "CvPlot", cFoundValuesPresent, m_aiFoundValue);
+			unsigned int values[MAX_PLAYERS] = {};
+			WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", cFoundValuesPresent, values, "m_aiFoundValue");
+			if (sharedFoundValues && std::equal(values, values + MAX_PLAYERS, sharedFoundValues))
+			{
+				m_aiFoundValue = sharedFoundValues;
+				m_foundValuesShared = true;
+			}
+			else
+			{
+				m_aiFoundValue = PlotFoundValues::pack(values);
+			}
 		}
 	}
 
@@ -13361,9 +13541,11 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", MAX_PLAYERS, buffer, "m_aiCulture");
 	}
 
+	unsigned int foundBuffer[MAX_PLAYERS];
+	const unsigned int* foundValues = foundValuesForSave(foundBuffer);
 	if (wrapper.usesSharedFoundValues())
 	{
-		if (m_aiFoundValue == NULL)
+		if (foundValues == NULL)
 		{
 			if (sharedFoundValues != NULL)
 			{
@@ -13371,20 +13553,20 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 			}
 		}
 		else if (sharedFoundValues == NULL ||
-			!std::equal(m_aiFoundValue, m_aiFoundValue + MAX_PLAYERS, sharedFoundValues))
+			!std::equal(foundValues, foundValues + MAX_PLAYERS, sharedFoundValues))
 		{
 			WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", true, "hasFoundValuesOverride");
-			WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_PLAYERS, m_aiFoundValue);
+			WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", MAX_PLAYERS, foundValues, "m_aiFoundValue");
 		}
 	}
-	else if (NULL == m_aiFoundValue)
+	else if (NULL == foundValues)
 	{
 		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cFoundValuesPresent");
 	}
 	else
 	{
 		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_PLAYERS, "cFoundValuesPresent");
-		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_PLAYERS, m_aiFoundValue);
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", MAX_PLAYERS, foundValues, "m_aiFoundValue");
 	}
 
 	if (!packedOptional)

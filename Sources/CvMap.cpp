@@ -47,6 +47,7 @@
 #include "CvSelectionGroup.h"
 #include "CvUnitAI.h"
 #include "CvViewport.h"
+#include "MapUnits.h"
 #include "RoadConnectivity.h"
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLEntityIFaceBase.h"
@@ -2595,7 +2596,8 @@ void CvMap::toggleCitiesDisplay()
 	m_bCitiesDisplayed = !m_bCitiesDisplayed;
 
 	gDLL->getInterfaceIFace()->clearSelectedCities();
-	for (int iI = 0; iI < MAX_PLAYERS; ++iI)
+	if (MapUnits::exclusive()) MapCityArt::display(m_bCitiesDisplayed);
+	else for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 	{
 		const CvPlayer& kPlayer = GET_PLAYER((PlayerTypes) iI);
 		if (kPlayer.isAlive())

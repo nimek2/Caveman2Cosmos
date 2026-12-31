@@ -72,7 +72,17 @@ bool PlotRefresh::deferMinimap(CvPlot& plot,int color){
 }
 void CvPlotPaging::cancelWorldRefresh(CvPlot& plot,unsigned layers){if(!WorldTurn::pending()&&!WorldTurn::inSimulation())worldRefresh.remove(&plot,layers);}
 bool CvPlotPaging::deferWorldTerrain(int x,int y,bool heights,bool textures){
- if(!worldRefreshEnabled()||!WorldTurn::continuous()||!WorldTurn::inSimulation())return false;
+ // Even single turns must send terrain edits to the presentation thread.
+ if(!WorldTurn::inSimulation())return false;
+ if(MapUnits::exclusive()){
+  const CvViewport* view=GC.getCurrentViewport();
+  if(!view||!GC.IsGraphicsInitialized())return true;
+  refreshGeneration();
+  CvPlot* p=view->plot(x,y);
+  if(p&&p->isInViewport())worldRefresh.add(p,PlotRefresh::TERRAIN|(heights?PlotRefresh::HEIGHTS:0)|(textures?PlotRefresh::TEXTURES:0));
+  return true;
+ }
+ if(!worldRefreshEnabled()||!WorldTurn::continuous())return false;
  CvPlot* p=GC.getCurrentViewport()->plot(x,y);if(!p)return false;
  const bool deferred=deferWorldRefresh(*p,PlotRefresh::TERRAIN|(heights?PlotRefresh::HEIGHTS:0)|(textures?PlotRefresh::TEXTURES:0));
  if(deferred&&p->isInViewport()){

@@ -16,6 +16,7 @@
 #include "Win32.h"
 #include "CvPlotPaging.h"
 #include "CvViewport.h"
+#include "MapUnits.h"
 #include "GraphicsPagingWindow.h"
 #include "DynamicViewportOptions.h"
 #include "Win32.h"

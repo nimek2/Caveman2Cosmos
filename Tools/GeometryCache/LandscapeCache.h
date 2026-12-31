@@ -93,6 +93,8 @@ namespace LandscapeCache {
     static constexpr UINT nativeNew=0x8f4345,nativeDelete=0x8f46b0;
 #include "LandscapeMeshes.h"
     namespace Grid {
+        // Ownership survives a failed GPU build. Only active grids can draw.
+        static bool exclusive=false;
         static bool active=false;
         static BYTE* scene=nullptr;
         static void clear() {
@@ -105,7 +107,7 @@ namespace LandscapeCache {
     // The optional patch and render-object slots start null. Do not
     // populate or register them in the spatial index in AMR scenes.
     static bool __fastcall skipPatches(const void* land) {
-        if (!Grid::active || !Grid::scene || *reinterpret_cast<void**>(Grid::scene+4)!=land) return false;
+        if (!Grid::scene || *reinterpret_cast<void**>(Grid::scene+4)!=land) return false;
         *reinterpret_cast<BYTE*>(0xc87560)=0;
         return true;
     }
@@ -123,19 +125,23 @@ namespace LandscapeCache {
         }
     }
 
-    // The current world camera is passed separately from the object list.
-    // Render before the engine sorts/draws units. Wrapped views have their
-    // own translated cameras, even if no other objects happen to be visible.
-    static void __fastcall drawCamera(BYTE* manager,const BYTE* camera);
+    // Mixed mode draws alongside BtS. For a renderer-owned world the
+    // dispatcher already drew all copies, so skip secondary queues.
+    static bool __fastcall drawCamera(BYTE* manager,const BYTE* camera);
     __declspec(naked) static void renderCamera() {
         __asm {
             push eax
             mov ecx,eax
             mov edx,[esp+8]
             call drawCamera
+            test al,al
             pop eax
+            jnz handled
             mov edx,0x45d530
             jmp edx
+        handled:
+            // Skip the native world-object queue, including on a missed draw.
+            ret 16
         }
     }
 
@@ -306,16 +312,27 @@ namespace LandscapeCache {
     static bool prepareGround(BYTE* scene);
     static void __stdcall buildTerrain(BYTE* scene) {
         Grid::active=enabled && prepareGround(scene);
-        Grid::scene=Grid::active ? scene : nullptr;
+        Grid::scene=Grid::active || Grid::exclusive ? scene : nullptr;
         if (Grid::active) return;
+        if (Grid::exclusive) {
+            OutputDebugStringA("C2C: FastGPU terrain unavailable, skipping map geometry.\n");
+            return;
+        }
         reinterpret_cast<void (__stdcall*)(BYTE*)>(composeTerrain)(scene);
     }
     // This tile-art query is private to the native crest builder. Never
     // change isWater for terrain, resources, the simulation or picking.
     static bool coastReady();
     static int __stdcall coastMask(int x,int y) {
-        if (coastReady()) return 0;
+        if (Grid::exclusive || coastReady()) return 0;
         return reinterpret_cast<int (__stdcall*)(int,int)>(0x477ec0)(x,y);
+    }
+    static bool waterReleaseCompatible(const BYTE* image) {
+        return matchesCode(image,0x477127,
+                "\x8b\x73\x10\x57\x33\xff\x3b\xf7\x74\x12\x56\xe8\x89\x5e\x05\x00\x56\xe8\x79\xd5\x47\x00\x83\xc4\x04\x89\x7b\x10") &&
+            matchesCode(image,0x4ccfc0,"\x64\xa1\x00\x00\x00\x00\x6a\xff") &&
+            matchesCode(image,0x8f46b6,"\xff\x25\x08\xc4\xa9\x00") &&
+            imageRange(image,reinterpret_cast<const void*>(0xa9c408),sizeof(void*),dataRead);
     }
     static bool waterEnabled() {
         // Check the release sequence and the live RENDER_WATER lookup before
@@ -323,9 +340,7 @@ namespace LandscapeCache {
         const BYTE* image=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
         if (!imageRange(image,reinterpret_cast<const void*>(0xbc195c),sizeof(void*),dataRead) ||
             !imageRange(image,reinterpret_cast<const void*>(0xbc1aac),sizeof(void*),dataRead) ||
-            !imageRange(image,reinterpret_cast<const void*>(0x4ccfc0),1,codeAccess) ||
-            !matchesCode(image,0x47712d,
-                "\x3b\xf7\x74\x12\x56\xe8\x89\x5e\x05\x00\x56\xe8\x79\xd5\x47\x00\x83\xc4\x04\x89\x7b\x10") ||
+            !waterReleaseCompatible(image) ||
             !matchesCode(image,0x4cd077,
                 "\x68\x7c\xce\xc9\x00\xff\x15\x5c\x19\xbc\x00\x8b\xc8\xff\x15\xac\x1a\xbc\x00")) return false;
         using Globals=void* (__cdecl*)();
@@ -339,7 +354,7 @@ namespace LandscapeCache {
     // tick and the shader parameter provider already accept an empty slot.
     // On a rebuild dispose of an existing node exactly as the scene does.
     static bool __fastcall replaceWater(BYTE* scene) {
-        if (!coastReady()) return false;
+        if (!(Grid::exclusive && scene==Grid::scene) && !coastReady()) return false;
         void*& node=*reinterpret_cast<void**>(scene+0x10);
         if (node) {
             reinterpret_cast<void (__stdcall*)(void*)>(0x4ccfc0)(node);
@@ -417,7 +432,16 @@ namespace LandscapeCache {
 
     template<size_t S,size_t P>
     static bool redirectSites(const BYTE* image,const Site (&group)[S],const UINT (&pages)[P]) {
-        for (const Site& s:group) if (!s.matches(image)) return false;
+        for (const Site& s:group) {
+            if (!s.matches(image)) return false;
+            // A rel32 can straddle two pages. Never leave a partially
+            // redirected group if the page list omits either one.
+            for (UINT byte:{s.address+1,s.address+4}) {
+                bool covered=false;
+                for (UINT page:pages) if (byte-page<pageBytes) covered=true;
+                if (!covered) return false;
+            }
+        }
         DWORD previous[_countof(pages)];
         UINT n=0;
         for (;n<_countof(pages);++n) {
@@ -457,6 +481,187 @@ namespace LandscapeCache {
             !matchesCode(image,0x45d530,"\x83\xec\x10\x8b\x88\xcc\x00\x00\x00\x8b\x44\x24\x1c")) return false;
         constexpr UINT pages[]={0x45d000,0x469000,0x46a000,0x48c000,0x4d3000};
         static const bool hooked=redirectSites(image,cameraSites,pages);
+        return hooked;
+    }
+
+    // The six world camera passes collect objects before submitting the
+    // corresponding queue. Skip only these queries on the owned scene tree.
+    // Other users of the spatial index (including picking) are untouched.
+    template<UINT target>
+    static void __fastcall collectVisible(void* tree,void*,void* planes,void* list,void* mask,void* filter) {
+        if (Grid::exclusive && Grid::scene) {
+            const BYTE* manager=*reinterpret_cast<BYTE**>(0xc8733c);
+            if (manager && *reinterpret_cast<BYTE* const*>(manager+0x8c)==Grid::scene) {
+                auto root=*reinterpret_cast<void** const*>(manager+0x3c);
+                if (root && *root==tree) return;
+            }
+        }
+        using Collect=void (__thiscall*)(void*,void*,void*,void*,void*);
+        reinterpret_cast<Collect>(target)(tree,planes,list,mask,filter);
+    }
+
+    namespace Grid {
+        // Scene + 8 is also used by plot edits and teardown. Leave its
+        // constructed, empty bank in place. Both native update loops check
+        // the patch count, but the color queue and its consumer index the
+        // array directly. Gate those by the bank itself across scene changes.
+        __declspec(naked) static void createOverlay() {
+            __asm {
+                cmp byte ptr [exclusive],0
+                jne emptyBank
+                mov eax,0x49af10
+                jmp eax
+            emptyBank:
+                ret 8
+            }
+        }
+        __declspec(naked) static void queueOverlay() {
+            __asm {
+                mov edx,[esp+4]
+                cmp dword ptr [edx+18h],0
+                je emptyBank
+                mov edx,0x49b160
+                jmp edx
+            emptyBank:
+                ret 14h
+            }
+        }
+        static void __stdcall updateOverlay(const UINT* bank,UINT pass) {
+            if (!bank[6]) return;
+            reinterpret_cast<void (__stdcall*)(const UINT*,UINT)>(0x49b350)(bank,pass);
+        }
+    }
+
+    // The selection update hook hides an existing ring, but the constructor
+    // also loads the NIF and a clone. Take the owner's existing null path
+    // before allocation when the GPU already owns selection.
+    static void* __cdecl selectionOwner(UINT size) {
+        if (Grid::exclusive) return nullptr;
+        return reinterpret_cast<void* (__cdecl*)(UINT)>(0x8f4320)(size);
+    }
+
+    namespace Grid {
+        // BtS allocates a globe even on a flat map. Keep its controller,
+        // but skip both the geometry rebuild callback and the initial build
+        // of the two hemispheres, polar caps and render targets.
+        __declspec(naked) static void registerGlobe() {
+            __asm {
+                cmp byte ptr [exclusive],0
+                jne skip
+                mov ecx,0x495890
+                jmp ecx
+            skip:
+                ret
+            }
+        }
+        // The zoom controller still needs the radius at the fader's
+        // reference curvature. Derive it from our circumference, without
+        // sampling vertices of the native polar mesh.
+        static void __fastcall setRadius(BYTE* globe) {
+            auto* north=*reinterpret_cast<BYTE**>(globe+0x14);
+            const float curvature=*reinterpret_cast<const float*>(0xc87384);
+            if (north && width && curvature>0 && curvature<=1)
+                *reinterpret_cast<float*>(north+0x14)=width*plotSize/(6.2831853f*curvature);
+        }
+        __declspec(naked) static void createGlobe() {
+            __asm {
+                cmp byte ptr [exclusive],0
+                jne skip
+                mov ecx,0x466200
+                jmp ecx
+            skip:
+                mov ecx,eax
+                call setRadius
+                xor eax,eax
+                ret
+            }
+        }
+    }
+
+    static bool installExclusive(const BYTE* image) {
+        constexpr UINT visible=0x45db70,overview=0x4d4090;
+        static const Site queries[]={
+            {0x4661b2,0x495890,"\x46\x00\x89\x5c\x24\x14","\x8b\xc5\xe8\x42\x00\x00\x00",UINT(Grid::registerGlobe)},
+            {0x4661b9,0x466200,"\xd9\xf6\x02\x00\x8b\xc5","\x8b\x4c\x24\x18\x5f\x5e\x8b",UINT(Grid::createGlobe)},
+            {0x458577,0x8f4320,"\x40\x6a\x04\x89\x7d\x6c","\x83\xc4\x04\x89\x44\x24\x24",UINT(selectionOwner)},
+            {0x476bca,0x49af10,"\x52\x8b\xf0\x89\x45\x08","\x8b\x4c\x24\x10\x5f\x5e\x5d",UINT(Grid::createOverlay)},
+            {0x4d787b,0x49b160,"\x52\x50\x8b\x44\x24\x20","\xc2\x14\x00\xcc\xcc\xcc\xcc",UINT(Grid::queueOverlay)},
+            {0x4e5d99,0x49b160,"\x8b\x44\x24\x18\x51\x52","\xc2\x10\x00\xcc\xcc\xcc\xcc",UINT(Grid::queueOverlay)},
+            {0x4e5e3c,0x49b160,"\x08\x51\x8d\x44\x24\x18","\x5e\x83\xc4\x10\xc2\x18\x00",UINT(Grid::queueOverlay)},
+            {0x4687b3,0x49b350,"\xc0\x74\x08\x6a\x00\x50","\x8b\x47\x10\x85\xc0\x5f\x74",UINT(Grid::updateOverlay)},
+            {0x468cde,0x49b350,"\xc0\x74\x08\x6a\x00\x50","\x8b\x47\x10\x85\xc0\x5f\x74",UINT(Grid::updateOverlay)},
+            {0x477705,0x49b350,"\x85\xc0\x74\x07\x53\x50","\x8b\x47\x10\x85\xc0\x74\x06",UINT(Grid::updateOverlay)},
+            {0x4d3f06,0x49b350,"\x3b\xc5\x74\x07\x55\x50","\x8b\x43\x10\x3b\xc5\x74\x06",UINT(Grid::updateOverlay)},
+            {0x4d402f,0x49b350,"\x3b\xc5\x74\x07\x55\x50","\x8b\x47\x10\x3b\xc5\x74\x06",UINT(Grid::updateOverlay)},
+            {0x45d133,visible,"\x50\x8d\x44\x24\x7c\x50","\x8b\x56\x44\x8b\x4e\x48\x8b",UINT(collectVisible<visible>)},
+            {0x469237,visible,"\x24\xc8\x01\x00\x00\x52","\xf6\x05\x54\x8a\xbe\x00\x02",UINT(collectVisible<visible>)},
+            {0x46a043,visible,"\x24\xc8\x00\x00\x00\x50","\x8d\x4c\x24\x18\x51\x57\xe8",UINT(collectVisible<visible>)},
+            {0x48c1d4,visible,"\x24\xb0\x01\x00\x00\x50","\x8b\x4c\x24\x5c\x8b\x54\x24",UINT(collectVisible<visible>)},
+            {0x48c57f,visible,"\xfe\xff\xff\x51\x8b\x0e","\x8b\x55\xc8\x8b\x45\xc4\x52",UINT(collectVisible<visible>)},
+            {0x4d3f82,overview,"\x4c\x24\x44\x51\x8b\x0f","\x8b\x54\x24\x30\x8b\x44\x24",UINT(collectVisible<overview>)}
+        };
+        // Validate both collector ABIs, the scene and root lookups and the
+        // empty-range return used by renderCamera before switching ownership.
+        const char entry[]="\x51\x53\x8b\x5c\x24\x14\x56\x8b\x74\x24\x10\x57\x8b\xf9\x8b\x07";
+        const char leave[]="\x5f\x5e\x5b\x59\xc2\x10\x00";
+        if (!imageRange(image,reinterpret_cast<const void*>(0xc8733c),sizeof(void*),dataRead) ||
+            !matchesCode(image,0x4d7740,"\xa1\x3c\x73\xc8\x00\x8b\x80\x8c\x00\x00\x00\x85\xc0") ||
+            !matchesCode(image,0x45d0cc,"\x8b\x46\x3c") ||
+            !matchesCode(image,0x45d11a,"\x8b\x4c\x24\x0c\x8b\x09") ||
+            !matchesCode(image,visible,entry) || !matchesCode(image,overview,entry) ||
+            !matchesCode(image,0x45dc22,leave) || !matchesCode(image,0x4d4146,leave) ||
+            !matchesCode(image,0x45d53d,"\x3b\x44\x24\x20\x53\x55\x8b\x6c\x24\x1c\x89\x4c\x24\x1c\x8b\xd8\x0f\x84\xbe\x00\x00\x00") ||
+            !matchesCode(image,0x45d611,"\x5d\x5b\x83\xc4\x10\xc2\x10\x00") ||
+            !matchesCode(image,0x476ba9,"\x50\xe8\x41\x41\x02\x00\xeb\x02") ||
+            !matchesCode(image,0x49ad11,"\x33\xdb\xc7\x07\xd4\x84\xae\x00\x89\x5e") ||
+            !matchesCode(image,0x49ad26,"\x89\x5f\x38\x89\x5f\x3c\x89\x5f\x40\xc6\x44\x24\x1c\x01\x89\x5f\x18\x89\x5f\x1c\x89\x5f\x20\x89\x5f\x24\x89\x5f\x28\x89\x5f\x2c\x89\x5f\x30\x89\x5f\x14") ||
+            !matchesCode(image,0x49af10,"\x6a\xff\x68\x0b\xfd\xa3\x00\x64\xa1\x00\x00\x00\x00") ||
+            !matchesCode(image,0x49af28,"\x8b\x44\x24\x28\x89\x46\x1c") ||
+            !matchesCode(image,0x49af52,"\x89\x46\x30\x0f\xaf\xc1\x89\x46\x18") ||
+            !matchesCode(image,0x49b11a,"\x83\xc4\x24\xc2\x08\x00") ||
+            !matchesCode(image,0x49b120,"\x55\x8b\x6c\x24\x14\x56\x33\xf6\x39\x73\x18\x7e\x27") ||
+            !matchesCode(image,0x49b160,"\x55\x8b\x6c\x24\x08\x56\x57\x6a\x20\x8b\xf0\xe8\xb0\x91\x45\x00") ||
+            !matchesCode(image,0x49b203,"\xc2\x14\x00") ||
+            !matchesCode(image,0x49b210,"\xc2\x14\x00") ||
+            !matchesCode(image,0x49b220,"\x83\xec\x24\x8b\x46\x38\x3b\x46\x3c\x89\x44\x24\x04\x0f\x84\x08\x01\x00\x00") ||
+            !matchesCode(image,0x49b350,"\x6a\xff\x68\x38\x52\xa4\x00\x64\xa1\x00\x00\x00\x00") ||
+            !matchesCode(image,0x49b9d6,"\x83\xc4\x4c\xc2\x08\x00") ||
+            !matchesCode(image,0x49ae87,"\x33\xff\x39\x6e\x18\x7e\x21") ||
+            !matchesCode(image,0x4583f7,"\x33\xdb") ||
+            !matchesCode(image,0x458583,"\x3b\xc3\xc7\x44\x24\x40\x04\x00\x00\x00\x74\x0e\x8b\xd8\xe8\x7a\xf8\x1a\x00\x33\xdb\x83\xce\xff\xeb\x02\x33\xc0\x89\x74\x24\x40\x6a\x14\x89\x45\x7c") ||
+            !matchesCode(image,0x607e10,"\x6a\xff\x68\x0b\xfd\xa3\x00\x64\xa1\x00\x00\x00\x00") ||
+            !matchesCode(image,0x607e45,"\x56\xe8\x05\x58\xff\xff\xc7\x06\xc4\x6e\xb0\x00\x89\x7e\x74\x89\x7e\x78") ||
+            !matchesCode(image,0x607e72,"\x89\x0b\x8b\x01\xff\x50\x18") ||
+            !matchesCode(image,0x607ad0,"\x83\xec\x0c\x53\x56\x8b\xf1\xf6\x46\x1c\x01\x57\x0f\x85\x35\x01\x00\x00\x8b\x3d\xf0\x19\xbc\x00\x83\x4e\x1c\x01\x6a\x00\x6a\x01\x6a\x00\x68\xe0\x99\xca\x00\xff\xd7") ||
+            !matchesCode(image,0x8f4320,"\x56\x8b\x74\x24\x08\xeb\x11\x56") ||
+            !imageRange(image,reinterpret_cast<const void*>(0xb06ec4+0x18),sizeof(UINT),dataRead) ||
+            *reinterpret_cast<const UINT*>(0xb06ec4+0x18)!=0x607ad0 ||
+            !matchesCode(image,0x46619a,"\xe8\x21\x18\xfe\xff\x83\xc0\x30\x8d\x54\x24\x10\xc7\x44\x24\x10\xb0\x5e\x46\x00\x89\x5c\x24\x14") ||
+            !matchesCode(image,0x495890,"\x51\x56\x57\x8b\xf8\x8b\x77\x04\x85\xf6") ||
+            !matchesCode(image,0x4958d5,"\x5f\x5e\x59\xc3") ||
+            !matchesCode(image,0x4958e8,"\x5b\x5f\x5e\x59\xc3") ||
+            !matchesCode(image,0x465eb0,"\x51\xa1\x3c\x73\xc8\x00\x56\x8b\xb0\x98\x00\x00\x00\x8b\x4e\x08") ||
+            !matchesCode(image,0x466200,"\x56\x8b\xf0\x57\x8b\xbe\x08\x01\x00\x00\x85\xff\x74\x24") ||
+            !matchesCode(image,0x466232,"\x6a\x00\x56\xe8\x36\x00\x00\x00\x56\xe8\xa0\x16\x00\x00") ||
+            !matchesCode(image,0x466262,"\x5f\x33\xc0\x09\x32\x5e\xc3") ||
+            !matchesCode(image,0x466270,"\x55\x8b\xec\x83\xe4\xf8\x6a\xff\x68\xd0\xe4\xa4\x00") ||
+            !matchesCode(image,0x4666bf,"\x57\x89\x37\x89\x47\x04\xc6\x47\x08\x01\xe8\x22\x78\xfe\xff\x8b\xcf\xe8\x0b\x73\xfe\xff\xe8\x46\x74\xfe\xff") ||
+            !matchesCode(image,0x4666e0,"\x57\x89\x37\x89\x47\x04\xc6\x47\x08\x00\xe8\x01\x78\xfe\xff\x8b\xcf\xe8\xea\x72\xfe\xff\xe8\x25\x74\xfe\xff") ||
+            !matchesCode(image,0x44df16,"\x68\xa0\x80\xc9\x00\xff\x15\xf0\x19\xbc\x00\x8b\xc8") ||
+            !matchesCode(image,0x4678e0,"\x64\xa1\x00\x00\x00\x00\x6a\xff\x68\x1c\x01\xa5\x00") ||
+            !matchesCode(image,0x465f1a,"\x8b\x6c\x24\x20\x33\xdb\x56\xc7\x45\x00\xf4\x6b\xae\x00") ||
+            !matchesCode(image,0x4660c1,"\xe8\x0a\x60\xfe\xff\xeb\x02\x33\xc0\xc6\x44\x24\x20\x0a\x6a\x50\x89\x45\x14") ||
+            !matchesCode(image,0x44c0e6,"\x8b\x44\x24\x14\x33\xc9\x89\x08\x89\x48\x04\xc6\x40\x08\x01\x88\x48\x10\xc7\x40\x14\x00\x00\x80\xbf") ||
+            !matchesCode(image,0x44e12d,"\x8b\x45\x04\x8b\x0d\x84\x73\xc8\x00\x8b\x50\x18\x51\x89\x54\x24\x20\xe8\x0d\x2a\x00\x00") ||
+            !matchesCode(image,0x44e18a,"\xe8\x31\xef\xff\xff\x8b\x44\x24\x1c\x8b\x54\x24\x18\x50\x8b\x45\x04\x89\x55\x14\xe8\xad\x29\x00\x00") ||
+            !matchesCode(image,0x429f12,"\x8b\x15\x3c\x73\xc8\x00\x8b\x9a\x98\x00\x00\x00\x8d\x44\x24\x3f\xe8\x69\x16\x04\x00") ||
+            !matchesCode(image,0x429f43,"\x8b\x88\x98\x00\x00\x00\xd9\x85\x14\x02\x00\x00\x8b\x51\x14") ||
+            !matchesCode(image,0x429f8e,"\xd8\x7a\x14\xe9\x9f\x03\x00\x00") ||
+            !imageRange(image,reinterpret_cast<const void*>(0xc87384),sizeof(float),dataRead) ||
+            !waterReleaseCompatible(image)) return false;
+        constexpr UINT pages[]={0x45d000,0x469000,0x46a000,0x48c000,0x4d3000,
+            0x458000,0x466000,0x468000,0x476000,0x477000,0x4d4000,0x4d7000,0x4e5000};
+        static const bool hooked=redirectSites(image,queries,pages);
         return hooked;
     }
 

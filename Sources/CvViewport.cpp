@@ -1423,7 +1423,7 @@ namespace LandscapeOverlays
 		}
 	}
 	// The bridge publishes its supported art only after a successful GPU
-	// upload. Unknown art and installations without the pack stay native.
+	// upload. Only mixed rendering can pass unsupported art back to BtS.
 	typedef unsigned (__cdecl *ObjectArt)(const char*, int, const DWORD*, unsigned);
 	static ObjectArt objectArt = NULL;
 	typedef unsigned (__cdecl *ImprovementArt)(int, int, const char*, const char*, const char*,
@@ -1454,7 +1454,7 @@ namespace LandscapeOverlays
 	static TeamTypes surfaceTeam = NO_TEAM;
 	static bool surfaceDebug = false;
 
-	bool surfaceRivers() { return (layers & 1) != 0; }
+	bool surfaceRivers() { return MapUnits::exclusive() || (layers & 1) != 0; }
 
 	// Visibility and remembered routes can change while the simulation is
 	// on a worker. Batch edits until the next render update.
@@ -1465,6 +1465,7 @@ namespace LandscapeOverlays
 
 	bool ownsModels(const CvPlot& plot)
 	{
+		if (MapUnits::exclusive()) return true;
 		if (!artReady || !improvementsReady || (layers & 3) != 3) return false;
 		const unsigned i = GC.getMap().plotNum(plot.getX(), plot.getY());
 		return i/32 < nativeArt.size() && !(nativeArt[i/32] & (1u << (i%32)));
@@ -1475,7 +1476,7 @@ namespace LandscapeOverlays
 		return unsigned(type) < routeStyles.size() ? routeStyles[type] : 0;
 	}
 
-	bool surfaceRoute(RouteTypes type) { return (layers & 2) && routeStyle(type); }
+	bool surfaceRoute(RouteTypes type) { return MapUnits::exclusive() || ((layers & 2) && routeStyle(type)); }
 
 	void invalidateSurface(const CvPlot& plot, bool heights)
 	{
@@ -1506,7 +1507,7 @@ namespace LandscapeOverlays
 
 	bool surfaceTileArt(const CvPlot& plot)
 	{
-		if (artReady && featureId(plot)) return true;
+		if (MapUnits::exclusive() || (artReady && featureId(plot))) return true;
 		// Only a river pass with floodplain textures can own the bank mask.
 		if ((layers & 4) && riverArt(plot)) return true;
 		if (artReady) return false;
@@ -1518,6 +1519,7 @@ namespace LandscapeOverlays
 
 	bool surfaceImprovement(const CvPlot& plot)
 	{
+		if (MapUnits::exclusive()) return true;
 		if (!artReady || !improvementsReady) return false;
 		const unsigned i = GC.getMap().plotNum(plot.getX(), plot.getY());
 		return i < objects.size() && (objects[i] & ownedImprovement);
@@ -1664,6 +1666,18 @@ namespace LandscapeOverlays
 		native = (route != NO_ROUTE && !routeStyle(route))
 			|| (type != NO_BONUS && !surfaceBonus(type))
 			|| (improvement != NO_IMPROVEMENT && !(placed & 1));
+		if (MapUnits::exclusive())
+		{
+			if (route != NO_ROUTE && !routeStyle(route))
+				MapUnits::missing("route", GC.getRouteInfo(route).getType(), &plot);
+			if (type != NO_BONUS && !surfaceBonus(type))
+				MapUnits::missing("bonus", GC.getBonusInfo(type).getType(), &plot);
+			if (improvement != NO_IMPROVEMENT && !(placed & 1))
+				MapUnits::missing("improvement", GC.getImprovementInfo(improvement).getType(), &plot);
+			if (plot.getFeatureType() != NO_FEATURE && !featureId(plot) && !riverArt(plot))
+				MapUnits::missing("feature", GC.getFeatureInfo(plot.getFeatureType()).getType(), &plot);
+			native = false;
+		}
 		const DWORD id = surfaceBonus(type) && !(placed & 2) ? bonuses[type] : 0;
 		return ((placed & 1) ? ownedImprovement : 0) | featureId(plot) | (id << 8) | (improved << 16) | (worked << 17)
 			| (plot.isCity() << 18) | ((plot.getRevealedImprovementType(team, true)!=NO_IMPROVEMENT) << 19);
@@ -1758,7 +1772,7 @@ namespace LandscapeOverlays
 		{
 			MapMarkers::reset();
 			improvementPlacements.clear();
-			cityRows.assign(enabled() && ready && MapCityArt::persistent() ? map.getGridHeight() : 0, std::vector<int>());
+			cityRows.assign(!MapUnits::exclusive() && enabled() && ready && MapCityArt::persistent() ? map.getGridHeight() : 0, std::vector<int>());
 			prepareRoutes();
 			artReady = ready;
 			if (artReady) prepareArt();
@@ -1835,7 +1849,7 @@ namespace LandscapeOverlays
 					const bool transfer = ((objects[i] ^ next) & ownedImprovement) != 0;
 					if (objects[i] != next) maskOnly = false;
 					objects[i] = next;
-					if (!handover && transfer && !outsideModels(plot))
+					if (!MapUnits::exclusive() && !handover && transfer && !outsideModels(plot))
 					{
 						CvPlot* changedPlot = map.plotByIndex(i);
 						changedPlot->releasePlotBuilder();
@@ -1855,13 +1869,18 @@ namespace LandscapeOverlays
 		const unsigned old = layers;
 		layers = upload(map.getGridWidth(), map.getGridHeight(), GC.getPLOT_SIZE(),
 			map.isWrapX() | (map.isWrapY() << 1) | (InterlockedExchange(&heightsDirty, 0) << 2), &cells[0]);
+		// The first object upload also publishes the floodplain capability.
+		// Reporting within objectCell would flag supported river art too early.
+		if (artReady && layers && !(layers & 4) && MapUnits::exclusive())
+			MapUnits::missing("terrain layer", "floodplains", NULL);
 		if (!layers) MapCityArt::reset();
 		else
 			for (size_t i = 0; i < cityUpdates.size(); ++i) MapCityArt::refresh(*cityUpdates[i]);
 		if (layers) MapCityArt::updateWalls(map);
 		if (artReady && (!layers || !objectArt(NULL, -1, &objects[0], objects.size())))
 			artReady = false;
-		if (old != layers || handover || ready != artReady)
+		// No native tile, river or builder was created in exclusive mode.
+		if (!MapUnits::exclusive() && (old != layers || handover || ready != artReady))
 		{
 			clearSavedModels();
 			for (int i = 0; i < map.numPlots(); ++i)
@@ -1885,6 +1904,15 @@ namespace LandscapeOverlays
 			&& RollingTerrainMaterials::ground(NULL, x, y))
 		{
 			if (heights) engine->RebuildPlot(x, y, true, false);
+			return;
+		}
+		if (MapUnits::exclusive())
+		{
+			// Serial simulation can bypass the worker's engine facade.
+			if (CvPlotPaging::deferWorldTerrain(x, y, heights, textures)) return;
+			// Height updates still supply picking, even with no native scene.
+			if (heights) engine->RebuildPlot(x, y, true, false);
+			if (textures) MapUnits::missing("terrain update", "ground", &plot);
 			return;
 		}
 		if (textures && upload && DynamicViewportOptions::fastTerrainRedraw()
@@ -2050,7 +2078,7 @@ namespace LandscapeOverlays
 
 	bool outsideUnitModels(const CvPlot& plot)
 	{
-		return outsideModels(plot) && GC.getENABLE_DYNAMIC_UNIT_ENTITIES();
+		return !MapUnits::exclusive() && outsideModels(plot) && GC.getENABLE_DYNAMIC_UNIT_ENTITIES();
 	}
 
 	void deferUnitRelease(const CvUnit& unit)
@@ -2177,6 +2205,11 @@ namespace LandscapeOverlays
 			allViewBorders = borders != NULL;
 			if (allViewBorders) terrainGlobe = reinterpret_cast<GlobeBridge>(GetProcAddress(bridge, "C2CMapGlobe1"));
 			if (terrainGlobe) MapMarkers::configure(bridge);
+			// Both renderers must be available before retiring any BtS scene.
+			MapUnits::requireGPU(units && terrainGlobe && GetProcAddress(bridge, "C2CMapMarkers1") && MapCityArt::persistent()
+				&& objectArt && improvementArt && plotFog && crossingArt
+				&& GetProcAddress(bridge, "C2CMapFlags1") && GetProcAddress(bridge, "C2CMapCityEffects1")
+				&& GetProcAddress(bridge, "C2CMapWall1") && GetProcAddress(bridge, "C2CMapEffect1"));
 			if (!borders) borders = reinterpret_cast<BorderBridge>(GetProcAddress(bridge, "C2CMapBorders1"));
 		}
 #endif
@@ -2244,10 +2277,14 @@ namespace LandscapeOverlays
 		const CvViewport* view = map.getCurrentViewport();
 		if (!view) return;
 		updateSurface(map);
-		const bool all = gDLL->GetWorldBuilderMode()
-			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
+		const bool all = !MapUnits::exclusive() && (gDLL->GetWorldBuilderMode()
+			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW);
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
 		updateBorders(!all && !globe);
+		// The first complete mask creates the object catalogue with the
+		// borders. Publish the matching placements before this frame draws.
+		if (MapUnits::exclusive() && layers && !artReady && objectArt(NULL, -1, NULL, 0))
+			updateSurface(map);
 		if (terrainGlobe)
 		{
 			// A rolling window does not contain the whole planet. Only claim a
@@ -2276,14 +2313,16 @@ namespace LandscapeOverlays
 		if (all) MapCityArt::display(false);
 		// Special views, fading exploration and the city screen can deliberately
 		// shade a visible plot differently from the active team visibility.
-		if (plotFog) plotFog(layers && !all && !globe && !surfaceDebug
+		if (plotFog) plotFog(MapUnits::exclusive() || (layers && !all && !globe && !surfaceDebug
 			&& !gDLL->getInterfaceIFace()->isCityScreenUp() && !gDLL->getInterfaceIFace()->isBareMapMode()
-			&& !GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY));
-		// Only AMR should page entities and limit the active area.
-		if (!enabled())
+			&& !GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY)));
+		// All placements and city layouts are resident. No native scene
+		// remains to page, rebuild or repopulate when the camera moves.
+		if (MapUnits::exclusive() || !enabled())
 		{
 			current = view;
-			MapCityArt::display(!all && !globe);
+			full = MapUnits::exclusive();
+			MapCityArt::display(!all && !globe && (!full || map.citiesDisplayed()));
 			return;
 		}
 		static int savedTurn = -1;

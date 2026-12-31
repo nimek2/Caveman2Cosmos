@@ -59,40 +59,51 @@ struct UnitMarks {
     struct Point { float x,y,u,v; };
     struct Image {
         UINT w=0,h=0;
-        std::vector<BYTE> pixels;
+        FastArt::Block pixels;
         IDirect3DTexture9* tex=nullptr;
     };
     struct Mark {
         Image* image=nullptr;
-        std::vector<Point> points;
+        FastArt::Block points;
+        UINT count=0;
         IDirect3DVertexBuffer9* vb=nullptr;
         IDirect3DIndexBuffer9* ib=nullptr;
         bool bind(IDirect3DDevice9* d) {
             if (!vb) {
-                const UINT bytes=UINT(points.size()*sizeof(Point));
+                const UINT bytes=count*sizeof(Point);
                 void* dst;
                 if (!bytes || FAILED(d->CreateVertexBuffer(bytes,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vb,nullptr)))
                     return false;
                 if (FAILED(vb->Lock(0,0,&dst,0))) { MapModels::release(vb); return false; }
-                memcpy(dst,points.data(),bytes);
-                vb->Unlock();
+                bool ok=true;
+                if (points) {
+                    FastArt::Reader file;
+                    file.block=points;
+                    ok=file.read(dst,bytes);
+                } else {
+                    // A reusable strip, advanced and faded by the waypoint clock.
+                    auto* p=static_cast<Point*>(dst);
+                    for (int j=0;j<16;++j) for (int corner:{0,1,2,2,1,3})
+                        *p++={0,0,float(corner&1),(j+(corner>>1))/16.f};
+                }
+                if (FAILED(vb->Unlock()) || !ok) { MapModels::release(vb); return false; }
             }
             if (!ib) {
                 void* dst;
-                if (FAILED(d->CreateIndexBuffer(UINT(points.size()*2),D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,
+                if (FAILED(d->CreateIndexBuffer(count*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,
                                                D3DPOOL_DEFAULT,&ib,nullptr))) return false;
                 if (FAILED(ib->Lock(0,0,&dst,0))) { MapModels::release(ib); return false; }
-                for (WORD i=0;i<points.size();++i) static_cast<WORD*>(dst)[i]=i;
+                for (WORD i=0;i<count;++i) static_cast<WORD*>(dst)[i]=i;
                 ib->Unlock();
             }
             auto& img=*image;
             if (!img.tex) {
-                D3DLOCKED_RECT rect;
-                if (FAILED(d->CreateTexture(img.w,img.h,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&img.tex,nullptr))) return false;
-                if (FAILED(img.tex->LockRect(0,&rect,nullptr,0))) { MapModels::release(img.tex); return false; }
-                for (UINT i=0;i<img.h;++i)
-                    memcpy(static_cast<BYTE*>(rect.pBits)+i*rect.Pitch,img.pixels.data()+i*img.w*4,img.w*4);
-                img.tex->UnlockRect(0);
+                MapModels::File file;
+                file.reader.block=img.pixels;
+                if (!file.texture(d,&img.tex,{img.w,img.h,1,D3DFMT_A8R8G8B8})) {
+                    MapModels::release(img.tex);
+                    return false;
+                }
             }
             return SUCCEEDED(d->SetStreamSource(0,vb,0,sizeof(Point))) && SUCCEEDED(d->SetIndices(ib))
                 && SUCCEEDED(d->SetTexture(1,img.tex));
@@ -107,7 +118,7 @@ struct UnitMarks {
     }
     std::map<std::string,Mark> marks;
     std::map<std::string,Image> images;
-    template<class Source> bool load(Source& file) {
+    bool load(FastArt::Reader& file) {
         UINT n;
         if (!file.read(&n,4) || n>4096) return false;
         for (UINT i=0;i<n;++i) {
@@ -116,8 +127,8 @@ struct UnitMarks {
                 meta.w>2048 || meta.h>2048) return false;
             auto& img=images[meta.name];
             img.w=meta.w; img.h=meta.h;
-            img.pixels.resize(4*img.w*img.h);
-            if (!file.read(img.pixels.data(),UINT(img.pixels.size()))) return false;
+            img.pixels=file.take(4*img.w*img.h);
+            if (!img.pixels) return false;
         }
         if (!file.read(&n,4) || n>4096) return false;
         for (UINT i=0;i<n;++i) {
@@ -126,13 +137,9 @@ struct UnitMarks {
                 meta.count>4096 || meta.count%3 || !images.count(meta.tex)) return false;
             auto& m=marks[meta.key];
             m.image=&images[meta.tex];
-            m.points.resize(meta.count);
-            if (meta.count && !file.read(m.points.data(),meta.count*sizeof(Point))) return false;
-            if (!meta.count) {
-                // A reusable strip, advanced and faded by the waypoint clock.
-                for (int j=0;j<16;++j) for (int corner:{0,1,2,2,1,3})
-                    m.points.push_back({0,0,float(corner&1),(j+(corner>>1))/16.f});
-            }
+            m.count=meta.count ? meta.count : 16*6;
+            m.points=file.take(meta.count*sizeof(Point));
+            if (meta.count && !m.points) return false;
         }
         return true;
     }
@@ -144,8 +151,7 @@ struct UnitMarks {
 // The local catalogue is indexed once. Only referenced models enter the
 // default pool. No copy of a mesh or a clip is retained in the x86 heap.
 struct FormationMesh {
-    // Little-endian offsets. Explicit words avoid tail padding on x86.
-    struct Entry { char nif[256], kfm[256]; UINT low,high,bytes; };
+    using Entry=FastArt::UnitEntry;
     struct Header { UINT vertices,indices,rows,grid; float span; };
     // Fall back to the catalogue light until BtS supplies its outdoor
     // directional light. One set of constants is shared by all formations.
@@ -238,7 +244,6 @@ struct FormationMesh {
         FastArt::Block block;
         std::wstring external;
         UnitRequests::Key externalKey;
-        UINT64 offset=0;
         UINT bytes=0,refs=0;
         Group group;
         Header h={};
@@ -394,17 +399,22 @@ struct FormationMesh {
     bool restorePaths=false;
     bool occupied[routeCount]={};
     float step=0;
-    HANDLE file=INVALID_HANDLE_VALUE;
-    UINT used=0,resident=0;
+    bool opened=false;
+    UINT used=0;
+    UINT64 resident=0;
     struct ScaleKey { float distance,value; };
     std::vector<ScaleKey> curve;
     bool failed=false,extended=false;
 
-    ~FormationMesh() {
-        reset();
-        if (file!=INVALID_HANDLE_VALUE) CloseHandle(file);
-    }
+    // One extra instance only. The selection does not enter a plot group
+    // or bind an actor to a route or combat timer.
+    Model* portrait=nullptr;
+    Group portraitGroup;
+    D3DVIEWPORT9 portraitView={};
+
+    ~FormationMesh() { reset(); }
     void reset() {
+        portraitGroup.lost();
         marks.reset();
         fx.reset();
         MapModels::release(markVS); MapModels::release(markPS); MapModels::release(markDecl);
@@ -416,36 +426,38 @@ struct FormationMesh {
         for (auto& pair:catalog) pair.second.reset();
         resident=0;
     }
-    bool read(void* dst,DWORD bytes) {
-        DWORD done=0;
-        return ReadFile(file,dst,bytes,&done,nullptr) && done==bytes;
-    }
     bool open() {
-        if (file!=INVALID_HANDLE_VALUE) return !catalog.empty() || !requests.root.empty();
-        if (!requests.root.empty()) return true;
-        wchar_t path[MAX_PATH];
-        const DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
-        if (!n || n>=MAX_PATH) return false;
-        wchar_t* name=wcsrchr(path,L'\\');
-        if (!name || name-path+14>=MAX_PATH) return false;
-        requests.configure(std::wstring(path,name+1).c_str());
-        wcscpy_s(name+1,MAX_PATH-(name+1-path),L"d3d9.units");
-        file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
-        if (file==INVALID_HANDLE_VALUE) return !requests.root.empty();
+        if (opened) return true;
+        // Only the directory is read here. No view of the catalogue survives
+        // the load, including on device loss or an invalid entry.
+        FastArt::Reader packed;
+        const auto* cache=FastArt::cache();
+        if (cache) {
+            requests.root=cache->unitRoot;
+            packed.block=FastArt::lookup(cache->models,"d3d9.units");
+        } else {
+            const auto root=ArtFiles::folder(nullptr);
+            if (root.empty()) return false;
+            requests.configure(root.c_str());
+            packed.block=FastArt::open(root+L"d3d9.units");
+        }
+        if (!packed.block) {
+            opened=(cache && cache->packedUnits) || !requests.root.empty();
+            return opened;
+        }
         struct { char magic[4]; UINT count; } head;
-        LARGE_INTEGER size;
-        if (!GetFileSizeEx(file,&size) || !read(&head,sizeof(head)) || (memcmp(head.magic,"UNT1",4) && memcmp(head.magic,"UNT2",4))
+        if (!packed.read(&head,sizeof(head)) || (memcmp(head.magic,"UNT1",4) && memcmp(head.magic,"UNT2",4))
             || !head.count || head.count>32768) return false;
         extended=!memcmp(head.magic,"UNT2",4);
         const UINT stride=extended ? sizeof(Entry) : sizeof(Entry)-sizeof(UINT);
         std::vector<BYTE> entries(head.count*stride);
-        if (!read(entries.data(),UINT(entries.size()))) return false;
+        if (!packed.read(entries.data(),UINT(entries.size()))) return false;
         if (extended) {
             UINT keys;
-            if (!read(&keys,sizeof(keys)) || keys>128) return false;
+            if (!packed.read(&keys,sizeof(keys)) || keys>128) return false;
             curve.resize(keys);
-            if (keys && !read(curve.data(),keys*sizeof(ScaleKey))) return false;
-            if (!marks.load(*this)) return false;
+            if (keys && !packed.read(curve.data(),keys*sizeof(ScaleKey))) return false;
+            if (!marks.load(packed)) return false;
             for (UINT i=0;i<keys;++i)
                 if (!(curve[i].value>0) || (i && !(curve[i].distance>curve[i-1].distance))) return false;
         }
@@ -455,18 +467,20 @@ struct FormationMesh {
             if (!extended) { e.bytes=e.high; e.high=0; }
             const UINT64 offset=(UINT64(e.high)<<32)|e.low;
             if (e.nif[255] || e.kfm[255] || e.bytes<sizeof(Header) || e.bytes>8*1024*1024
-                || offset>UINT64(size.QuadPart) || e.bytes>UINT64(size.QuadPart)-offset) {
+                || offset>packed.block.bytes || e.bytes>packed.block.bytes-offset) {
                 catalog.clear();
                 return false;
             }
             Model& m=catalog[{e.nif,e.kfm}];
-            m.offset=offset; m.bytes=e.bytes;
+            m.bytes=e.bytes;
+            m.block=packed.block.slice(offset,e.bytes);
             const std::string key=FormationMesh::path(e.kfm);
-            if (extended && key.size()>4 && key.compare(key.size()-4,4,".kfm")==0 &&
-                key.front()!='/' && key.find(':')==std::string::npos && key.find("..")==std::string::npos)
-                m.kfm=&kfms[key];
+            if (extended && FastArt::validAnimation(key)) m.kfm=&kfms[key];
         }
-        UnitKfm::locate(kfms);
+        if (cache) {
+            for (auto& item:kfms) item.second.block=FastArt::lookup(cache->animations,item.first);
+        } else UnitKfm::locate(kfms);
+        opened=true;
         return true;
     }
     // Workers own immutable inputs only. Plot cookies stay on the presentation
@@ -477,9 +491,7 @@ struct FormationMesh {
         FastArt::Block block,kfm;
         UnitKfm animation;
         std::atomic<bool> done{false};
-        static DWORD WINAPI read(void* ptr) {
-            std::unique_ptr<std::shared_ptr<Preparation>> holder(static_cast<std::shared_ptr<Preparation>*>(ptr));
-            auto& p=**holder;
+        static void prepare(Preparation& p) {
             if (!p.block) p.block=FastArt::open(p.file);
             UnitRequests::Request expected;
             const UINT offset=4+sizeof(expected);
@@ -496,6 +508,12 @@ struct FormationMesh {
                     if (p.animation.decode(data,p.animation.events)) p.animation.loaded=true;
                 }
             }
+        }
+        static DWORD WINAPI read(void* ptr) {
+            std::unique_ptr<std::shared_ptr<Preparation>> holder(static_cast<std::shared_ptr<Preparation>*>(ptr));
+            auto& p=**holder;
+            try { prepare(p); }
+            catch (...) { p.block={}; }
             p.done.store(true,std::memory_order_release);
             return 0;
         }
@@ -519,8 +537,12 @@ struct FormationMesh {
             auto& p=*i->second.job;
             if (!p.done.load(std::memory_order_acquire)) { ++i; continue; }
             if (p.block) install(p);
-            else requests.failed.insert(p.key);
-            // Retry failures too so the game can immediately restore native art.
+            else {
+                requests.failed.insert(p.key);
+                FastArt::missing("invalid formation "+p.key.first+" "+p.key.second);
+            }
+            // Wake waiting plots on either outcome. Only the mixed renderer
+            // may request a native actor after a failed upload.
             requests.ready.insert(i->second.plots.begin(),i->second.plots.end());
             i=preparing.erase(i);
         }
@@ -529,29 +551,62 @@ struct FormationMesh {
     using Directory=std::map<UnitRequests::Key,Model>;
     Directory::iterator resolve(const UnitRequests::Key& key,const void* plot) {
         auto old=catalog.find(key);
-        if (requests.root.empty() || (extended && old!=catalog.end() && !UnitRequests::relocatedSkin(key))) return old;
+        if ((extended && old!=catalog.end() && !UnitRequests::relocatedSkin(key)) ||
+            requests.failed.count(key)) return old;
         // Keep the original mesh usable until the new block has passed validation.
         UnitRequests::Key variant={"#"+key.first,key.second};
         auto it=catalog.find(variant);
         if (it!=catalog.end()) return it;
         auto loading=preparing.find(key);
-        if (loading!=preparing.end() && plot) {
-            loading->second.plots.insert(plot);
-            return old;
+        if (loading!=preparing.end()) {
+            if (plot) {
+                loading->second.plots.insert(plot);
+                return old;
+            }
+            // A live order may reference the same block as a pending plot.
+            // Join that request and let completed() wake the plots as usual.
+            const auto& job=*loading->second.job;
+            if (!FastArt::complete(job.done) || !job.block) return old;
+            install(job);
+            return catalog.find(variant);
         }
-        const auto path=requests.find(key,plot);
-        if (path.empty()) return old;
-        if (FastArt::enabled && plot && loading==preparing.end()) {
+        FastArt::Block block;
+        UnitRequests::Request request;
+        const auto* cache=FastArt::cache();
+        std::wstring path;
+        if (cache && UnitRequests::describe(key,request)) {
+            auto name=UnitRequests::name(request);
+            if (UnitRequests::relocatedSkin(key)) name+=L"-bind2";
+            name+=L".unt";
+            const std::string leaf(name.begin(),name.end());
+            if (cache->packedUnits) block=FastArt::lookup(cache->models,"units/"+leaf);
+            if (!block && cache->looseUnits.count(leaf)) path=cache->unitRoot+name;
+        }
+        // The x64 converter can still publish a block after startup.
+        if (!block && path.empty()) path=requests.find(key,plot);
+        if (path.empty() && !block) return old;
+        if (FastArt::enabled) {
             auto job=std::make_shared<Preparation>();
-            job->file=path; job->key=key; job->kfm=FastArt::find(key.second);
+            job->file=path; job->block=block; job->key=key;
+            if (cache) job->kfm=FastArt::lookup(cache->animations,key.second);
             auto holder=new std::shared_ptr<Preparation>(job);
-            if (FastArt::enqueue(Preparation::read,holder)) {
+            if (!FastArt::enqueue(Preparation::read,holder,!plot)) {
+                delete holder;
+                FastArt::missing("queue "+key.first);
+                return old;
+            }
+            if (plot) {
                 preparing.emplace(key,Pending{job,{plot}});
                 return old;
             }
-            delete holder;
+            // Only a cold live order needs the result in the current frame.
+            // I/O and validation still run on the archive worker.
+            if (!FastArt::complete(job->done)) return old;
+            if (!job->block) { requests.failed.insert(key); return old; }
+            install(*job);
+            return catalog.find(variant);
         }
-        // A live action cannot be deferred until the next viewport update.
+        // Standalone unit rendering without the terrain asset worker.
         HANDLE h=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
         if (h==INVALID_HANDLE_VALUE) return old;
         UINT bytes;
@@ -571,24 +626,25 @@ struct FormationMesh {
         if (resident+m.bytes>budget) {
             for (auto& pair:catalog) {
                 Model& old=pair.second;
-                if (!old.refs && old.vb) {
+                if (!old.refs && old.vb && portrait!=&old) {
                     old.reset();
                     resident-=old.bytes;
                     if (resident+m.bytes<=budget) break;
                 }
             }
         }
-        if (resident+m.bytes>budget) return false;
+        // The old cache limits sized the native fallback window. In a
+        // full world evict idle models first but never reject a live stack
+        // just because other visible stacks have filled that window.
+        if (resident+m.bytes>budget && !LandscapeCache::Grid::exclusive) return false;
         FastArt::Block source=m.block;
-        if (!source) {
-            if (!m.external.empty()) {
-                HANDLE local=CreateFileW(m.external.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
-                if (local==INVALID_HANDLE_VALUE) return false;
-                UINT bytes;
-                if (UnitRequests::header(local,m.externalKey,bytes) && bytes==m.bytes)
-                    source=FastArt::open(local).slice(4+sizeof(UnitRequests::Request),bytes);
-                CloseHandle(local);
-            } else source=FastArt::open(file).slice(m.offset,m.bytes);
+        if (!source && !m.external.empty()) {
+            HANDLE local=CreateFileW(m.external.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if (local==INVALID_HANDLE_VALUE) return false;
+            UINT bytes;
+            if (UnitRequests::header(local,m.externalKey,bytes) && bytes==m.bytes)
+                source=FastArt::open(local).slice(4+sizeof(UnitRequests::Request),bytes);
+            CloseHandle(local);
         }
         FastArt::View data;
         if (!data.map(source) || data.size()<sizeof(Header)) return false;
@@ -674,14 +730,7 @@ struct FormationMesh {
             && SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(unitVS),&vs))
             && SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(unitPS),&ps));
     }
-    static std::string path(const char* raw) {
-        std::string s(raw);
-        for (char& c:s) {
-            if (c=='\\') c='/';
-            if (c>='A' && c<='Z') c+='a'-'A';
-        }
-        return s;
-    }
+    static std::string path(const char* raw) { return FastArt::normal(raw); }
     // Projectile art is resolved by the existing on-demand unit worker.
     // Only the XML description and the compact KF event list live here.
     struct Ammo {
@@ -721,7 +770,7 @@ struct FormationMesh {
         if (!launchers || ammunition.empty()) return;
         const UINT end=events.count;
         UINT launcher=0;
-        for (UINT i=firstCue[0];i<end && used<maximum;++i) {
+        for (UINT i=firstCue[0];i<end && (LandscapeCache::Grid::exclusive || used<maximum);++i) {
             auto& cue=events.cues[i];
             if (cue.tag[0]!='E' || cue.milliseconds>=s.duration) continue;
             // The KF launch node belongs to the firing figure, including
@@ -838,7 +887,7 @@ struct FormationMesh {
     // A stack is published only after all required variants are ready.
     bool build(IDirect3DDevice9* d,Stack& s,const void* owner,UINT count,const char* const* nif,const char* const* kfm,
                const float* sizes,const float* params,const UnitMotion::Actor* actor,const void* plot=nullptr,bool* pending=nullptr) {
-        if (failed || !count || count>32 || count+used>maximum) return false;
+        if (failed || !count || count>32 || (!LandscapeCache::Grid::exclusive && count+used>maximum)) return false;
         if (!decl && !create(d)) { failed=true; return false; }
         s.owner=owner;
         if (actor && (actor->style[0].mechanical&UnitMotion::PromotionReady))
@@ -872,6 +921,8 @@ struct FormationMesh {
                 const UnitRequests::Key key={(air ? "@air/" : "")+path(nif[i]),path(kfm[i] ? kfm[i] : "")};
                 auto it=resolve(key,plot);
                 if (it==catalog.end() || !upload(d,it->second)) {
+                    if (FastArt::enabled && !preparing.count(key) && !requests.pending.count(key))
+                        FastArt::missing("formation "+key.first+" "+key.second);
                     if (role) continue;
                     if (pending && it==catalog.end()) *pending=preparing.count(key)!=0;
                     drop(s);
@@ -971,6 +1022,7 @@ struct FormationMesh {
         if (it!=active.end()) { drop(it->second); active.erase(it); }
     }
     void clearScene(bool keepIdle) {
+        if (!keepIdle) portrait=nullptr;
         exits[0]=exits[1]=BattleExit{};
         // Only temporary actors installed by prepare() own a path row.
         for (auto it=active.begin();it!=active.end();) {
@@ -1806,6 +1858,92 @@ struct FormationMesh {
         return true;
     }
 
+    bool selectPortrait(IDirect3DDevice9* d,const UnitMotion::Actor* a,int x,int y,int w,int h) {
+        portrait=nullptr;
+        if (!a || !a->count || !a->nif[0] || x<0 || y<0 || w<=0 || h<=0 || !open()) return false;
+        UnitRequests::Key key={path(a->nif[0]),path(a->kfm[0] ? a->kfm[0] : "")};
+        auto it=resolve(key,nullptr);
+        if (it==catalog.end() || !upload(d,it->second)) return false;
+        portrait=&it->second;
+        portraitView={DWORD(x),DWORD(y),DWORD(w),DWORD(h),0.f,1.f};
+        const float size=1.f/portrait->h.span;
+        Instance idle={.5f,.5f,0.f,0.f,0.f,0.f,.8660254f*size,.5f*size,
+                       a->params[2],a->params[3],a->params[4],a->params[5]};
+        portraitGroup.members.resize(1);
+        portraitGroup.assign(0,idle);
+        return true;
+    }
+
+    void drawPortrait(IDirect3DDevice9* d) {
+        const auto& v=portraitView;
+        D3DVIEWPORT9 saved;
+        if (!portrait || failed || FAILED(d->GetViewport(&saved)) ||
+            v.X+v.Width>saved.Width || v.Y+v.Height>saved.Height) return;
+        Model& m=*portrait;
+        if ((!decl && !create(d)) || !upload(d,m) || !portraitGroup.upload(d)) return;
+        IDirect3DStateBlock9* state=nullptr;
+        if (FAILED(d->CreateStateBlock(D3DSBT_ALL,&state))) return;
+        if (SUCCEEDED(d->BeginScene())) {
+            if (SUCCEEDED(d->SetViewport(&v)) &&
+                SUCCEEDED(d->Clear(0,nullptr,D3DCLEAR_ZBUFFER,0,1.f,0))) {
+                // UnitArt centers the mesh in XY and places its feet at Z=0.
+                // The small pitch keeps the map shader's XY inverse defined.
+                // Fit the cached span to the narrower HUD dimension. The
+                // panel grows vertically at high resolutions but not in width.
+                const float scale=(std::min)(1.64f,1.86f*v.Width/v.Height);
+                const float clip[]={scale*v.Height/v.Width,0,0,0,
+                                    0,.20f*scale,.979796f*scale,-.50f*scale,
+                                    0,.48f,-.098f,.55f, 0,0,0,1};
+                const float grid[]={1,1,1,0, 0,0,0,0};
+                const float clock[]={float(GetTickCount()%64000)*(6.2831853f/64000.f),1.f/m.rows,
+                                     float(m.h.grid),1, 0,0,0,0, 0,0,0,0};
+                const DWORD z=D3DVERTEXTEXTURESAMPLER0;
+                d->SetVertexDeclaration(decl);
+                d->SetVertexShader(vs);
+                d->SetPixelShader(ps);
+                d->SetVertexShaderConstantF(0,clip,4);
+                d->SetVertexShaderConstantF(7,grid,2);
+                d->SetVertexShaderConstantF(10,clock,3);
+                d->SetPixelShaderConstantF(0,sun[0],3);
+                d->SetRenderState(D3DRS_COLORWRITEENABLE,15);
+                d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
+                d->SetRenderState(D3DRS_STENCILENABLE,FALSE);
+                d->SetRenderState(D3DRS_ZENABLE,TRUE);
+                d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);
+                d->SetRenderState(D3DRS_ZFUNC,D3DCMP_LESSEQUAL);
+                d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
+                d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
+                d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
+                d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
+                d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
+                d->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD);
+                for (DWORD s:{DWORD(1),z,z+1,z+2}) {
+                    const auto filter=s==1 ? D3DTEXF_LINEAR : D3DTEXF_POINT;
+                    d->SetSamplerState(s,D3DSAMP_MINFILTER,filter);
+                    d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter);
+                    d->SetSamplerState(s,D3DSAMP_MIPFILTER,s==1 ? D3DTEXF_LINEAR : D3DTEXF_NONE);
+                    d->SetSamplerState(s,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);
+                    d->SetSamplerState(s,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);
+                    d->SetSamplerState(s,D3DSAMP_SRGBTEXTURE,FALSE);
+                }
+                d->SetTexture(z,nullptr);
+                d->SetTexture(z+1,m.poses);
+                d->SetTexture(z+2,nullptr);
+                d->SetTexture(1,m.atlas);
+                d->SetStreamSource(0,m.vb,0,40);
+                d->SetIndices(m.ib);
+                d->SetStreamSource(1,portraitGroup.vb,0,sizeof(Instance));
+                d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|1);
+                d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1);
+                d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,m.h.vertices,0,m.h.indices/3);
+            }
+            state->Apply();
+            d->SetViewport(&saved);
+            d->EndScene();
+        }
+        state->Release();
+    }
+
     void render(IDirect3DDevice9* d,const float* clip,const MapSurface& surface) {
         if (groups.empty() || failed || (!decl && !create(d))) return;
         const MapHeights& field=surface.field;
@@ -1900,7 +2038,7 @@ struct FormationMesh {
             if (g.upload(d) && mark->bind(d) &&
                 SUCCEEDED(d->SetStreamSource(1,g.vb,0,sizeof(Instance))) &&
                 SUCCEEDED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(g.members.size()))))
-                d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,UINT(mark->points.size()),0,UINT(mark->points.size()/3));
+                d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,mark->count,0,mark->count/3);
         }
     }
 };

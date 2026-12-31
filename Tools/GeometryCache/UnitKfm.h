@@ -1,5 +1,5 @@
 #pragma once
-#include "ArtFiles.h"
+#include "FastArt.h"
 #include <algorithm>
 #include <map>
 #include <vector>
@@ -8,6 +8,7 @@
 // event IDs so a missing KF cannot shift the other variants of its action.
 struct UnitKfm {
     ArtFiles::Source source={};
+    FastArt::Block block;
     std::vector<UINT> events;
     bool loaded=false;
     float asynchronous=.25f;
@@ -116,11 +117,19 @@ struct UnitKfm {
     const std::vector<UINT>& read() {
         if (!loaded) {
             loaded=true;
-            if (!source.length) return events;
-            auto f=ArtFiles::open(source.file);
-            std::vector<BYTE> data(source.length);
-            if (f && !fseek(f.get(),source.offset,SEEK_SET) && fread(data.data(),1,data.size(),f.get())==data.size())
-                if (!decode(data,events)) { events.clear(); fades.clear(); asynchronous=.25f; }
+            std::vector<BYTE> data;
+            if (block) {
+                FastArt::View view;
+                if (!view.map(block)) return events;
+                data.assign(view.data(),view.data()+view.size());
+            } else {
+                if (!source.length) return events;
+                auto f=ArtFiles::open(source.file);
+                data.resize(source.length);
+                if (!f || fseek(f.get(),source.offset,SEEK_SET) ||
+                    fread(data.data(),1,data.size(),f.get())!=data.size()) return events;
+            }
+            if (!decode(data,events)) { events.clear(); fades.clear(); asynchronous=.25f; }
         }
         return events;
     }

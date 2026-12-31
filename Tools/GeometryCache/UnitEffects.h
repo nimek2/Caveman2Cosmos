@@ -71,13 +71,12 @@ struct UnitEffects {
     }
     bool open(IDirect3DDevice9* d,const std::wstring& root) {
         if (atlas) return true;
-        if (root.empty() || GetTickCount64()<retry) return false;
+        if (GetTickCount64()<retry) return false;
         retry=GetTickCount64()+2000;
         MapModels::File file;
-        file.h=CreateFileW((root+L"effects.ufx").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
-                           nullptr,OPEN_EXISTING,0,nullptr);
+        if (!file.unit(root.empty() ? std::wstring() : root+L"effects.ufx","units/effects.ufx")) return false;
         struct { char id[4]; UINT count; } header;
-        if (file.h==INVALID_HANDLE_VALUE || !file.read(&header,sizeof(header)) ||
+        if (!file.read(&header,sizeof(header)) ||
             (memcmp(header.id,"UFX3",4) && memcmp(header.id,"UFX2",4)) || !header.count || header.count>128) return false;
         std::vector<Layer> data(header.count);
         if (!file.read(data.data(),UINT(data.size()*sizeof(Layer)))) return false;

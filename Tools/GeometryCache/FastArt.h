@@ -1,15 +1,25 @@
 #pragma once
 #include "ArtFiles.h"
+#include "UnitRequests.h"
 #include <atomic>
 #include <memory>
 #include <map>
 #include <deque>
+#include <set>
 #include <vector>
 
 // Native FPK sections and the renderer's already converted payloads share
 // the same read-only reader. No archive cursor, engine object or D3D call
 // crosses onto an I/O worker.
 namespace FastArt {
+    // A mounted archive can be reached through a junction. File identity
+    // lets the worker reuse the exact section while preserving mod priority.
+    using FileId=std::pair<DWORD,UINT64>;
+    static FileId identify(HANDLE file) {
+        BY_HANDLE_FILE_INFORMATION info;
+        if (!GetFileInformationByHandle(file,&info)) return {};
+        return {info.dwVolumeSerialNumber,(UINT64(info.nFileIndexHigh)<<32)|info.nFileIndexLow};
+    }
     struct Section {
         HANDLE handle=nullptr;
         UINT64 bytes=0;
@@ -48,9 +58,14 @@ namespace FastArt {
         UINT length=0;
         View()=default;
         View(const View&)=delete;
-        ~View() { if (base) UnmapViewOfFile(base); }
+        void reset() {
+            if (base) UnmapViewOfFile(base);
+            base=ptr=nullptr;
+            length=0;
+        }
+        ~View() { reset(); }
         bool map(const Block& b) {
-            if (base) { UnmapViewOfFile(base); base=ptr=nullptr; }
+            reset();
             if (!b || !b.bytes || b.bytes>8*1024*1024) return false;
             const UINT skip=UINT(b.first&65535);
             base=static_cast<const BYTE*>(MapViewOfFile(b.section->handle,FILE_MAP_READ,
@@ -70,6 +85,11 @@ namespace FastArt {
         UINT64 pos=0,start=0;
         DWORD tell() const { return DWORD(pos); }
         bool seek(DWORD n) { if (n>block.bytes) return false; pos=n; return true; }
+        Block take(UINT n) {
+            const Block part=block.slice(pos,n);
+            if (part) pos+=n;
+            return part;
+        }
         bool read(void* dest,UINT n) {
             if (n>block.bytes-pos) return false;
             while (n) {
@@ -85,9 +105,23 @@ namespace FastArt {
             return true;
         }
     };
+    static void missing(const std::string& what) {
+        // Called from the render thread only. Also works with BtS logging off.
+        static std::set<std::string> seen;
+        if (!seen.insert(what).second) return;
+        const auto path=ArtFiles::folder(nullptr)+L"d3d9.missing.log";
+        HANDLE f=CreateFileW(path.c_str(),FILE_APPEND_DATA,FILE_SHARE_READ,nullptr,OPEN_ALWAYS,0,nullptr);
+        if (f==INVALID_HANDLE_VALUE) { OutputDebugStringA(what.c_str()); return; }
+        DWORD done;
+        const auto line=std::to_string(GetCurrentProcessId())+" "+what+"\r\n";
+        WriteFile(f,line.data(),DWORD(line.size()),&done,nullptr);
+        CloseHandle(f);
+    }
+    // The optional read-only companion FPK contains unchanged .bin/.unt
+    // blocks. It lives outside Assets so BtS never indexes these resources.
     using Index=std::map<std::string,Block>;
-    static std::vector<Block> archives;
-    static std::shared_ptr<Index> directory;
+    using Archives=std::map<FileId,Block>;
+    static Archives archives;
 
     // Bound concurrent transient mappings on x86 to a single reader. The
     // pool thread exits as soon as the queue is empty. It never waits for
@@ -95,6 +129,15 @@ namespace FastArt {
     using Task=std::pair<LPTHREAD_START_ROUTINE,void*>;
     static SRWLOCK lock=SRWLOCK_INIT;
     static std::deque<Task> tasks;
+    static CONDITION_VARIABLE finished=CONDITION_VARIABLE_INIT;
+    static bool complete(const std::atomic<bool>& done) {
+        if (done.load(std::memory_order_acquire)) return true;
+        AcquireSRWLockExclusive(&lock);
+        while (!done.load(std::memory_order_acquire))
+            if (!SleepConditionVariableSRW(&finished,&lock,INFINITE,0)) break;
+        ReleaseSRWLockExclusive(&lock);
+        return done.load(std::memory_order_acquire);
+    }
     static DWORD WINAPI drain(void*) {
         AcquireSRWLockExclusive(&lock);
         while (!tasks.empty()) {
@@ -103,15 +146,17 @@ namespace FastArt {
             task.first(task.second);
             AcquireSRWLockExclusive(&lock);
             tasks.pop_front();
+            WakeAllConditionVariable(&finished);
         }
         ReleaseSRWLockExclusive(&lock);
         return 0;
     }
-    static bool enqueue(LPTHREAD_START_ROUTINE function,void* arg) {
+    static bool enqueue(LPTHREAD_START_ROUTINE function,void* arg,bool urgent=false) {
         AcquireSRWLockExclusive(&lock);
         bool ok=false;
         try {
-            tasks.emplace_back(function,arg);
+            if (urgent && !tasks.empty()) tasks.emplace(tasks.begin()+1,function,arg);
+            else tasks.emplace_back(function,arg);
             ok=tasks.size()>1 || QueueUserWorkItem(drain,nullptr,WT_EXECUTEDEFAULT);
             if (!ok) tasks.pop_back();
         } catch (...) { ok=false; }
@@ -126,29 +171,45 @@ namespace FastArt {
         }
         return name;
     }
-    static void index(Index& records,const Block& archive) {
-        if (!archive) return;
+    static bool index(Index& records,const Block& archive,bool cooked) {
+        if (!archive) return false;
         Reader file;
         file.block=archive;
         BYTE h[9]; UINT count;
-        if (!file.read(h,9) || memcmp(h,"\4\0\0\0FPK_",8) || !file.read(&count,4) || count>200000) return;
+        if (!file.read(h,9) || memcmp(h,"\4\0\0\0FPK_",8) || !file.read(&count,4) || count>200000) return false;
         for (UINT i=0;i<count;++i) {
             char path[1024];
             UINT n,info[4];
             if (!file.read(&n,4) || !n || n>sizeof(path) ||
-                !file.read(path,(n+3)&~3u) || !file.read(info,16)) return;
-            if (n<4 || info[2]>65536) continue;
+                !file.read(path,(n+3)&~3u) || !file.read(info,16)) return false;
+            if (n<4 || (!cooked && info[2]>65536)) continue;
             for (UINT j=0;j<n;++j) path[j]=char(BYTE(path[j])-1);
-            if (_strnicmp(path+n-4,".kfm",4)) continue;
+            if (!cooked && _strnicmp(path+n-4,".kfm",4)) continue;
             Block b=archive.slice(info[3],info[2]);
+            if (!b && cooked) return false;
             if (b) records[normal(std::string(path,n))]=b;
         }
+        if (cooked)
+            for (const auto& item:records)
+                if (item.second.first<file.pos) return false;
+        return true;
     }
     struct Init {
-        std::vector<Block> inputs;
+        Archives inputs;
         std::wstring root,mod;
-        std::shared_ptr<Index> output;
-        std::atomic<bool> ready{false};
+        // Publish both directories together before prefetching the large blocks.
+        Index models;
+        std::wstring unitRoot;
+        std::set<std::string> looseUnits;
+        bool packedUnits=false;
+        Index animations;
+        HANDLE indexed=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+        std::atomic<bool> published{false};
+        void publish() {
+            published.store(true,std::memory_order_release);
+            SetEvent(indexed);
+        }
+        ~Init() { if (indexed) CloseHandle(indexed); }
     };
     static std::shared_ptr<Init> loading;
     // Ask Windows to read ahead on the worker. No permanent CPU-side
@@ -166,52 +227,141 @@ namespace FastArt {
             if (!prefetch(GetCurrentProcess(),1,&range,0)) return;
         }
     }
-    static DWORD WINAPI prepare(void* arg) {
-        std::unique_ptr<std::shared_ptr<Init>> holder(static_cast<std::shared_ptr<Init>*>(arg));
-        auto& job=**holder;
-        // Mod archives are registered first. Iterate backwards so they win.
-        auto result=std::make_shared<Index>();
-        for (auto i=job.inputs.rbegin();i!=job.inputs.rend();++i) index(*result,*i);
-        // With the FPK RAM option off, use a private read-only view of the
-        // same archives. The game never has to resolve a path for us.
-        if (job.inputs.empty()) {
-            for (const auto& folder:{job.root+L"..\\Assets\\",job.root+L"..\\Warlords\\Assets\\",
-                                    job.root+L"Assets\\",job.mod}) {
-                if (folder.empty()) continue;
-                std::vector<std::wstring> paths;
-                ArtFiles::files(folder+L"*.fpk",[&](const WIN32_FIND_DATAW& item) {
-                    paths.push_back(folder+item.cFileName);
-                });
-                std::sort(paths.begin(),paths.end(),[](const auto& a,const auto& b) {
-                    return _wcsicmp(a.c_str(),b.c_str())<0;
-                });
-                for (const auto& path:paths) index(*result,open(path));
+    // Little-endian offsets. Explicit words avoid tail padding on x86.
+    struct UnitEntry { char nif[256],kfm[256]; UINT low,high,bytes; };
+    static bool validAnimation(const std::string& key) {
+        return key.size()>4 && key.compare(key.size()-4,4,".kfm")==0 && key.front()!='/' &&
+            key.find(':')==std::string::npos && key.find("..")==std::string::npos;
+    }
+    static Block archive(const std::wstring& path,const Archives& inputs) {
+        HANDLE file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,
+                                OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if (file==INVALID_HANDLE_VALUE) return {};
+        const auto it=inputs.find(identify(file));
+        Block block=it!=inputs.end() ? it->second : open(file);
+        CloseHandle(file);
+        return block;
+    }
+    static void animations(Init& job,const Block& units) {
+        // A legacy UNT2 catalogue may also reference loose KFM overrides.
+        // Keep the converter's archive order and check only referenced names.
+        std::set<std::string> keys;
+        if (units) {
+            Reader file;
+            file.block=units;
+            struct { char magic[4]; UINT count; } h;
+            if (file.read(&h,sizeof(h)) && !memcmp(h.magic,"UNT2",4) && h.count<=32768) {
+                UnitEntry e;
+                for (UINT i=0;i<h.count && file.read(&e,sizeof(e));++i) {
+                    if (e.kfm[255]) continue;
+                    auto key=normal(e.kfm);
+                    if (validAnimation(key)) keys.insert(key);
+                }
             }
         }
-        job.output=result;
-        job.ready.store(true,std::memory_order_release);
+        for (const auto& folder:{job.root+L"..\\Assets\\",job.root+L"..\\Warlords\\Assets\\",
+                                job.root+L"Assets\\",job.mod}) {
+            if (folder.empty()) continue;
+            std::vector<std::wstring> paths;
+            ArtFiles::files(folder+L"*.fpk",[&](const WIN32_FIND_DATAW& item) {
+                paths.push_back(folder+item.cFileName);
+            });
+            std::sort(paths.begin(),paths.end(),[](const auto& a,const auto& b) {
+                return _wcsicmp(a.c_str(),b.c_str())<0;
+            });
+            for (const auto& path:paths) index(job.animations,archive(path,job.inputs),false);
+            for (const auto& key:keys) {
+                const auto path=folder+std::wstring(key.begin(),key.end());
+                if (!UnitRequests::exists(path)) continue;
+                Block loose=open(path);
+                if (loose && loose.bytes<=65536) job.animations[key]=loose;
+            }
+        }
+    }
+    static void prepare(Init& job) {
+        auto packed=open(job.root+L"d3d9.fpk");
+        if (packed && !index(job.models,packed,true)) job.models.clear();
+        for (const auto& item:job.models) {
+            const auto& name=item.first;
+            if (name.size()>10 && !name.compare(0,6,"units/") && !name.compare(name.size()-4,4,".unt")) {
+                job.packedUnits=true;
+                break;
+            }
+        }
+        ArtFiles::files(job.root+L"C2CMap*.bin",[&](const WIN32_FIND_DATAW& f) {
+            const std::wstring name=f.cFileName;
+            const auto key=normal(std::string(name.begin(),name.end()));
+            if (!job.models.count(key)) {
+                auto b=open(job.root+name);
+                if (b) job.models.emplace(key,b);
+            }
+        });
+        auto units=open(job.root+L"d3d9.units");
+        if (units) job.models.emplace("d3d9.units",units);
+        UnitRequests requests;
+        requests.configure(job.root.c_str());
+        job.unitRoot=requests.root;
+        if (!requests.root.empty()) {
+            // Keep only names for individual formations. Open their sections
+            // on demand to avoid retaining thousands of Windows handles.
+            ArtFiles::files(requests.root+L"*.unt",[&](const WIN32_FIND_DATAW& f) {
+                const std::wstring name=f.cFileName;
+                job.looseUnits.insert(normal(std::string(name.begin(),name.end())));
+            });
+            for (const std::string name:{"effects.ufx","selection.rng"}) {
+                auto b=open(requests.root+std::wstring(name.begin(),name.end()));
+                if (b) job.models.emplace("units/"+name,b);
+            }
+        }
+        animations(job,units);
+        job.publish();
+        // Keep the large files mapped only in bounded windows. Individual
+        // formations are prefetched by the same worker when requested.
+        for (const auto& entry:job.models)
+            if (!entry.first.compare(0,6,"c2cmap")) warm(entry.second);
+    }
+    static DWORD WINAPI initialize(void* arg) {
+        std::unique_ptr<std::shared_ptr<Init>> holder(static_cast<std::shared_ptr<Init>*>(arg));
+        auto& job=**holder;
+        try {
+            prepare(job);
+        } catch (...) {
+            if (!job.published.load(std::memory_order_relaxed)) {
+                job.models.clear();
+                job.looseUnits.clear();
+                job.animations.clear();
+                job.publish();
+            }
+        }
         return 0;
     }
     static void start(bool on) {
         enabled=on;
-        if (!on) { loading.reset(); directory.reset(); return; }
-        if (loading || directory) return;
+        if (!on) { loading.reset(); return; }
+        if (loading) return;
         auto job=std::make_shared<Init>();
+        if (!job->indexed) return;
         job->inputs=archives;
         job->root=ArtFiles::folder(nullptr);
         if (HMODULE mod=GetModuleHandleW(L"CvGameCoreDLL.dll")) job->mod=ArtFiles::folder(mod);
         auto p=new std::shared_ptr<Init>(job);
-        if (enqueue(prepare,p)) loading=job;
+        if (enqueue(initialize,p)) loading=job;
         else delete p;
     }
-    static Block find(const std::string& name) {
-        if (!enabled) return {};
-        if (loading && loading->ready.load(std::memory_order_acquire)) {
-            directory=loading->output;
-            loading.reset();
-        }
-        if (!directory) return {};
-        const auto it=directory->find(name);
-        return it!=directory->end() ? it->second : Block{};
+    // The worker never calls the game or D3D. Once published all lookups
+    // are immutable, including the KFM directory used by queued requests.
+    static const Init* cache() {
+        if (!enabled || !loading) return nullptr;
+        if (!loading->published.load(std::memory_order_acquire) &&
+            WaitForSingleObject(loading->indexed,INFINITE)!=WAIT_OBJECT_0) return nullptr;
+        return loading.get();
+    }
+    static Block lookup(const Index& entries,const std::string& key) {
+        const auto it=entries.find(key);
+        return it==entries.end() ? Block{} : it->second;
+    }
+    static Block model(const std::string& name) {
+        const auto* data=cache();
+        return data ? lookup(data->models,name) : Block{};
     }
 }

@@ -323,6 +323,7 @@ public:
 
 	void toggleUnitsDisplay();
 	void toggleCitiesDisplay();
+	bool citiesDisplayed() const { return m_bCitiesDisplayed; }
 
 	void setClimateZone(const int y, const ClimateZoneTypes eClimateZone);
 	ClimateZoneTypes getClimateZone(const int y);

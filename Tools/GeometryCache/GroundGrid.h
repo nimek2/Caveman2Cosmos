@@ -103,7 +103,7 @@ struct GroundGrid : GroundView {
             return true;
         }
         Frustum f(clip);
-        // BtS supplies translated cameras for map wrapping. Reject entire
+        // Each wrapped view uses its own translation. Reject entire
         // copies first so they do not evict a stationary camera's batch.
         if (!f.intersects(-halfX*scale,-halfY*scale,halfX*scale,halfY*scale)) return false;
         std::swap(static_cast<GroundView&>(*this),other);

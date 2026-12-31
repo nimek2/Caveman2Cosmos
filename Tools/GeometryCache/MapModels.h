@@ -1,4 +1,5 @@
 #pragma once
+#include "FastArt.h"
 #include "modelsVS.h"
 #include "spansVS.h"
 #include "modelsPS.h"
@@ -194,9 +195,27 @@ struct MapModels {
         }
     }
     struct File {
+        FastArt::Reader reader;
         HANDLE h=INVALID_HANDLE_VALUE;
+        DWORD tell() const {
+            return reader.block ? reader.tell() : SetFilePointer(h,0,nullptr,FILE_CURRENT);
+        }
+        bool seek(DWORD offset) {
+            return reader.block ? reader.seek(offset) : SetFilePointer(h,offset,nullptr,FILE_BEGIN)==offset;
+        }
+        bool unit(const std::wstring& path,const char* key) {
+            reader.block=FastArt::model(key);
+            if (reader.block) return true;
+            if (path.empty()) return false;
+            h=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,0,nullptr);
+            return h!=INVALID_HANDLE_VALUE;
+        }
         ~File() { if (h!=INVALID_HANDLE_VALUE) CloseHandle(h); }
         template<size_t N> bool open(const wchar_t (&name)[N]) {
+            if (FastArt::enabled) {
+                reader.block=FastArt::model(FastArt::normal(std::string(name,name+N-1)));
+                if (reader.block) return true;
+            }
             wchar_t path[MAX_PATH];
             DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
             if (!n || n>=MAX_PATH) return false;
@@ -204,9 +223,12 @@ struct MapModels {
             if (!n || n+_countof(name)>MAX_PATH) return false;
             memcpy(path+n,name,sizeof(name));
             h=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+            if (h==INVALID_HANDLE_VALUE && FastArt::enabled)
+                FastArt::missing("pack "+std::string(name,name+N-1));
             return h!=INVALID_HANDLE_VALUE;
         }
         bool read(void* dst,UINT n) {
+            if (reader.block) return reader.read(dst,n);
             DWORD done;
             return ReadFile(h,dst,n,&done,nullptr) && done==n;
         }
@@ -216,9 +238,13 @@ struct MapModels {
             const bool ok=read(dst,bytes);
             return SUCCEEDED(buffer->Unlock()) && ok;
         }
+        struct Texture { UINT w,h,mips; D3DFORMAT fmt; };
         bool texture(IDirect3DDevice9* d,IDirect3DTexture9** dest) {
-            struct { UINT w,h,mips; D3DFORMAT fmt; } t;
-            if (!read(&t,sizeof(t)) || !t.w || t.w>4096 || !t.h || t.h>4096 || !t.mips || t.mips>13 ||
+            Texture t;
+            return read(&t,sizeof(t)) && texture(d,dest,t);
+        }
+        bool texture(IDirect3DDevice9* d,IDirect3DTexture9** dest,Texture t) {
+            if (!t.w || t.w>4096 || !t.h || t.h>4096 || !t.mips || t.mips>13 ||
                 (t.fmt!=D3DFMT_DXT1 && t.fmt!=D3DFMT_DXT3 && t.fmt!=D3DFMT_DXT5 && t.fmt!=D3DFMT_A8R8G8B8 && t.fmt!=D3DFMT_L8))
                 return false;
             IDirect3DTexture9* src=nullptr;
@@ -253,11 +279,12 @@ struct MapModels {
         bool read(File& file,UINT count) {
             models.assign(count+1,{});
             char magic[4];
-            DWORD size;
-            if (!ReadFile(file.h,magic,4,&size,nullptr)) return false;
-            if (!size) return true; // Original OBJ2 / IMP2 without a trailer.
+            // Original OBJ2 / IMP2 have no trailer.
+            LARGE_INTEGER size;
+            if (file.reader.block ? file.reader.pos==file.reader.block.bytes :
+                (GetFileSizeEx(file.h,&size) && file.tell()==size.QuadPart)) return true;
             UINT n;
-            if (size!=4 || memcmp(magic,"TCUT",4) || !file.read(&n,4) || n>65536) return false;
+            if (!file.read(magic,4) || memcmp(magic,"TCUT",4) || !file.read(&n,4) || n>65536) return false;
             for (UINT i=0;i<n;++i) {
                 Circle c;
                 if (!file.read(&c,sizeof(c)) || !c.model || c.model>count ||
@@ -485,11 +512,11 @@ struct MapModels {
             FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(modelsVS),&vs)) ||
             FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(spansVS),&spansVSObject)) ||
             FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(modelsPS),&ps))) return false;
-        const DWORD meshStart=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
+        const DWORD meshStart=file.tell();
         if (!MapHeights::supported(d,caps,D3DFMT_A32B32G32R32F) || !batchNetwork(d,file,head.points,head.indexCount)) {
             // Retain the original indexed path on devices without float4 fetch.
             release(triangles); release(vertices); release(indices); parts.clear();
-            if (SetFilePointer(file.h,meshStart,nullptr,FILE_BEGIN)!=meshStart ||
+            if (!file.seek(meshStart) ||
                 FAILED(d->CreateVertexBuffer(head.points*24,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vertices,nullptr)) ||
                 FAILED(d->CreateIndexBuffer(head.indexCount*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&indices,nullptr)) ||
                 !file.upload(vertices,head.points*24) || !file.upload(indices,head.indexCount*2)) return false;
@@ -500,8 +527,8 @@ struct MapModels {
         return true;
     }
 
-    // Do the initial GPU transfers on first terrain use. The map mask can
-    // arrive while the game is still staging its own landscape uploads.
+    // Full-scene ownership prepares these alongside the border palette.
+    // Mixed rendering and device restoration can still arrive via draw().
     bool ready(IDirect3DDevice9* d,MapHeights& field) {
         if (!active) return false;
         if (vs && field.valid(w,h)) return true;
@@ -638,7 +665,8 @@ struct MapModels {
             } else if ((art>>27) && improvements.active)
                 improvements.selectWonder(*build,art>>27,x+.5f,y+.5f,support);
             if ((q[0] & (1u<<20)) && improvements.active)
-                improvements.select(*this,*build,key,x+.5f,y+.5f,(data&4096) ? objects.sea : 0.f);
+                improvements.select(*this,*build,key,x+.5f,y+.5f,
+                                    (data&4096) ? objects.sea : 0.f);
             if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(*build,x,y,q,seed);
         }
         if (build && network.active) {

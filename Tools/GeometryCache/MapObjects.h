@@ -101,7 +101,7 @@ struct ObjectArt {
         };
         const D3DVERTEXELEMENT9* layouts[]={tree,resource,animal};
         const BYTE* shaders[]={treeVS,resourceVS,animalVS};
-        const DWORD start=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
+        const DWORD start=file.tell();
         for (UINT i=0;i<3;++i) {
             if (!h.points[i] || h.points[i]>1048576) return false;
             const UINT bytes=h.points[i]*stride[i];
@@ -110,7 +110,7 @@ struct ObjectArt {
                 FAILED(d->CreateVertexBuffer(bytes,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vb[i],nullptr)) ||
                 !file.upload(vb[i],bytes)) return false;
         }
-        const DWORD indices=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
+        const DWORD indices=file.tell();
         if (FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(objectPS),&pixel)) ||
             FAILED(d->CreateIndexBuffer(h.indices*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr)) ||
             !file.upload(ib,h.indices*2)) return false;
@@ -129,7 +129,7 @@ struct ObjectArt {
             bonusCuts[2*id].add(markers,id);
             bonusCuts[2*id+1].add(markers,id,.31f,-.30f,0,.35f);
         }
-        if (SetFilePointer(file.h,start,nullptr,FILE_BEGIN)==start)
+        if (file.seek(start))
             grove.active=grove.open(d,*this,file,h.points[0],h.indices,indices);
         if (!grove.active) grove.lost();
         return true;

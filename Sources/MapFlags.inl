@@ -182,6 +182,8 @@ namespace MapFlags
         // Native terrain has no GPU height atlas. Sample once per changed stack.
         a.height = b.height = nativeGround ? p.getPoint().z : 0.f;
         const bool ok = apply(p.getX(), p.getY(), &a, offset != NO_PLAYER ? &b : NULL, NULL);
+        if (!ok) MapUnits::missing("flag",GET_PLAYER(main).getCivilizationType() == NO_CIVILIZATION ? NULL :
+            GC.getCivilizationInfo(GET_PLAYER(main).getCivilizationType()).getType(),&p);
         if (ok) live[i/32] |= 1u << (i%32);
         else live[i/32] &= ~(1u << (i%32));
         return ok;

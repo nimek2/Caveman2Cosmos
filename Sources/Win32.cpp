@@ -5,6 +5,7 @@
 #include "Win32.h"
 #include "CvViewport.h"
 #include "MapMarkers.h"
+#include "MapUnits.h"
 #include "RenderWindowReadiness.h"
 #include "WorldTurnRpc.h"
 #include "FrozenWorldView.h"
@@ -264,6 +265,10 @@ void Win32::pythonPublish()
 		.staticmethod("shouldUpdateScene")
 		.def("usesTerrainMarkers", &MapMarkers::enabled)
 		.staticmethod("usesTerrainMarkers")
+		.def("usesExclusiveMapRenderer", &MapUnits::exclusive)
+		.staticmethod("usesExclusiveMapRenderer")
+		.def("setUnitPreview", &MapUnits::preview)
+		.staticmethod("setUnitPreview")
 		.def("isTerrainGlobe", &CvViewport::isTerrainGlobe)
 		.staticmethod("isTerrainGlobe")
 		.def("presentationTurn", &WorldTurn::presentationTurn)

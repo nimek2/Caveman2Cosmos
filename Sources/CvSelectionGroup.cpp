@@ -426,7 +426,7 @@ void CvSelectionGroup::updateTimers()
 		}
 		else if (bCombatFinished)
 		{
-			if (gDLL->getInterfaceIFace()->isCombatFocus())
+			if (gDLL->getInterfaceIFace()->isCombatFocus() && !MapUnits::holdsBattleCamera())
 			{
 				gDLL->getInterfaceIFace()->releaseLockedCamera();
 				gDLL->getInterfaceIFace()->setCombatFocus(false);
@@ -1602,7 +1602,6 @@ bool CvSelectionGroup::startMission()
 						{
 							if (pLoopUnit->airlift(headMissionQueueNode()->m_data.iData1, headMissionQueueNode()->m_data.iData2))
 							{
-								issued.complete();
 								bAction = true;
 							}
 							break;
@@ -1931,7 +1930,6 @@ bool CvSelectionGroup::startMission()
 							&& !pLoopUnit->isCommodore())
 							{
 								pLoopUnit->setCommander(true);
-								issued.complete();
 								bAction = true;
 							}
 							break;
@@ -1948,7 +1946,6 @@ bool CvSelectionGroup::startMission()
 								|| (plot()->isFriendlyCity(*pLoopUnit, true) && plot()->isCoastalLand())))
 							{
 								pLoopUnit->setCommodore(true);
-								issued.complete();
 								bAction = true;
 							}
 							break;
@@ -2040,6 +2037,9 @@ bool CvSelectionGroup::startMission()
 
 	if (getNumUnits() > 0 && headMissionQueueNode())
 	{
+		// Button actions can finish without notifying any entity. A real
+		// native submission still owns its timer, even in a mixed group.
+		if (bAction && !issued.native && !issued.submitted) issued.complete();
 		if (bAction && isHuman() && plot()->isVisibleToWatchingHuman() && issued.needsTimer())
 		{
 			updateMissionTimer();

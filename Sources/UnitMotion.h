@@ -119,7 +119,7 @@ namespace UnitMotion
         Cue* cues;
     };
     enum SpecialMode { Warm=0, Parachute, Missile, Intercepted };
-    enum ActionResult { Unsupported, Loading, Started };
+    enum ActionResult { Unsupported, Loading, Started, NoClip };
     // A null tile list prefetches art. The owner key identifies a presentation,
     // not a live game unit. Loading never blocks the game thread.
     typedef ActionResult (__cdecl *Action)(unsigned category, const Request*, Events*, unsigned* start, unsigned* duration);

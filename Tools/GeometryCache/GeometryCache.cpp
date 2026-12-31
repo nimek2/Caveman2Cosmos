@@ -243,13 +243,23 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapMotion1(const void* key,cons
     return C2CMapMotion2(key,q,nullptr,nullptr);
 }
 
-extern "C" __declspec(dllexport) UnitMotion::ActionResult __cdecl C2CMapAction1(unsigned category,
-    const UnitMotion::Request* q,UnitMotion::Events* events,unsigned* start,unsigned* duration) {
+static UnitMotion::ActionResult unitAction(unsigned category,const UnitMotion::Request* q,
+    UnitMotion::Events* events,unsigned* start,unsigned* duration,bool exact) {
     Device* d=surfaceDevice;
     if (!d || !unitRenderer || !q || !q->actor) return UnitMotion::Unsupported;
     Guard guard(d->cs);
     if (d->terrain.lost || d->terrain.disabled) return UnitMotion::Unsupported;
-    return d->units.perform(d->actual,category,*q,events,start,duration);
+    return d->units.perform(d->actual,category,*q,events,start,duration,exact);
+}
+
+extern "C" __declspec(dllexport) UnitMotion::ActionResult __cdecl C2CMapAction1(unsigned category,
+    const UnitMotion::Request* q,UnitMotion::Events* events,unsigned* start,unsigned* duration) {
+    return unitAction(category,q,events,start,duration,false);
+}
+
+extern "C" __declspec(dllexport) UnitMotion::ActionResult __cdecl C2CMapAction2(unsigned category,
+    const UnitMotion::Request* q,UnitMotion::Events* events,unsigned* start,unsigned* duration) {
+    return unitAction(category,q,events,start,duration,true);
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapSpecial1(UnitMotion::SpecialMode mode,

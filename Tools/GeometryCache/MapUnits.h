@@ -1135,13 +1135,18 @@ struct FormationMesh {
     // and prebuilt model packs remain valid.
     std::map<UnitRequests::Key,UnitRequests::Keys> missionKeys;
     UnitMotion::ActionResult perform(IDirect3DDevice9* d,unsigned category,const UnitMotion::Request& q,
-                                      UnitMotion::Events* events,unsigned* start,unsigned* duration) {
+                                      UnitMotion::Events* events,unsigned* start,unsigned* duration,bool exact) {
         const auto& a=*q.actor;
         if (!a.regular || a.regular>a.count || a.count>32) return UnitMotion::Unsupported;
         UnitRequests::Keys* cues[32]={};
-        bool pending=false;
+        bool pending=false, animated=false;
         for (UINT i=0;i<a.regular;++i) {
-            if (!a.nif[i] || !a.kfm[i] || !*a.kfm[i]) return UnitMotion::Unsupported;
+            if (!a.nif[i] || !a.kfm[i]) return UnitMotion::Unsupported;
+            if (!*a.kfm[i]) {
+                if (exact) continue;
+                return UnitMotion::Unsupported;
+            }
+            animated=true;
             UnitRequests::Key key={path(a.nif[i]),path(a.kfm[i])};
             auto it=resolve(key,nullptr);
             if (it==catalog.end() && !requests.pending.count(key)) return UnitMotion::Unsupported;
@@ -1153,6 +1158,7 @@ struct FormationMesh {
             if (!keys.path.empty() || it==catalog.end()) pending=true;
             cues[i]=&keys;
         }
+        if (!animated) return UnitMotion::NoClip;
         if (!q.tiles || pending) return UnitMotion::Loading;
         Stack next;
         if (!start || !duration || !events || !prepare(d,q,next)) return UnitMotion::Unsupported;
@@ -1160,11 +1166,11 @@ struct FormationMesh {
         for (UINT i=0;i<a.regular;++i) {
             auto& f=next.figures[i];
             auto& m=*f.model;
-            int clip=m.action(category);
-            // A few C2C specialists (e.g. the Great Hunter) use a combat
-            // rig without an activation. Use its own gesture, never FoundCity.
+            int clip=cues[i] ? m.action(category) : -1;
+            // The legacy caller substitutes a fidget for a missing activation.
+            // Button actions on their own clock require the requested KF.
             if (clip>=0 && m.clips[clip].code%1000!=category) clip=-1;
-            if (clip<0 && category==15) {
+            if (!exact && clip<0 && category==15) {
                 clip=m.action(1);
                 if (clip>=0 && m.clips[clip].code%1000!=1) clip=-1;
             }
@@ -1188,7 +1194,7 @@ struct FormationMesh {
             if (std::find(cues,cues+i,cues[i])==cues+i)
                 emit(*events,next,f,clip,0,1000.f*length,1,0,0,0,cues[i]);
         }
-        if (!seconds) { drop(next); return UnitMotion::Unsupported; }
+        if (!seconds) { drop(next); return exact ? UnitMotion::NoClip : UnitMotion::Unsupported; }
         std::stable_sort(events->cues,events->cues+events->count,[](const auto& a,const auto& b){
             return a.milliseconds<b.milliseconds;
         });

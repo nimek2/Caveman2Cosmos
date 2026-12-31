@@ -80,7 +80,7 @@ namespace MapUnits
     static UnitMotion::Submit motion;
     static UnitMotion::SubmitWithEvents motionEvents;
     static UnitMotion::Special special;
-    static UnitMotion::Action action;
+    static UnitMotion::Action action, exactAction;
     static UnitMotion::ShowRings showRings;
 
     static Order* order;
@@ -156,6 +156,27 @@ namespace MapUnits
         bool advancing,captured,gesture;
     };
     static std::list<Presentation> presentations;
+
+    // Only the last lookAt can own the camera. List nodes survive splice
+    // and outlive the attacker, even if it dies during the first update.
+    static const Presentation* battleCamera;
+
+    bool holdsBattleCamera()
+    {
+        return active() && battleCamera;
+    }
+
+    static void releaseBattleCamera(const Presentation* finished)
+    {
+        if (!finished || finished!=battleCamera) return;
+        battleCamera=NULL;
+        // A manual camera change can already have cancelled combat focus.
+        if (GC.getGame().isFinalInitialized() && gDLL->getInterfaceIFace()->isCombatFocus())
+        {
+            gDLL->getInterfaceIFace()->releaseLockedCamera();
+            gDLL->getInterfaceIFace()->setCombatFocus(false);
+        }
+    }
 
     // Keep the engine's message payload (including the result sound) with
     // the clip. No simulation command, event or unit is held until delivery.
@@ -279,6 +300,7 @@ namespace MapUnits
                 ++it;
                 continue;
             }
+            releaseBattleCamera(&p);
             motion(&p,NULL);
             deliver(p.results);
             mark(p.plot);
@@ -414,6 +436,7 @@ namespace MapUnits
         motionEvents=motion ? reinterpret_cast<UnitMotion::SubmitWithEvents>(GetProcAddress(bridge,"C2CMapMotion2")) : NULL;
         showRings=formation ? reinterpret_cast<UnitMotion::ShowRings>(GetProcAddress(bridge,"C2CMapRings1")) : NULL;
         action=motion ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction1")) : NULL;
+        exactAction=action ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction2")) : NULL;
         special=motion ? reinterpret_cast<UnitMotion::Special>(GetProcAddress(bridge,"C2CMapSpecial1")) : NULL;
         duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
         battleEvents=duel ? reinterpret_cast<UnitMotion::FightWithEvents>(GetProcAddress(bridge,"C2CMapBattle2")) : NULL;
@@ -508,6 +531,7 @@ namespace MapUnits
     void reset()
     {
         if (!active()) return;
+        releaseBattleCamera(battleCamera);
         formation(NULL,NULL,0,0,0,0,0);
         for (auto& pair:instances) patrolAudio(pair.second.patrol,NULL);
         instances.clear();
@@ -939,14 +963,16 @@ namespace MapUnits
         }
     }
 
-    static bool submitAction(Presentation& p,const CvViewport& view)
+    static bool submitAction(Presentation& p,const CvViewport& view,bool* noClip=NULL)
     {
         const UnitMotion::Tile tile={p.plot,p.x,p.y,p.actor.ground};
         const UnitMotion::Tile tiles[]={tile,tile};
         const UnitMotion::Request q={view.getGridWidth(),view.getGridHeight(),GC.getPLOT_SIZE(),1,2,tiles,&p.actor};
         UnitMotion::Cue cues[128];
         UnitMotion::Events events={0,0,128,cues};
-        const UnitMotion::ActionResult result=action(p.category,&q,&events,&p.start,&p.duration);
+        const UnitMotion::Action submit=exactAction && runAhead() ? exactAction : action;
+        const UnitMotion::ActionResult result=submit(p.category,&q,&events,&p.start,&p.duration);
+        if (noClip) *noClip=result==UnitMotion::NoClip;
         if (result==UnitMotion::Loading) p.retry=GetTickCount()+100;
         if (result!=UnitMotion::Started) return result==UnitMotion::Loading;
         p.cues.assign(cues,cues+std::min(events.count,128u));
@@ -981,7 +1007,7 @@ namespace MapUnits
             && !(type==MISSION_SURRENDER && u.isSpy())) return false;
         const CvViewport* view=GC.getCurrentViewport();
         if (!view || view->getTransformType()!=VIEWPORT_TRANSFORM_TYPE_WINDOW || !visible(u,*u.plot())) return false;
-        if (presenting(u)) return true;
+        if (presenting(u)) { accepted(u); return true; }
         presentations.push_back(Presentation());
         Presentation& p=presentations.back();
         p.player=u.getOwner(); p.id=u.getID(); p.plot=u.plot();
@@ -993,7 +1019,15 @@ namespace MapUnits
         if (!describeAction(u,count,p.actor)) { presentations.pop_back(); return false; }
         p.actor.key=&p;
         p.actor.params[0]=(4-u.getFacingDirection(false))*.785398163f;
-        if (!submitAction(p,*view)) { presentations.pop_back(); return false; }
+        bool noClip=false;
+        if (!submitAction(p,*view,&noClip))
+        {
+            presentations.pop_back();
+            // An absent KF needs neither a detached actor nor a native timer.
+            // Real renderer failures still go through NotifyEntity.
+            if (noClip) accepted(u);
+            return noClip;
+        }
         Results::attach(p);
         detach(u);
         return true;
@@ -1033,6 +1067,7 @@ namespace MapUnits
                 }
                 if (elapsed<p.duration) { ++it; continue; }
             }
+            releaseBattleCamera(&p);
             if (p.duration) motion(&p,NULL);
             deliver(p.results);
             CvUnit* u=GET_PLAYER(p.player).getUnit(p.id);
@@ -1307,7 +1342,7 @@ namespace MapUnits
         return true;
     }
 
-    static bool battle(const CvBattleDefinition& definition, bool defenderLeaves)
+    static bool battle(const CvBattleDefinition& definition, bool defenderLeaves, bool camera)
     {
         if (!duel || !active() || !owner || WorldTurn::pending() || !definition.getNumBattleRounds()) return false;
         CvViewport* view=GC.getCurrentViewport();
@@ -1386,6 +1421,7 @@ namespace MapUnits
                 std::stable_sort(p.cues.begin(),p.cues.end(),[](const UnitMotion::Cue& a,const UnitMotion::Cue& b)
                     { return a.milliseconds<b.milliseconds; });
             }
+            if (camera) battleCamera=&pending.front();
             presentations.splice(presentations.end(),pending);
             for (CvUnit* u:units) detach(*u);
             return true;

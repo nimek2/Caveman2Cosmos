@@ -3460,6 +3460,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 
 	//if not finished and not fighting yet, set up combat damage and mission
 	CvUnit* firstAttacker = NULL;
+	bool requestedBattleCamera = false;
 	if (!bFinish)
 	{
 		// C2C's war weariness uses damage taken during combat. Surrender and
@@ -3585,6 +3586,13 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				float plotSize = GC.getPLOT_SIZE();
 				NiPoint3 lookAtPoint(plot()->getPoint().x + plotSize / 2 * attackDirection.x, plot()->getPoint().y + plotSize / 2 * attackDirection.y, (plot()->getPoint().z + pPlot->getPoint().z) / 2);
 				attackDirection.Unitize();
+				// This lookAt supersedes the previous fight, including when
+				// the new battle falls back to the native renderer.
+				if (MapUnits::active())
+				{
+					MapUnits::battleCamera = NULL;
+					requestedBattleCamera = true;
+				}
 				gDLL->getInterfaceIFace()->lookAt(lookAtPoint, (((getOwner() != GC.getGame().getActivePlayer()) || gDLL->getGraphicOption(GRAPHICOPTION_NO_COMBAT_ZOOM)) ? CAMERALOOKAT_BATTLE : CAMERALOOKAT_BATTLE_ZOOM_IN), attackDirection);
 			}
 			else if (bHumanDefender)
@@ -3705,7 +3713,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 						&& m_combatResult.pPlot && !pPlot->isCity() && !m_combatResult.bAttackerStampedes
 						&& !m_combatResult.bAttackerOnslaught && getGroup();
 					nativeBattle = kBattle.isValid() && !CvPlotPaging::landmarksOnly()
-						&& !MapUnits::battle(kBattle, defenderLeaves);
+						&& !MapUnits::battle(kBattle, defenderLeaves, requestedBattleCamera);
 					if (nativeBattle) addMission(kBattle);
 				}
 				// An unseen fight has no clip to wait for either. Keep the

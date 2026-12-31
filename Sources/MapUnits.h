@@ -20,6 +20,7 @@ namespace MapUnits
         void complete();
         bool needsTimer() const;
     };
+    bool holdsBattleCamera();
     bool deferResult(PlayerTypes player,bool force,int length,const CvWString& text,const char* sound,
                      InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on);
     void configure(bool enable);

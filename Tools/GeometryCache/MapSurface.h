@@ -21,6 +21,44 @@ struct MapSurface {
     float size=0;
     std::vector<BYTE> occupied;
 
+    // The managed mask already holds the previous goal when a patch arrives.
+    // Store only the start time and the difference from the new goal. A second
+    // change mid-fade starts from the brightness currently on screen.
+    struct Fade { float start,delta; };
+    IDirect3DTexture9* fades=nullptr;
+    ULONGLONG epoch=0;
+    float fadeEnd=0;
+    static constexpr float lighten=.48f, darken=2.1f, explored=.49f;
+
+    float seconds() const { return float(GetTickCount64()-epoch)*.001f; }
+    static float goal(DWORD cell) {
+        return !(cell&0x100000) ? 0.f : (cell&128) ? 1.f : explored;
+    }
+    void releaseFades() {
+        if (fades) fades->Release();
+        fades=nullptr;
+        fadeEnd=0;
+    }
+    void transition(Fade& f,DWORD from,DWORD to,float now) {
+        if (!to) { f={}; return; } // Never expose a tile hidden from the new viewer.
+        float delta=goal(from)-goal(to);
+        if (f.delta && now-f.start<7*darken)
+            delta+=f.delta*std::exp((f.start-now)/(f.delta<0 ? lighten : darken));
+        f={now,delta};
+        fadeEnd=(std::max)(fadeEnd,now+7*(delta<0 ? lighten : darken));
+    }
+
+    // Shared by the ground and its overlay passes. No texture edits per frame.
+    void bindFog(IDirect3DDevice9* d,bool useMask) const {
+        const float now=seconds();
+        // MapGround records the point sampler alongside the visibility mask.
+        const bool active=useMask && fades && now<fadeEnd && SUCCEEDED(d->SetTexture(8,fades)) &&
+            (!(wrap&1) || SUCCEEDED(d->SetSamplerState(8,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP))) &&
+            (!(wrap&2) || SUCCEEDED(d->SetSamplerState(8,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP)));
+        const float clock[]={active ? now : -1.f,1/lighten,1/darken,explored};
+        d->SetPixelShaderConstantF(6,clock,1);
+    }
+
     struct Batch {
         IDirect3DIndexBuffer9* ib;
         UINT page,offset,first;
@@ -40,6 +78,7 @@ struct MapSurface {
     }
     void close() {
         discard();
+        releaseFades();
         if (texture) texture->Release();
         if (vs) vs->Release();
         if (ps) ps->Release();
@@ -54,23 +93,31 @@ struct MapSurface {
 
     // Keep the original texture layout for terrain, borders, fog and the
     // procedural fallback. Only MapModels consumes the crossing bits.
-    static void copyMask(void* dst,const DWORD* data,UINT count) {
-        DWORD* out=static_cast<DWORD*>(dst);
-        for (UINT i=0;i<count;++i) out[i]=data[i]&0x0f1f1fffu;
-    }
-
-    bool patch(UINT first,const DWORD* data,UINT count) {
+    bool patch(UINT first,const DWORD* data,UINT count,bool initial=false) {
         if (!texture || !data || !count || first>=w*h || count>w*h-first) return false;
         const UINT y=first/w,end=(first+count-1)/w;
         RECT rect={0,LONG(y),LONG(w),LONG(end+1)};
         if (y==end) { rect.left=first%w; rect.right=rect.left+count; }
         D3DLOCKED_RECT r;
         if (FAILED(texture->LockRect(0,&r,&rect,0))) return false;
+        D3DLOCKED_RECT history;
+        if (fades && FAILED(fades->LockRect(0,&history,&rect,0))) releaseFades();
+        const float now=seconds();
         for (UINT row=y;row<=end;++row) {
             const UINT x=first%w,n=(std::min)(w-x,count);
-            copyMask(static_cast<BYTE*>(r.pBits)+(row-y)*r.Pitch+(x-rect.left)*4,data,n);
+            DWORD* dst=reinterpret_cast<DWORD*>(static_cast<BYTE*>(r.pBits)+(row-y)*r.Pitch)+(x-rect.left);
+            Fade* line=fades ? reinterpret_cast<Fade*>(static_cast<BYTE*>(history.pBits)+(row-y)*history.Pitch)+(x-rect.left) : nullptr;
+            for (UINT i=0;i<n;++i) {
+                const DWORD next=data[i]&0x0f1f1fffu;
+                if (line) {
+                    if (initial) line[i]={};
+                    else if ((dst[i]^next)&0x100080) transition(line[i],dst[i],next,now);
+                }
+                dst[i]=next;
+            }
             first+=n; data+=n; count-=n;
         }
+        if (fades && FAILED(fades->UnlockRect(0))) releaseFades();
         return SUCCEEDED(texture->UnlockRect(0));
     }
 
@@ -81,6 +128,7 @@ struct MapSurface {
             return 0;
         }
         if (w!=width || h!=height) close();
+        const bool initial=!texture;
         w=width; h=height; size=step; wrap=flags&3;
         if ((!vs && FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(surfaceVS),&vs))) ||
             (!ps && FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(surfacePS),&ps))) ||
@@ -90,11 +138,14 @@ struct MapSurface {
         }
         if (flags&4) field.dirty=true;
         models.update(w,h,size,flags,data);
-        D3DLOCKED_RECT out;
-        if (FAILED(texture->LockRect(0,&out,nullptr,0))) { close(); return 0; }
+        if (initial) {
+            epoch=GetTickCount64();
+            // If unavailable, keep the original instantaneous mask.
+            if (FAILED(d->CreateTexture(w,h,1,0,D3DFMT_G32R32F,D3DPOOL_MANAGED,&fades,nullptr))) fades=nullptr;
+        }
+        if (!patch(0,data,w*h,initial)) { close(); return 0; }
         occupied.resize(w*h);
         for (UINT y=0;y<h;y++) {
-            copyMask(static_cast<BYTE*>(out.pBits)+y*out.Pitch,data+y*w,w);
             // Each splat covers four quarter plots at a shared corner.
             const UINT below=y ? y-1 : ((wrap&2) ? h-1 : y);
             for (UINT x=0;x<w;x++) {
@@ -103,7 +154,6 @@ struct MapSurface {
                 occupied[y*w+x]=((data[y*w+x]&0xf0000)|(roads>>24))!=0;
             }
         }
-        if (FAILED(texture->UnlockRect(0))) { close(); return 0; }
         return 3;
     }
 
@@ -139,6 +189,7 @@ struct MapSurface {
     void draw(IDirect3DDevice9* d,TerrainStore& store,GroundGrid* patches=nullptr,bool overview=false) {
         IDirect3DStateBlock9* saved=nullptr;
         if (!patches && FAILED(d->CreateStateBlock(D3DSBT_ALL,&saved))) { discard(); return; }
+        if (!patches) bindFog(d,false);
         const bool shared=patches && !models.active;
         const float grid[]={1/size,w*0.5f,h*0.5f,shared ? 1.f : 0.f};
         const float phase[]={1.f/w,1.f/h,-6.2831853f*(GetTickCount()%5000)*0.0002f,0};

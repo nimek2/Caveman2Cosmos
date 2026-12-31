@@ -19,6 +19,7 @@ void main(float3 xyz:POSITION, float2 origin:TEXCOORD0, out float4 pos:POSITION,
     pos=mul(clipMatrix,float4(xy-float2(worldX.w,worldY.w),z-worldZ.w,1));
 }
 #else
+#include "MapFog.hlsl"
 sampler2D surface : register(s0);
 sampler2D network : register(s1);
 sampler2D sheets : register(s2);
@@ -60,6 +61,14 @@ float4 main(float2 tile:TEXCOORD0,float light:TEXCOORD1) : COLOR0 {
     float2 t=smoothstep(0,1,q+.5);
     float4 weights=float4(1-t.x,t.x,t.x,1-t.x)*float4(t.y,t.y,1-t.y,1-t.y);
     float known=dot(weights,step(16,float4(a.r,b.r,c.r,d.r)));
+    [branch] if (fogClock.x>=0) {
+        float4 shade=float4(fogShade(a/255,nw),fogShade(b/255,nw+float2(inv.x,0)),
+                            fogShade(c/255,nw+float2(inv.x,-inv.y)),fogShade(d/255,nw-float2(0,inv.y)));
+        // Fade each contribution before mixing. Settled neighbours must
+        // give the same edge even when another plot is animating.
+        known=dot(weights,saturate(shade/fogClock.w));
+        visible=saturate((shade-fogClock.w)/(1-fogClock.w));
+    }
     float fog=known*lerp(.55,1,dot(weights,visible));
     if (turn>=2) { q=-q; owners=owners.zwxy; sea=sea.zwxy; }
     if (frac(turn*.5)>.25) { q=float2(-q.y,q.x); owners=owners.yzwx; sea=sea.yzwx; }

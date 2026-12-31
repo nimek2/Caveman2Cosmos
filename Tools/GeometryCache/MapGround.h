@@ -73,7 +73,8 @@ struct MapGround {
             SUCCEEDED(d->SetTexture(4,sheets)) && SUCCEEDED(d->SetTexture(5,details)) &&
             SUCCEEDED(d->SetTexture(6,layers));
         const float fog[12]={1.f/w,1.f/h,0,float(h)};
-        ok=ok && SUCCEEDED(d->SetTexture(7,nullptr)) && SUCCEEDED(d->SetPixelShaderConstantF(0,fog,3));
+        ok=ok && SUCCEEDED(d->SetTexture(7,nullptr)) && SUCCEEDED(d->SetTexture(8,nullptr))
+            && SUCCEEDED(d->SetPixelShaderConstantF(0,fog,3));
         ok=ok && SUCCEEDED(d->SetRenderState(D3DRS_ZENABLE,TRUE)) &&
             SUCCEEDED(d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE)) &&
             SUCCEEDED(d->SetRenderState(D3DRS_ZFUNC,D3DCMP_LESSEQUAL)) &&
@@ -83,7 +84,7 @@ struct MapGround {
             SUCCEEDED(d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE)) &&
             SUCCEEDED(d->SetRenderState(D3DRS_FOGENABLE,FALSE)) &&
             SUCCEEDED(d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE));
-        for (DWORD s:{1ul,4ul,5ul,6ul,7ul,DWORD(D3DVERTEXTEXTURESAMPLER0)}) {
+        for (DWORD s:{1ul,4ul,5ul,6ul,7ul,8ul,DWORD(D3DVERTEXTEXTURESAMPLER0)}) {
             DWORD filter=s>=6 ? D3DTEXF_POINT : D3DTEXF_LINEAR;
             ok=ok && SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter)) &&
                 SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MINFILTER,filter)) &&
@@ -201,6 +202,7 @@ struct MapGround {
             if (surface.wrap&2) d->SetSamplerState(7,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
             if (SUCCEEDED(d->SetTexture(7,mask))) d->SetPixelShaderConstantF(0,grid,1);
         }
+        surface.bindFog(d,useMask);
         return patches.draw(d);
     }
 };

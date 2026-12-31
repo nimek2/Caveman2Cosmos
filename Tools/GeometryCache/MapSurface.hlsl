@@ -18,6 +18,7 @@ void main(float3 local : POSITION, float2 origin : TEXCOORD0, out float4 positio
     position = mul(clipMatrix,p);
 }
 #else
+#include "MapFog.hlsl"
 sampler2D mapData : register(s0);
 float4 params : register(c0); // inverse dimensions, elapsed animation phase
 
@@ -110,6 +111,6 @@ float4 main(float2 tile : TEXCOORD0) : COLOR {
     float opacity = alpha + path.a*(1-alpha);
     clip(min(plot.r-15.5/255,opacity-0.004));
     float3 composite = (color*alpha*(1-path.a)+path.rgb*path.a)/max(opacity,0.001);
-    return float4(composite*lerp(0.49,1.0,step(.5,plot.b)),opacity);
+    return float4(composite*fogShade(plot,(floor(tile)+.5)*params.xy),opacity);
 }
 #endif

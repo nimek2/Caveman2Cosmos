@@ -1,9 +1,23 @@
 // The R channel stores explored + river arms. B has visibility in its
 // high bit and (optionally) a remembered owner below it. Sample texel
 // centres with point filtering so neither field leaks across a border.
+sampler2D fogHistory : register(s8);
+float4 fogClock : register(c6); // seconds (-1 when settled), inverse time constants, explored shade
+
+float fogShade(float4 state,float2 at) {
+    float known=step(15.5/255,state.r);
+    float shade=lerp(fogClock.w,1,step(.5,state.b));
+    [branch] if (fogClock.x>=0) {
+        float2 change=tex2Dlod(fogHistory,float4(at,0,0)).rg;
+        float rate=change.y<0 ? fogClock.y : fogClock.z;
+        shade+=change.y*exp(min(0,change.x-fogClock.x)*rate);
+    }
+    return known*shade;
+}
+
 float fogAt(sampler2D mask,float2 at) {
     float4 state=tex2Dlod(mask,float4(at,0,0));
-    return step(15.5/255,state.r)*lerp(.49,1,step(.5,state.b));
+    return fogShade(state,at);
 }
 float plotFog(sampler2D mask,float2 tile,float2 inv) {
     float2 corner=floor(tile+.5);

@@ -233,6 +233,7 @@ Output emitterVS(float4 slot:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,
     return particle(slot,uv,site,field,rotateXY(float2(1,0),site.z*.01745329252));
 }
 #else
+#include "MapFog.hlsl"
 sampler2D fogMap : register(s0);
 sampler2D atlas : register(s1);
 float2 atlasScale : register(c2);
@@ -249,7 +250,7 @@ float4 improvementPS(float4 tex:TEXCOORD0,float2 fog:TEXCOORD1,float4 color:TEXC
     float edge=footprint>1./1024 ? .5/16 : footprint>1./4096 ? .5/32 : .5/64;
     float2 uv=clamp(frac(tex.xy)*span,edge,span-edge);
     float4 base=tex2Dgrad(atlas,(tex.zw+uv)*atlasScale,dx*atlasScale,dy*atlasScale);
-    color.rgb*=lerp(.49,1,step(.5,state.b));
+    color.rgb*=fogShade(state,fog);
     return base*color;
 }
 #endif

@@ -49,6 +49,7 @@ void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
     color = float4(tint.rgb*siteLight(tile),tint.a);
 }
 #else
+#include "MapFog.hlsl"
 sampler2D mapData : register(s0);
 sampler2D baseMap : register(s1);
 sampler2D detailMap : register(s2);
@@ -59,7 +60,7 @@ float4 main(float4 tex : TEXCOORD0, float2 fog : TEXCOORD1, float4 color : TEXCO
     float4 base = tex2D(baseMap,tex.xy)*color;
     if (material.z>=3) clip(base.a-.5);
     if (material.z==1) base.rgb = saturate(2*base.rgb*tex2D(detailMap,tex.zw).rgb);
-    base.rgb *= lerp(0.49,1.0,step(.5,state.b));
+    base.rgb *= fogShade(state,fog);
     return base;
 }
 #endif

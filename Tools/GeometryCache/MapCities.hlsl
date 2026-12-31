@@ -60,6 +60,7 @@ void main(float3 p:POSITION, float3 uv:TEXCOORD0, float4 placement:TEXCOORD1, fl
     shade=float4(light.xxx,alpha);
 }
 #else
+#include "MapFog.hlsl"
 sampler2D visibility : register(s0);
 sampler2D atlas : register(s1);
 float4 main(float4 tex:TEXCOORD0,float2 fog:TEXCOORD1,float4 shade:TEXCOORD2) : COLOR0 {
@@ -70,7 +71,7 @@ float4 main(float4 tex:TEXCOORD0,float2 fog:TEXCOORD1,float4 shade:TEXCOORD2) : 
     float4 c=tex2Dgrad(atlas,uv,dx/32,dy/32);
     clip(mask.r-15.5/255);
     c*=shade;
-    c.rgb*=lerp(.49,1,step(.5,mask.b));
+    c.rgb*=fogShade(mask,fog);
     return c;
 }
 #endif

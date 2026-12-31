@@ -16,7 +16,7 @@ float4 project(float2 tile,float z) {
 #define WORLD_EFFECT
 #include "MapParticles.hlsl"
 float4 origin : register(c11); // plot coordinates, elevation, NIF scale in plots
-float4 facing : register(c12);
+float4 facing : register(c12); // xy rotation, z one-based local light track
 float4 samplePose(float row,float column) {
     return tex2Dlod(poses,float4((column+.5)/256,row,0,0));
 }
@@ -61,7 +61,19 @@ Output main(float3 p:POSITION, float3 uv:TEXCOORD0) {
     float slot=floor(uv.x*.5);
     o.tex=float4(uv.yz,frac(slot/32)*32,floor(slot/32));
     o.fog=origin.xy/grid.xy;
-    o.color=float4(light.xxx,alpha);
+    float3 shade=light.xxx;
+    [branch] if (facing.z>0) {
+        float row=(facing.z-.5)*poseTime.x;
+        float4 emitter=samplePose(row,0),falloff=samplePose(row,1);
+        float d=distance(p,emitter.xyz);
+        float f=252*saturate(poseTime.y*emitter.w);
+        float col=3+floor(f);
+        float3 rgb=lerp(samplePose(row,col),samplePose(row,min(col+1,255)),frac(f)).rgb;
+        float diffuse=uv.x-slot*2;
+        float attenuation=max(.00001,dot(falloff.xyz,float3(1,d,d*d)));
+        shade*=saturate(samplePose(row,2).rgb+rgb*(diffuse*falloff.w/attenuation));
+    }
+    o.color=float4(shade,alpha);
     return o;
 }
 #else

@@ -175,6 +175,36 @@ def emission_color(shape, legacy):
     return tuple(min(1., max(0., c)) for c in (e.r, e.g, e.b))
 
 
+def scene_light(root):
+    # Hardware lights are scoped to the NIF carrying them. An effect may
+    # consist solely of a light rig, with no particle or triangle children.
+    lights = [p for p in getattr(root, 'effects', ()) if isinstance(p, N.NiLight) and p.switch_state]
+    points = [p for p in lights if type(p) is N.NiPointLight]
+    if len(points) != 1 or any(p.num_affected_nodes for p in lights):
+        return 0, None, 0.
+    point = points[0]
+    ctl = next((c for c in point.get_controllers() if isinstance(c, N.NiLightColorController)
+                and c.target_color == 0 and c.interpolator and c.interpolator.data), None)
+    if not ctl or not ctl.interpolator.data.data.keys or ctl.frequency <= 0 or not 0 < ctl.stop_time <= 180:
+        return 0, None, 0.
+    duration = ctl.stop_time/ctl.frequency
+    position = (point.get_transform(root)*root.get_transform()).as_list()[3][:3]
+    position = np.array(position)-root.translation.as_list()
+    ambient = [sum(p.dimmer*getattr(p.ambient_color, k) for p in lights
+                   if isinstance(p, N.NiAmbientLight)) for k in 'rgb']
+    # Store the falloff and sampled RGB in the same pose texture as the
+    # effect meshes. The map shader uses the diffuse channel.
+    track = np.zeros((256, 4))
+    track[0] = (*position, 1/duration)
+    track[1] = (point.constant_attenuation, point.linear_attenuation, point.quadratic_attenuation, point.dimmer)
+    track[2, :3] = ambient
+    clock = np.clip(np.linspace(0, ctl.stop_time, 253)+ctl.phase, ctl.start_time, ctl.stop_time)
+    track[3:, :3] = sample_keys(ctl.interpolator.data.data, clock, quadratic=True)
+    if not np.isfinite(track).all() or abs(track).max() > 65504:
+        raise ValueError('Invalid effect light')
+    return track.astype('<f2').tobytes(), position, duration
+
+
 def mesh(art, path):
     raw=art.assets.read(path)
     if not raw:
@@ -183,7 +213,7 @@ def mesh(art, path):
     nif.read(io.BytesIO(legacy_mesh(raw)))
     legacy = nif.version in (0x04020100, 0x04020200)
     start=len(art.models)
-    duration=0.
+    light, point, duration = scene_light(nif.roots[0]) if len(nif.roots) == 1 else (0, None, 0.)
     for root in nif.roots:
         if not isinstance(root,N.NiAVObject):
             continue
@@ -207,7 +237,8 @@ def mesh(art, path):
                 art.model(pts,idx,0)
                 mode=1
             else:
-                if not building(art,path,root,None,only=shape,tint=emission_color(shape, legacy),legacy=legacy):
+                if not building(art, path, root, None, only=shape, tint=emission_color(shape, legacy),
+                                legacy=legacy, point=point):
                     continue
                 chain=root.find_chain(shape)
                 if legacy:
@@ -223,7 +254,7 @@ def mesh(art, path):
                         if 0 < ctl.stop_time < 180:
                             duration=max(duration,ctl.stop_time/(ctl.frequency or 1))
             art.parts.append((*art.models[-1],flags,mode))
-    if len(art.models)>start:
+    if len(art.models)>start or light:
         # Preserve authored order within a blend group. Additive lights must
         # land on the composited smoke, including later sibling emitters.
         def glow(part):
@@ -233,7 +264,7 @@ def mesh(art, path):
         # Drawing a transparent depth-writing ring first masks the pulse.
         if not (legacy and all(p[4] & 0x1000 for p in art.parts[start:])):
             art.parts[start:] = sorted(art.parts[start:], key=glow)
-        return start,len(art.models)-start,max(.2,duration or 1.)
+        return start,len(art.models)-start,max(.2,duration or 1.),light
 
 
 def compile_effects(bts,mod,output):
@@ -257,11 +288,18 @@ def compile_effects(bts,mod,output):
                     del art.parts[checkpoint:]
                     compiled[path]=None
             if compiled[path] and len(tag)<96:
-                records[tag]=(*compiled[path],float(field(row,'fScale') or 1),float(field(row,'fUpdateRate') or 1))
+                start, count, duration, light = compiled[path]
+                records[tag] = (start, count, duration, float(field(row,'fScale') or 1),
+                                float(field(row,'fUpdateRate') or 1), light)
+    # Particle seeds depend on their row indices. Append lights only
+    # after all of the existing mesh and particle tracks are in place.
+    for tag, item in records.items():
+        if item[-1]:
+            records[tag] = (*item[:-1], art.track(item[-1])+1)
     with output.open('wb') as f:
-        f.write(struct.pack('<4s5I',b'FX01',len(records),len(art.parts),len(art.tracks),len(art.vertices),len(art.indices)))
+        f.write(struct.pack('<4s5I',b'FX02',len(records),len(art.parts),len(art.tracks),len(art.vertices),len(art.indices)))
         for tag,item in records.items():
-            f.write(struct.pack('<96s2I3f',tag.encode('ascii'),*item))
+            f.write(struct.pack('<96s2I3fI',tag.encode('ascii'),*item))
         for part in art.parts:
             f.write(struct.pack('<6I',*part))
         f.writelines(art.tracks)

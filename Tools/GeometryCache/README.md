@@ -86,7 +86,7 @@ AMR uses the active team's revealed owner and visibility in the existing surface
 
 ## World effects
 
-The `--bts` build produces `C2CMapEffects.bin` from the local XML, NIF and texture files. Install it with the matching bridge. Regenerate it after changing effect art or controller data. With both renderers enabled the game submits supported world effects by XML type. The shader uses the effect clock and particle birth times. Projectile animation still uses the unit renderer. An unavailable bridge, missing pack or unrecognized effect keeps the original engine call.
+The `--bts` build produces `C2CMapEffects.bin` from the local XML, NIF and texture files. Install it with the matching bridge. Regenerate it after changing effect art or controller data. With both renderers enabled the game submits supported world effects by XML type. The shader uses the effect clock and particle birth times. FX02 packs include local point and ambient light data. A light only shades meshes in its own NIF. Triggering a light alone on the map emits no geometry, and religion movies retain their own lighting. The bridge also reads FX01 packs. Projectile animation still uses the unit renderer. An unavailable bridge, missing pack or unrecognized effect keeps the original engine call.
 
 ## AMR city art
 

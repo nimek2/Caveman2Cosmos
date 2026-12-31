@@ -5,7 +5,7 @@
 // Immutable NIF layers shared by every instance. The main thread submits
 // the original XML tag once. Particle birth, movement and fading run in VS.
 struct MapEffects {
-    struct Entry { char tag[96]; UINT first,count; float duration,scale,rate; };
+    struct Entry { char tag[96]; UINT first,count; float duration,scale,rate; UINT light; };
     struct Part { UINT first,count,start,faces,state,mode; };
     struct Event { UINT id; float x,y,z,c,s; DWORD start; };
     std::map<std::string,UINT> tags;
@@ -32,16 +32,24 @@ struct MapEffects {
     bool load(IDirect3DDevice9* d) {
         MapModels::File file;
         struct { UINT magic,n,p,tracks,vb,ib; } h;
-        if (!file.open(L"C2CMapEffects.bin") || !file.read(&h,sizeof(h)) || h.magic!=0x31305846 ||
+        if (!file.open(L"C2CMapEffects.bin") || !file.read(&h,sizeof(h)) || (h.magic!=0x31305846 && h.magic!=0x32305846) ||
             !h.n || h.n>8192 || !h.p || h.p>65536 || !h.tracks || h.tracks>2048 ||
             !h.vb || !h.ib || h.vb%24 || h.ib%6 || h.vb>64*1024*1024 || h.ib>64*1024*1024) return false;
         entries.resize(h.n);
         parts.resize(h.p);
         rows=h.tracks;
-        if (!file.read(entries.data(),h.n*sizeof(Entry)) || !file.read(parts.data(),h.p*sizeof(Part))) return false;
+        // FX01 ended at rate. FX02 adds a one-based light track per scene.
+        if (h.magic==0x31305846) {
+            for (Entry& e:entries) {
+                e.light=0;
+                if (!file.read(&e,sizeof(Entry)-sizeof(UINT))) return false;
+            }
+        } else if (!file.read(entries.data(),h.n*sizeof(Entry))) return false;
+        if (!file.read(parts.data(),h.p*sizeof(Part))) return false;
         for (UINT i=0;i<h.n;++i) {
             const Entry& e=entries[i];
-            if (e.tag[95] || e.first>=h.p || !e.count || e.count>h.p-e.first ||
+            if (e.tag[95] || e.light>h.tracks || (!e.count && !e.light) ||
+                e.first>h.p || e.count>h.p-e.first ||
                 !(e.duration>0 && e.duration<3600 && e.rate>0 && e.rate<=1000 && e.scale>0 && e.scale<10000)) return false;
             tags[e.tag]=i;
         }
@@ -107,11 +115,14 @@ struct MapEffects {
         return true;
     }
     void draw(IDirect3DDevice9* d,const MapModels& world,const Entry& e,const Event& v,float age) {
+        // A light without receivers has no pixels of its own. Never apply
+        // the popup's ambient term to another effect or to the world.
+        if (!e.count) return;
         const float step=world.scale;
         float x=v.x/step+world.w*.5f,y=v.y/step+world.h*.5f;
         if (world.wrap&1) x+=world.w*roundf((world.matrix[19]-v.x)/(world.w*step));
         if (world.wrap&2) y+=world.h*roundf((world.matrix[23]-v.y)/(world.h*step));
-        const float position[]={x,y,v.z,e.scale/step,v.c,v.s,0,0};
+        const float position[]={x,y,v.z,e.scale/step,v.c,v.s,float(e.light),0};
         if (FAILED(d->SetVertexShaderConstantF(11,position,2))) return;
         for (UINT i=e.first;i<e.first+e.count;++i) {
             const Part& p=parts[i];

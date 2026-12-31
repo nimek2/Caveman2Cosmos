@@ -136,7 +136,7 @@ def city_paths(mod):
             yield path, set(), None
 
 
-def building(art, path, root, span, only=None, tint=None, legacy=False):
+def building(art, path, root, span, only=None, tint=None, legacy=False, point=None):
     points, indices = [], []
     for shape in root.get_global_iterator():
         if only is not None and shape is not only:
@@ -182,7 +182,13 @@ def building(art, path, root, span, only=None, tint=None, legacy=False):
             light = .89
             if d.has_normals:
                 n = d.normals[i]
-                light = .72 + .32*max(0., .36*n.x-.45*n.y+.82*n.z)
+                if point is None:
+                    light = .72 + .32*max(0., .36*n.x-.45*n.y+.82*n.z)
+                else:
+                    # The local light and receiver share the NIF basis.
+                    normal = np.array(n.as_list()) @ np.asarray(m)[:3, :3]
+                    ray = point - xyz
+                    light = np.clip(normal @ ray / max(1e-8, np.linalg.norm(normal)*np.linalg.norm(ray)), 0, 1)
             code = tile*2+light
             if tracks and tracks[i]:
                 code = -(tracks[i]*2048+code)

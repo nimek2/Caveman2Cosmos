@@ -13,7 +13,6 @@ import RevInstances
 # globals
 GC = CyGlobalContext()
 _shouldUpdateScene = getattr(Win32, "shouldUpdateScene", None)
-_terrainGlobe = getattr(Win32, "isTerrainGlobe", lambda: False)
 _presentationTurn = getattr(Win32, "presentationTurn", lambda: -1)
 ENGINE = CyEngine()
 TRNSLTR = CyTranslator()
@@ -82,7 +81,6 @@ class CvMainInterface:
 		self.bCityExit = False
 		self.bInverseShiftQueue = False
 		self.bGlobeview = False
-		self.bTerrainGlobe = False
 		self.bUpdateCityTab = False
 		self.bBuildWorkQueue = False
 		self.NewQueueRowTime = []
@@ -1328,13 +1326,6 @@ class CvMainInterface:
 		if fluidTurn < 0 and _shouldUpdateScene and not getattr(self, "bInitMiMap", True) and not _shouldUpdateScene():
 			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
-		# The terrain globe never enters the engine's globe layer manager.
-		terrainGlobe = _terrainGlobe()
-		if terrainGlobe != self.bTerrainGlobe:
-			self.bTerrainGlobe = terrainGlobe
-			CyIF.setDirty(InterfaceDirtyBits.Score_DIRTY_BIT, True)
-			CyIF.setDirty(InterfaceDirtyBits.Help_DIRTY_BIT, True)
-			CyIF.setDirty(InterfaceDirtyBits.GlobeInfo_DIRTY_BIT, True)
 		# Check Dirty Bits, see what we need to redraw... Flag:
 		if CyIF.isDirty(InterfaceDirtyBits.Flag_DIRTY_BIT):
 			print "Flag_DIRTY_BIT"
@@ -1425,7 +1416,7 @@ class CvMainInterface:
 			CyIF.setDirty(InterfaceDirtyBits.PercentButtons_DIRTY_BIT, False)
 		# Plot Help
 		if CyIF.isDirty(InterfaceDirtyBits.Help_DIRTY_BIT):
-			if self.bTerrainGlobe or CyIF.isFocused():
+			if CyIF.isFocused():
 				screen.hide("PlotHelp")
 
 			elif not self.bPlotHelpBan and not self.bTooltip and self.iInterfaceType not in (InterfaceVisibility.INTERFACE_HIDE_ALL, InterfaceVisibility.INTERFACE_MINIMAP_ONLY):
@@ -4569,7 +4560,7 @@ class CvMainInterface:
 		bReset_xScoreboard = True
 		if IFT not in (InterfaceVisibility.INTERFACE_HIDE_ALL, InterfaceVisibility.INTERFACE_MINIMAP_ONLY):
 			bCityScreen = self.bCityScreen
-			if CyIF.isScoresVisible() and not bCityScreen and not self.bGlobeview and not self.bTerrainGlobe:
+			if CyIF.isScoresVisible() and not bCityScreen and not self.bGlobeview:
 				uFont = self.aFontList[7] # <font=1>
 				# Base data
 				bNetworkMP = self.bNetworkMP
@@ -4977,10 +4968,7 @@ class CvMainInterface:
 			bVisible = False
 
 		if bVisible:
-			if self.bTerrainGlobe:
-				kHide = aMinimapBtnList + aGlobeLayerList
-				kShow = []
-			elif bGlobeview:
+			if bGlobeview:
 				kHide = aMinimapBtnList
 				kShow = aGlobeLayerList
 			else:
@@ -5007,11 +4995,6 @@ class CvMainInterface:
 		for i in xrange(30):
 			szName = "GlobeLayerOption" + str(i)
 			screen.hide(szName)
-
-		if self.bTerrainGlobe:
-			screen.hide("InterfaceGlobeLayerPanel")
-			screen.setState("GlobeToggle", True)
-			return
 
 		# Setup the GlobeLayer panel
 		iCurrentLayerID = CyGlobeLayerManager().getCurrentLayerID()

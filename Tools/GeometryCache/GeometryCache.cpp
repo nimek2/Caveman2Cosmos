@@ -104,7 +104,6 @@ struct Guard {
 
 #include "LandscapeCache.h"
 #include "TerrainBuffers.h"
-#include "MapGlobe.h"
 
 bool LandscapeCache::prepareGround(BYTE* scene) {
     Device* d=surfaceDevice;

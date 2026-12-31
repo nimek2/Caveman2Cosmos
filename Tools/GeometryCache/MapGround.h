@@ -32,7 +32,6 @@ struct MapGround {
     IDirect3DTexture9 *sheets=nullptr,*details=nullptr,*layers=nullptr;
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
-    IDirect3DPixelShader9 *globe=nullptr,*globeBorders=nullptr,*globeRoutes=nullptr;
     GroundGrid patches;
     IDirect3DStateBlock9* apply=nullptr;
     bool active=false,dirty=false,plotVisibility=false;
@@ -42,9 +41,6 @@ struct MapGround {
         patches.lost();
         MapModels::release(vs);
         MapModels::release(ps);
-        MapModels::release(globe);
-        MapModels::release(globeBorders);
-        MapModels::release(globeRoutes);
         MapModels::release(sheets);
         MapModels::release(details);
         MapModels::release(layers);

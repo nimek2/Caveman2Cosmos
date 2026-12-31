@@ -69,7 +69,6 @@ def main():
     for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('vs_3_0','spansVS'),('ps_3_0','modelsPS'),('ps_3_0','networkPS'),('ps_3_0','grovePS'),
                         ('ps_3_0','farmShorePS'),('ps_3_0','fieldsPS'),
                         ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS'),
-                        ('ps_3_0','globePS'),('ps_3_0','globeBordersPS'),('ps_3_0','globeRoutesPS'),
                         ('vs_3_0','flagsVS'),('ps_3_0','flagsPS'),
                         ('vs_3_0','flagsNativeVS'),('ps_3_0','flagsNativePS'),
                         ('vs_3_0','effectsVS'),('ps_3_0','effectsPS'),
@@ -77,9 +76,6 @@ def main():
                         ('vs_3_0','coastVS'),('ps_3_0','coastPS'),('vs_3_0','wavesVS'),('ps_3_0','wavesPS')]:
         shader='Map'+name[:-2].capitalize()+'.hlsl'
         defines=['/D','SURFACE_VERTEX=1'] if target=='vs_3_0' else []
-        if name in ('globeBordersPS','globeRoutesPS'):
-            shader='MapGlobe.hlsl'
-            defines+=['/D','GLOBE_'+name[5:-2].upper()+'=1']
         if name=='farmShorePS':
             shader='MapFields.hlsl'
             defines+=['/D','CHECK_SHORE=1']

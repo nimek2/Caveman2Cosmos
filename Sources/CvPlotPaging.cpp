@@ -1107,7 +1107,6 @@ void CvPlotPaging::UpdatePaging()
 	PROFILE_EXTRA_FUNC();
 	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && !Win32::isRenderWindowReady()) return;
 	applyWorldRefresh();
-	if (CvViewport::isTerrainGlobe() && !SceneRedraw::state.active) return;
 	if (GC.isGraphicalPaging() && SceneRedraw::state.active)
 	{
 		// No camera sample, distance sort or page-ins while waiting. Keep

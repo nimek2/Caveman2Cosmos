@@ -2120,10 +2120,8 @@ void CvGame::doControl(ControlTypes eControl)
 			gDLL->getEngineIFace()->toggleUnitLayer();
 			break;
 		}
-		case CONTROL_GLOBE_VIEW:
 		case CONTROL_GLOBELAYER:
 		{
-			if (CvViewport::toggleTerrainGlobe()) break;
 			if (GC.viewportsEnabled() && !gDLL->getEngineIFace()->isGlobeviewUp())
 			{
 				GC.getCurrentViewport()->refreshGlobeTexture();
@@ -2322,6 +2320,15 @@ void CvGame::doControl(ControlTypes eControl)
 		case CONTROL_INFO:
 		{
 			Cy::call(PYScreensModule, "showInfoScreen", Cy::Args() << -1 << (getGameState() == GAMESTATE_ON ? 0 : 1));
+			break;
+		}
+		case CONTROL_GLOBE_VIEW:
+		{
+			if (GC.viewportsEnabled() && !gDLL->getEngineIFace()->isGlobeviewUp())
+			{
+				GC.getCurrentViewport()->refreshGlobeTexture();
+			}
+			gDLL->getEngineIFace()->toggleGlobeview();
 			break;
 		}
 		case CONTROL_DETAILS:

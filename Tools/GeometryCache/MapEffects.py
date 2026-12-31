@@ -130,6 +130,18 @@ def particle_track(row, root, ps, emitter, period):
     return (row[:139*8]+info+matrix[:, :3].astype('<f2').tobytes()).ljust(2048, b'\0')
 
 
+def emission_color(shape):
+    # The light on self-lit meshes such as the interception beam comes
+    # entirely from the material. Bake only constant colours into the atlas.
+    m = next((p for p in shape.properties if isinstance(p, N.NiMaterialProperty)), None)
+    if not m or any(isinstance(c, N.NiMaterialColorController) for c in m.get_controllers()):
+        return None
+    d, e = m.diffuse_color, m.emissive_color
+    if d.r or d.g or d.b or e.r == e.g == e.b:
+        return None
+    return tuple(min(1., max(0., c)) for c in (e.r, e.g, e.b))
+
+
 def mesh(art, path):
     raw=art.assets.read(path)
     if not raw:
@@ -161,7 +173,7 @@ def mesh(art, path):
                 art.model(pts,idx,0)
                 mode=1
             else:
-                if not building(art,path,root,None,only=shape):
+                if not building(art,path,root,None,only=shape,tint=emission_color(shape)):
                     continue
                 chain=root.find_chain(shape)
                 mode=2 if any(isinstance(n,N.NiBillboardNode) for n in chain) else 0

@@ -22,7 +22,7 @@ class Catalog:
         self.effects = []
         self.atlas = Image.new('RGBA', (4096, 4096))
 
-    def texture(self, path, shape):
+    def texture(self, path, shape, tint=None):
         source = next((p.base_texture.source for p in shape.properties
                        if isinstance(p, N.NiTexturingProperty) and p.has_base_texture), None)
         if not source or not source.file_name:
@@ -35,8 +35,8 @@ class Catalog:
             if not raw:
                 continue
             # Different building folders often contain identical DDS files.
-            # Keep a slot per image and alpha policy in the fixed 32x32 atlas.
-            label = sha256(raw).digest(), alpha
+            # The same image can be used with different material colours.
+            label = sha256(raw).digest(), alpha, tint
             if label in self.tiles:
                 return self.tiles[label]
             index = len(self.tiles)
@@ -48,6 +48,8 @@ class Catalog:
             image = Image.open(io.BytesIO(raw)).convert('RGBA')
             if not alpha:
                 image.putalpha(255)
+            if tint:
+                image = image.point([round(i*c) for c in (*tint, 1.) for i in range(256)])
             self.atlas.paste(image.resize((side, side), Image.Resampling.LANCZOS), (x*side, y*side))
             self.tiles[label] = y * (4096 // side) + x
             return self.tiles[label]
@@ -109,7 +111,7 @@ def city_paths(mod):
             yield path, set(), None
 
 
-def building(art, path, root, span, only=None):
+def building(art, path, root, span, only=None, tint=None):
     points, indices = [], []
     for shape in root.get_global_iterator():
         if only is not None and shape is not only:
@@ -125,7 +127,7 @@ def building(art, path, root, span, only=None):
             continue  # Exported rig helpers are not part of the visible mesh.
         if len(points)+len(d.vertices) > 65535:
             return 0
-        tile = art.texture(path, shape) if d.uv_sets else None
+        tile = art.texture(path, shape, tint) if d.uv_sets else None
         if tile is None:
             # Some workers have no local skin DDS. Keep the authored material
             # on these submeshes instead of dropping the entire building.

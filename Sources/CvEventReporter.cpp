@@ -15,7 +15,6 @@
 #include "CvSelectionGroup.h"
 #include "CvUnit.h"
 #include "CvViewport.h"
-#include "MapMarkers.h"
 #include "FInputDevice.h"
 
 //
@@ -38,8 +37,6 @@ void CvEventReporter::resetStatistics()
 //
 bool CvEventReporter::mouseEvent(int evt, int iCursorX, int iCursorY, bool bInterfaceConsumed)
 {
-	if (!bInterfaceConsumed && (evt == EVT_LBUTTONDOWN || evt == EVT_LBUTTONDBLCLICK)
-		&& MapMarkers::click(iCursorX, iCursorY, evt == EVT_LBUTTONDBLCLICK)) return true;
 	// A ray through the flat camera would issue orders on the wrong plot.
 	if (!bInterfaceConsumed && CvViewport::isTerrainGlobe() && evt >= 1 && evt <= 3) return true;
 	return m_kPythonEventMgr.reportMouseEvent(evt, iCursorX, iCursorY, bInterfaceConsumed);

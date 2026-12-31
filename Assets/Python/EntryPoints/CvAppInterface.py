@@ -20,35 +20,6 @@ def updateCameraSigns(argsList):
 	import EventSigns
 	EventSigns.updateCameraSigns(*argsList)
 
-def getTerrainSigns():
-	# Include event signs outside AMR's resident window. A manual caption
-	# always takes precedence over a saved event at the same location.
-	import EventSigns
-	player = CyGame().getActivePlayer()
-	team = CyGlobalContext().getPlayer(player).getTeam()
-	engine = CyEngine()
-	signs = {}
-	if EventSigns.g_bShowSigns and EventSigns.gSavedSigns:
-		for (x, y), saved in EventSigns.gSavedSigns.plotDict.iteritems():
-			for owner in saved.getPlayers():
-				if owner in (-1, player):
-					signs[x, y, owner] = saved.getSign(owner)
-	for i in xrange(engine.getNumSigns()):
-		sign = engine.getSignByIndex(i)
-		owner = sign.getPlayerType()
-		if owner in (-1, player):
-			plot = sign.getPlot()
-			signs[plot.getX(), plot.getY(), owner] = sign.getCaption()
-	result = []
-	world = CyMap()
-	for (x, y, owner), caption in sorted(signs.iteritems()):
-		if caption and world.plot(x, y).isRevealed(team, False):
-			if isinstance(caption, str):
-				caption = caption.decode('mbcs', 'replace')
-			result.extend((x, y, int(owner == -1), len(caption)))
-			result.extend(map(ord, caption))
-	return result
-
 def RemoveSign(argsList):
 	import EventSigns
 	CyEngine().removeSign(argsList[0], argsList[1])

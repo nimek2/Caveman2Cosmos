@@ -1308,9 +1308,6 @@ namespace RollingCameraScroll
 }
 
 #include "MapFlags.inl"
-#include "CvGameTextMgr.h"
-#include "MapMarkers.h"
-#include "MapMarkers.inl"
 
 namespace LandscapeOverlays
 {
@@ -1756,7 +1753,6 @@ namespace LandscapeOverlays
 		surfaceDebug = debug;
 		if (rebuild)
 		{
-			MapMarkers::reset();
 			improvementPlacements.clear();
 			cityRows.assign(enabled() && ready && MapCityArt::persistent() ? map.getGridHeight() : 0, std::vector<int>());
 			prepareRoutes();
@@ -1790,8 +1786,6 @@ namespace LandscapeOverlays
 				}
 				const CvPlot& plot = *map.plotByIndex(i);
 				const DWORD oldCell = cells[i];
-				if (plot.isCity() || (artReady && !rebuild && (objects[i] & (1u<<18))))
-					MapMarkers::dirty(plot.getX(), plot.getY());
 				cells[i] = surfaceCell(plot, team);
 				if (oldCell != cells[i])
 				{
@@ -1903,7 +1897,6 @@ namespace LandscapeOverlays
 		MapUnits::reset();
 		clearSavedModels();
 		MapCityArt::reset();
-		MapMarkers::reset();
 		if (terrainGlobe) terrainGlobe(0, 0);
 		globeState = 0;
 		returnZoom = .3f;
@@ -2176,7 +2169,6 @@ namespace LandscapeOverlays
 			borders = reinterpret_cast<BorderBridge>(GetProcAddress(bridge, "C2CMapBorders2"));
 			allViewBorders = borders != NULL;
 			if (allViewBorders) terrainGlobe = reinterpret_cast<GlobeBridge>(GetProcAddress(bridge, "C2CMapGlobe1"));
-			if (terrainGlobe) MapMarkers::configure(bridge);
 			if (!borders) borders = reinterpret_cast<BorderBridge>(GetProcAddress(bridge, "C2CMapBorders1"));
 		}
 #endif
@@ -2262,16 +2254,13 @@ namespace LandscapeOverlays
 			}
 			globeState = terrainGlobe(mode, GC.getFIELD_OF_VIEW());
 		}
-		// The flat overlay is ready independently of the border palette
-		// and globe shaders. Begin waits for the matching terrain grid.
-		MapMarkers::update(map, !all && !globe && view->getGridWidth() == map.getGridWidth()
-			&& view->getGridHeight() == map.getGridHeight());
 		// The custom globe bypasses the entire world draw. Keep incremental
 		// unit updates running without suspending or rebuilding formations.
 		if (unitRenderer) MapUnits::update(map, !all, globe);
 		if (unitRenderer) MapFlags::sync(map, !all, !globe && !CvPlotPaging::landmarksOnly()
 			&& !gDLL->getInterfaceIFace()->isBareMapMode());
-		// Markers already cover the full map. Keep resident 3D models intact.
+		// Keep the resident window intact. No city billboard, sign or model
+		// pass is needed for the terrain renderer's own overview.
 		if (CvViewport::isTerrainGlobe()) return;
 		if (all) MapCityArt::display(false);
 		// Special views, fading exploration and the city screen can deliberately
@@ -2442,7 +2431,7 @@ namespace LandscapeOverlays
 				else if (!city->getEntity()) city->updateVisibility();
 			}
 		}
-		if (refreshOverlays && !MapMarkers::enabled()) Cy::call("CvAppInterface", "updateCameraSigns", Cy::Args() << bounds << resetView);
+		if (refreshOverlays) Cy::call("CvAppInterface", "updateCameraSigns", Cy::Args() << bounds << resetView);
 	}
 }
 

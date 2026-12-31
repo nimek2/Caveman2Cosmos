@@ -39,7 +39,6 @@ namespace Multitask { void seedCulture(const CvCity&, const std::vector<int>&, s
 #include "CvUnit.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvViewport.h"
-#include "MapMarkers.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvTraitInfo.h"
@@ -11209,7 +11208,6 @@ bool CvCity::isInfoDirty() const
 
 void CvCity::setInfoDirty(bool bNewValue)
 {
-	if (bNewValue) MapMarkers::dirty(getX(), getY());
 	m_bInfoDirty = bNewValue;
 }
 

@@ -329,10 +329,6 @@ class MapSigns:
 		""" Displays stored sign for given player at given plot based on revealed status.
 		If there's a pre-existing sign, engine.addSign will silently fail, leaving the plot unchanged.
 		"""
-		# The terrain overlay consumes saved captions directly, including
-		# those outside the resident window. Keep manual signs editable.
-		if hasattr(Win32, "usesTerrainMarkers") and Win32.usesTerrainMarkers():
-			return g_bShowSigns
 		if not g_bShowSigns:
 			print "MapSigns.displaySign() called but EventSigns is disabled."
 			return False

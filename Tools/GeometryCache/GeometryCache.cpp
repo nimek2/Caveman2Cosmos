@@ -257,14 +257,24 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapProjectiles1(const UnitMotio
     return d->units.open() && d->units.configureProjectiles(art,count);
 }
 
-extern "C" __declspec(dllexport) UnitMotion::ActionResult __cdecl C2CMapBombard1(
+static UnitMotion::ActionResult strike(bool pillage,
     const UnitMotion::Request* q,UnitMotion::Events* events,unsigned* start) {
     Device* d=surfaceDevice;
     if (!d || !unitRenderer || !q || !q->actor || !events || !events->cues || !start)
         return UnitMotion::Unsupported;
     Guard guard(d->cs);
     if (d->terrain.lost || d->terrain.disabled) return UnitMotion::Unsupported;
-    return d->units.bombard(d->actual,*q,*events,*start);
+    return d->units.bombard(d->actual,*q,*events,*start,pillage);
+}
+
+extern "C" __declspec(dllexport) UnitMotion::ActionResult __cdecl C2CMapBombard1(
+    const UnitMotion::Request* q,UnitMotion::Events* events,unsigned* start) {
+    return strike(false,q,events,start);
+}
+
+extern "C" __declspec(dllexport) UnitMotion::ActionResult __cdecl C2CMapPillage1(
+    const UnitMotion::Request* q,UnitMotion::Events* events,unsigned* start) {
+    return strike(true,q,events,start);
 }
 
 static UnitMotion::ActionResult unitAction(unsigned category,const UnitMotion::Request* q,

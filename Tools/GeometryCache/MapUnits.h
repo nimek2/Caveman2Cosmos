@@ -1470,10 +1470,17 @@ struct FormationMesh {
     // Use the same combat sidecars and DefaultTo variants as a ranged round.
     // The XML path still owns the strike and the transition back to fortified.
     UnitMotion::ActionResult bombard(IDirect3DDevice9* d,const UnitMotion::Request& q,
-                                      UnitMotion::Events& events,unsigned& start) {
+                                      UnitMotion::Events& events,unsigned& start,bool pillage) {
         const auto& a=*q.actor;
         if (!a.regular || a.regular>a.count || a.count>32 || !a.sequence.count
-            || a.sequence.count>32 || a.sequence.entries[0].code!=32) return UnitMotion::Unsupported;
+            || a.sequence.count>32 || (!pillage && a.sequence.entries[0].code!=32)) return UnitMotion::Unsupported;
+        if (pillage) {
+            // BtS selects a variant before MELEE_FORTIFY, MELEE_STRIKE.
+            const auto* end=a.sequence.entries+a.sequence.count;
+            const auto* first=std::find_if(a.sequence.entries,end,[](const auto& e){return e.code<1000;});
+            if (first==end || first->code!=20 || first+1==end || first[1].code!=22)
+                return UnitMotion::Unsupported;
+        }
         Stack next;
         if (!prepare(d,q,next)) {
             for (UINT i=0;i<a.regular;++i)
@@ -1482,12 +1489,13 @@ struct FormationMesh {
             return UnitMotion::Unsupported;
         }
         bool strike=false;
+        UINT meleeHit=0;
         // The native crew deploys first, then releases the shot. Do not
         // synthesize that pose on a rig where DefaultTo resolves elsewhere.
         auto& seq=next.sequence;
         const Model& lead=*next.figures.front().model;
         const int deploy=lead.action(30);
-        const bool setup=(a.style[0].mechanical&UnitMotion::Siege) && deploy>=0
+        const bool setup=!pillage && (a.style[0].mechanical&UnitMotion::Siege) && deploy>=0
             && lead.clips[deploy].code%1000==30 && seq.count<32
             && 1000*lead.clips[deploy].seconds+700<q.milliseconds;
         if (setup) {
@@ -1500,9 +1508,12 @@ struct FormationMesh {
             firstCue[i]=events.count;
             auto& f=next.figures[i];
             auto& m=*f.model;
-            const int clip=m.action(32,f.variant);
+            // Execute the XML operators once so the KF keys and the pose
+            // use the same variant and the actual end of the ready clip.
+            const auto now=GetTickCount64();
+            if (pillage) advance(next,f,now);
+            const int clip=m.action(pillage ? 22 : 32,f.variant);
             if (clip<0) continue;
-            strike=true;
             if (!m.keys.path.empty()) {
                 m.keys.load({path(a.nif[i]),path(a.kfm[i] ? a.kfm[i] : "")});
                 if (!m.keys.path.empty()) { drop(next); return UnitMotion::Loading; }
@@ -1512,14 +1523,27 @@ struct FormationMesh {
             const UINT first=firstCue[i];
             const auto& keys=weaponKeys(f);
             const float stagger=setup && a.regular>1 ? 240.f*i/(a.regular-1) : 0;
-            float begin=stagger;
+            float begin=pillage ? float(f.idleEnd-DWORD(now)) : stagger;
+            if (begin>=q.milliseconds) continue;
             if (setup) {
                 const float ms=1000*lead.clips[deploy].seconds;
                 emit(events,next,f,m.action(30),begin,ms,1,0,0,0,&keys);
                 begin+=ms;
                 if (stagger) f.idleEnd=GetTickCount()+DWORD(stagger);
             }
+            strike=true;
             emit(events,next,f,clip,begin,q.milliseconds-begin,1,0,0,0,&keys);
+            if (pillage && !meleeHit && m.clips[clip].code%1000==22) {
+                // RangedDeathTime is unrelated to the melee swing. Estimate
+                // contact inside the actual strike, after the ready pose.
+                const float window=(std::min)(1000.f*m.clips[clip].seconds,q.milliseconds-begin);
+                meleeHit=UINT(begin+window*.46f+.5f);
+                for (UINT j=first;j<events.count;++j) {
+                    const auto& cue=events.cues[j];
+                    if (!strncmp(cue.tag,"AS3D_UN_SWING",13) || !strncmp(cue.tag,"EFFECT_",7))
+                        meleeHit=(std::max)(meleeHit,cue.milliseconds);
+                }
+            }
             UINT keep=first;
             for (UINT j=first;j<events.count;++j) {
                 const auto& cue=events.cues[j];
@@ -1529,9 +1553,15 @@ struct FormationMesh {
             }
             events.count=keep;
         }
-        if (!strike) { drop(next); return UnitMotion::Unsupported; }
+        if (!strike) { drop(next); return UnitMotion::NoClip; }
         start=next.start=GetTickCount();
-        launchProjectiles(d,next,events,firstCue,a.regular);
+        if (!pillage) launchProjectiles(d,next,events,firstCue,a.regular);
+        if (meleeHit && events.count<events.capacity) {
+            auto& hit=events.cues[events.count++];
+            hit={};
+            hit.milliseconds=meleeHit;
+            strcpy_s(hit.tag,"MELEE_HIT");
+        }
         if (setup && events.count<events.capacity) {
             bool hasProjectile=false;
             for (UINT i=0;i<events.count;++i)

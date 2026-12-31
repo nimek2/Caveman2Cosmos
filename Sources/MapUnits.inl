@@ -81,7 +81,7 @@ namespace MapUnits
     static UnitMotion::SubmitWithEvents motionEvents;
     static UnitMotion::Special special;
     static UnitMotion::Action action, exactAction;
-    static UnitMotion::Bombard bombard;
+    static UnitMotion::Bombard bombard,pillage;
     static UnitMotion::PollWork pollWork;
     static int siegeCombat=-1;
     static UnitMotion::ShowRings showRings;
@@ -162,6 +162,7 @@ namespace MapUnits
         const CvPlot* opponent;
         const CvPlot* destination;
         const CvPlot* bombardTarget;
+        MissionTypes strike;
         unsigned bombardTime,impact;
         Blast blast;
         bool advancing,captured,gesture;
@@ -236,7 +237,9 @@ namespace MapUnits
             if (WorldTurn::onWorker())
             {
                 previous=workerResults;
-                workerResults=type==MISSION_BOMBARD && WorldTurn::continuous() && bombard && fastScene() ? this : NULL;
+                const bool supported=type==MISSION_PILLAGE ? pillage!=NULL
+                    : (type==MISSION_BOMBARD || type==MISSION_RANGE_ATTACK) && bombard;
+                workerResults=supported && WorldTurn::continuous() && fastScene() ? this : NULL;
                 if (workerResults) { player=u.getOwner(); id=u.getID(); }
                 return;
             }
@@ -321,6 +324,7 @@ namespace MapUnits
         PlayerTypes viewer,player;
         MapTypes map;
         UnitTypes type;
+        MissionTypes strike;
         int id,source,target;
         float seconds;
         Notices notices;
@@ -348,13 +352,13 @@ namespace MapUnits
                 Results results(*u);
                 results.pending.swap(notices);
                 report();
-                u->addMission(CvMissionDefinition(MISSION_BOMBARD,dest,u,NULL,seconds));
+                u->addMission(CvMissionDefinition(strike,dest,u,NULL,seconds));
             }
             else { report(); deliver(notices); }
         }
     };
 
-    static bool deferBombard(const CvMissionDefinition& mission,bool show)
+    static bool deferStrike(const CvMissionDefinition& mission,bool show)
     {
         if (!WorldTurn::onWorker() || !workerResults) return false;
         const CvUnit* u=mission.getUnit(BATTLE_UNIT_ATTACKER);
@@ -371,6 +375,7 @@ namespace MapUnits
         call->map=map.getType();
         call->source=show ? map.plotIndexIfOwned(u->plot()) : -1;
         call->target=show ? map.plotIndexIfOwned(mission.getPlot()) : -1;
+        call->strike=mission.getMissionType();
         call->seconds=mission.getMissionTime();
         if (defender)
         {
@@ -559,6 +564,7 @@ namespace MapUnits
         showRings=formation ? reinterpret_cast<UnitMotion::ShowRings>(GetProcAddress(bridge,"C2CMapRings1")) : NULL;
         action=motion ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction1")) : NULL;
         exactAction=action ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction2")) : NULL;
+        pillage=motion ? reinterpret_cast<UnitMotion::Bombard>(GetProcAddress(bridge,"C2CMapPillage1")) : NULL;
         bombard=motion ? reinterpret_cast<UnitMotion::Bombard>(GetProcAddress(bridge,"C2CMapBombard1")) : NULL;
         pollWork=formation ? reinterpret_cast<UnitMotion::PollWork>(GetProcAddress(bridge,"C2CMapWork1")) : NULL;
         siegeCombat=-1;
@@ -1143,7 +1149,7 @@ namespace MapUnits
         UnitMotion::Events events={0,0,128,cues};
         const UnitMotion::Action submit=exactAction && runAhead() ? exactAction : action;
         const UnitMotion::ActionResult result=p.bombardTarget
-            ? bombard(&q,&events,&p.start) : submit(p.category,&q,&events,&p.start,&p.duration);
+            ? (p.strike==MISSION_PILLAGE ? pillage : bombard)(&q,&events,&p.start) : submit(p.category,&q,&events,&p.start,&p.duration);
         if (noClip) *noClip=result==UnitMotion::NoClip;
         if (result==UnitMotion::Loading) p.retry=GetTickCount()+100;
         if (result!=UnitMotion::Started) return result==UnitMotion::Loading;
@@ -1184,9 +1190,10 @@ namespace MapUnits
             // A projectile's launch key is not the hit. Its own KF may
             // already supply an explosion, otherwise keep the XML impact.
             for (const auto& cue:p.cues)
-                if (!strcmp(cue.tag,"PROJECTILE_HIT") || !strcmp(cue.tag,"PROJECTILE_EXPLODE"))
+                if (!strcmp(cue.tag,"PROJECTILE_HIT") || !strcmp(cue.tag,"PROJECTILE_EXPLODE")
+                    || !strcmp(cue.tag,"MELEE_HIT"))
                 {
-                    p.impact=!strcmp(cue.tag,"PROJECTILE_HIT") ? cue.milliseconds : 0;
+                    p.impact=!strcmp(cue.tag,"PROJECTILE_EXPLODE") ? 0 : cue.milliseconds;
                     break;
                 }
             p.impact=std::min(p.impact,p.duration);
@@ -1332,7 +1339,7 @@ namespace MapUnits
                 }
                 if (p.bombardTarget && p.impact && elapsed>=p.impact)
                 {
-                    const EntityEventTypes event=GC.getMissionInfo(MISSION_BOMBARD).getEntityEvent();
+                    const EntityEventTypes event=GC.getMissionInfo(p.strike).getEntityEvent();
                     if (elapsed-p.impact<=250 && event>=0 && GC.getEntityEventInfo(event).getEffectTypeCount())
                     {
                         const EffectTypes effect=GC.getEntityEventInfo(event).getEffectType();
@@ -1597,20 +1604,28 @@ namespace MapUnits
         const UnitMotion::Tile tiles[]={tile,tile};
         const DWORD duration=DWORD(seconds*1000.f+.5f);
         const UnitMotion::Request q={view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE(),duration,2,tiles,&actor};
-        if (type==MISSION_BOMBARD && bombard && target && actor.sequence.entries[0].code==32 && runAhead())
+        const bool ranged=(type==MISSION_BOMBARD || type==MISSION_RANGE_ATTACK)
+            && bombard && actor.sequence.entries[0].code==32;
+        if ((ranged || (type==MISSION_PILLAGE && pillage)) && target && runAhead())
         {
             if (presenting(*u)) supersede(*u,false);
             std::list<Presentation> pending;
             Presentation& p=reserveActor(pending,*u,actor);
             p.actor=actor;
             p.gesture=true;
+            p.strike=type;
             p.bombardTarget=target;
             p.bombardTime=duration;
             p.start=p.duration=p.next=p.requested=p.retry=0;
             if (GET_PLAYER(GC.getGame().getActivePlayer()).isTurnActive())
             {
                 p.requested=GetTickCount();
-                if (!submitAction(p,*view)) return false;
+                bool noClip=false;
+                if (!submitAction(p,*view,&noClip))
+                {
+                    if (noClip) accepted(*u);
+                    return noClip;
+                }
             }
             Results::attach(p);
             presentations.splice(presentations.end(),pending);

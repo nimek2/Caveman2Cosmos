@@ -9416,7 +9416,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 		return false;
 	}
 
-	MapUnits::Results results(*this);
+	MapUnits::Results results(*this, MISSION_PILLAGE);
 	const PlayerTypes ePlayerPillaged = pPlot->getOwner();
 	if (ePlayerPillaged != NO_PLAYER
 	// We should not be calling this without declaring war first, so do not declare war here
@@ -26756,7 +26756,7 @@ bool CvUnit::rangeStrike(int iX, int iY)
 		return false;
 	}
 
-	MapUnits::Results results(*this);
+	MapUnits::Results results(*this, MISSION_RANGE_ATTACK);
 	CvUnit* pDefender = airStrikeTarget(pPlot);
 
 	FAssert(pDefender != NULL);
@@ -31376,7 +31376,8 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 	CvUnit* const attacker = mission.getUnit(BATTLE_UNIT_ATTACKER);
 	const MissionTypes type = mission.getMissionType();
 	const bool show = mission.isValid() && !CvPlotPaging::landmarksOnly();
-	if (type == MISSION_BOMBARD && MapUnits::deferBombard(mission, show)) return;
+	if ((type == MISSION_BOMBARD || type == MISSION_PILLAGE || type == MISSION_RANGE_ATTACK)
+	&& MapUnits::deferStrike(mission, show)) return;
 	if (show)
 	{
 		if (!MapUnits::active())

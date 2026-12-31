@@ -131,9 +131,9 @@ struct MapModels {
         WORD block=0;
         void add(UINT model,Instance point) { items.push_back({WORD(model),block,point}); }
     };
-    // 4x4 terrain patches per buffer. Sorting by model, then by patch
+    // Up to 64 terrain patches per buffer. Sorting by model, then by patch
     // lets neighbouring visible patches share a single instanced draw.
-    static constexpr int pageSide=16, patchesPerSide=pageSide/4;
+    static constexpr int pageSide=32, patchesPerSide=pageSide/4;
     struct Page {
         // Four bytes per nonempty model/patch. The running sum of counts
         // gives the stream offset, including for skipped patches.
@@ -147,7 +147,12 @@ struct MapModels {
     std::map<std::pair<int,int>,Page> pages;
     Page scratch;
     UINT use=0;
-    bool pressure=false;
+    bool pressure=false,resident=false;
+    // Keep ordinary maps ready across jumps, while retaining bounded streaming
+    // for address-space pressure and very large worlds. Charge compact VB
+    // bytes and run tables, not the sizes of the original NIF libraries.
+    static constexpr UINT residencyLimit=12*1024*1024;
+    bool streamed=false;
     ULONG_PTR scan=0;
     UINT64 available=0,largest=0;
     DWORD sampled=0;
@@ -323,6 +328,7 @@ struct MapModels {
         for (auto& t:textures) release(t);
         for (auto& page:pages) release(page.second.vb);
         pages.clear();
+        resident=streamed=false;
         release(scratch.vb);
         scratch=Page();
         previous.clear();
@@ -716,7 +722,7 @@ struct MapModels {
             const UINT needed=UINT(items.size()*sizeof(Instance));
             if (!page.vb || page.bytes<needed) {
                 release(page.vb);
-                const UINT quantum=batch ? 65536 : 16384;
+                const UINT quantum=batch ? 65536 : 4096;
                 page.bytes=pressure ? needed : (needed+quantum-1)&~(quantum-1);
                 const DWORD usage=D3DUSAGE_WRITEONLY | (batch ? D3DUSAGE_DYNAMIC : 0);
                 if (FAILED(d->CreateVertexBuffer(page.bytes,usage,0,D3DPOOL_DEFAULT,&page.vb,nullptr))) {
@@ -739,9 +745,31 @@ struct MapModels {
         return true;
     }
 
+    bool warm(IDirect3DDevice9* d) {
+        if (pressure || streamed || resident || (objects.active && objects.cells.empty())) return true;
+        if (UINT64(w+4)*(h+4)*sizeof(Instance)>residencyLimit) { streamed=true; return true; }
+        // The same 4x4 patch origins are used by GroundGrid for the local
+        // camera and the globe. Include the translated seam at (-1,h).
+        Builder build;
+        size_t bytes=0;
+        for (int y=h;y>=0;y-=pageSide) for (int x=-1;x<w;x+=pageSide) {
+            auto& p=pages[{x,y}];
+            if (p.dirty && !buildPage(d,p,x,y,build)) {
+                streamed=true;
+                return false;
+            }
+            bytes+=p.bytes+p.runs.capacity()*sizeof(Page::Run);
+            if (bytes>residencyLimit) { streamed=true; return false; }
+        }
+        resident=true;
+        previous.clear();
+        return true;
+    }
+
     bool prepare(IDirect3DDevice9* d) {
         // Projected 4x4 patches already include the camera guard band.
-        // Do not instantiate the rest of the world on the first frame.
+        // Only refresh the draw ranges when this set or a placement changed.
+        if (pressure && resident) { resident=false; streamed=true; previous.clear(); }
         if (previous==blocks) return true;
         previous.clear();
         for (auto& b:buckets) b.slices.clear();
@@ -750,6 +778,26 @@ struct MapModels {
             const int dx=(p.x+1)&(pageSide-4),dy=(h-p.y)&(pageSide-4);
             pages[{p.x-dx,p.y+dy}].visible|=1ull<<(dy/4*patchesPerSide+dx/4);
         }
+        if (!resident) recyclePages();
+        wet=false;
+        Builder build;
+        for (auto& e:pages) {
+            Page& page=e.second;
+            if (!page.visible) continue;
+            if (page.dirty && !buildPage(d,page,e.first.first,e.first.second,build)) return false;
+            if (page.wet&page.visible) wet=true;
+            UINT first=0;
+            for (const Page::Run& r:page.runs) {
+                if (page.visible&(1ull<<r.block)) buckets[r.model].append(page.vb,first,r.count);
+                first+=r.count;
+            }
+        }
+        selectDraws();
+        previous=blocks;
+        return true;
+    }
+
+    void recyclePages() {
         // Keep a short reversal and translated wrap views warm. Repurpose
         // the oldest offscreen buffers before allocating for a camera jump.
         ++use;
@@ -778,22 +826,6 @@ struct MapModels {
             pages.erase(idle.back());
             idle.pop_back();
         }
-        Builder build;
-        wet=false;
-        for (auto& e:pages) {
-            Page& page=e.second;
-            if (!page.visible) continue;
-            if (page.dirty && !buildPage(d,page,e.first.first,e.first.second,build)) return false;
-            if (page.wet&page.visible) wet=true;
-            UINT first=0;
-            for (const Page::Run& r:page.runs) {
-                if (page.visible&(1ull<<r.block)) buckets[r.model].append(page.vb,first,r.count);
-                first+=r.count;
-            }
-        }
-        selectDraws();
-        previous=blocks;
-        return true;
     }
 
     void selectDraws() {
@@ -851,7 +883,13 @@ struct MapModels {
             previous.clear();
         }
         if (blocks.empty()) return true;
-        if (!overview) return prepare(d) && drawBatch(d,field);
+        if (!warm(d)) {
+            // Drop the speculative buffers and retry only the visible area.
+            for (auto& p:pages) release(p.second.vb);
+            pages.clear();
+            previous.clear();
+        }
+        if (!overview || (resident && !pressure)) return prepare(d) && drawBatch(d,field);
 
         // BtS renders the entire globe texture even before the first turn.
         // Stream at most 64 patches (1024 plots) at once without replacing

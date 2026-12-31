@@ -1716,10 +1716,12 @@ struct FormationMesh {
         bool cull=false;
         for (Model* m:groups) {
             Group& g=m->group;
-            // The sailing rigs supply opposing faces with separate normals
-            // at identical depths. Drawing both makes their shading flicker.
+            // Sail panels and tank skirts have opposing faces with separate
+            // normals at identical depths. Drawing both makes them flicker.
             const auto& style=g.members.front()->style;
-            const bool hull=style.belowWater && style.exchange!=0;
+            const auto* tread=g.members.front()->tread;
+            const bool hull=(style.belowWater && style.exchange!=0) ||
+                (tread && !strcmp(tread,"art/shared/tanktread.dds"));
             if (cull!=hull) {
                 cull=hull;
                 d->SetRenderState(D3DRS_CULLMODE,cull ? D3DCULL_CW : D3DCULL_NONE);

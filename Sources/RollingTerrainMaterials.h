@@ -94,9 +94,11 @@ namespace RollingTerrainMaterials
         std::vector<Cell> local;
         std::vector<Corner> output;
 
-        bool readCell(const CvPlot& p, Cell& c) const
+        bool readCell(const CvPlot& p, Cell& c, bool fullMapGPU = false) const
         {
-            const int type = p.getTerrainTypeExternal();
+            // Only the full-map shader reads the world directly. Viewport slots
+            // must still use the terrain exposed to the native renderer.
+            const int type = fullMapGPU ? p.getTerrainType() : p.getTerrainTypeExternal();
             if (type < 0 || type >= int(art.size())) return false;
             c.terrain = type;
             c.relief = p.isHills() ? 1 : p.isPeak() ? 2 : 0;
@@ -297,7 +299,7 @@ namespace RollingTerrainMaterials
             }
             data.local.resize(w*h);
             for (int i = 0; i < w*h; ++i)
-                if (!data.readCell(*map.plotByIndex(i), data.local[i])) return false;
+                if (!data.readCell(*map.plotByIndex(i), data.local[i], true)) return false;
             // One opaque carrier for the native visible grids. Their world
             // transform, depth, lightmap and fog are still maintained by BtS.
             const int base = GC.getInfoTypeForString("TERRAIN_GRASSLAND");
@@ -311,7 +313,7 @@ namespace RollingTerrainMaterials
         else
         {
             if (changeX >= w || unsigned(changeY) >= unsigned(h) || data.local.size() != w*h
-                || !data.readCell(*map.plot(changeX, changeY), data.local[changeY*w+changeX])) return false;
+                || !data.readCell(*map.plot(changeX, changeY), data.local[changeY*w+changeX], true)) return false;
         }
         // A changed plot touches four corners. At a wrap seam the duplicate
         // endpoints must select the same variation, including the relief.

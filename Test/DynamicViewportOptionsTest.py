@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 
 config = ET.parse(ROOT/'Assets/Config/BUG Main Interface.xml').getroot()
 options = {e.get('id'): e for e in config.iter() if e.get('id')}
-expected = {'FastTerrainRedraw':'True','EnableDynamicViewport':'True','DynamicViewportWidth':'40','DynamicViewportHeight':'26','DynamicViewportAheadX':'4','DynamicViewportAheadY':'4'}
+expected = {'FastTerrainRedraw':'True','GeometryCache':'True','EnableDynamicViewport':'False','DynamicViewportWidth':'40','DynamicViewportHeight':'26','DynamicViewportAheadX':'4','DynamicViewportAheadY':'4'}
 for name, default in expected.items():
     assert options[name].get('default') == default
     assert options[name].get('dirtyBit') is None
@@ -13,7 +13,7 @@ text=ET.parse(ROOT/'Assets/XML/GameText/DynamicViewport_CIV4GameText.xml').getro
 for e in text.iter():e.tag=e.tag.split('}')[-1]
 for entry in text.findall('TEXT'):
     assert entry.findtext('English') and entry.findtext('Polish')
-    if any('__'+key+'_' in entry.findtext('Tag') for key in ('ENABLEDYNAMICVIEWPORT', 'FPKRAMCACHE', 'FASTTERRAINREDRAW')):
+    if any('__'+key+'_' in entry.findtext('Tag') for key in ('ENABLEDYNAMICVIEWPORT', 'FPKRAMCACHE', 'GEOMETRYCACHE', 'FASTTERRAINREDRAW', 'FASTGPUUNITRENDERER')):
         assert 'restart' in entry.findtext('English').lower()
     else:
         assert 'restart' not in entry.findtext('English').lower()
@@ -29,7 +29,7 @@ code=r'''
 #include "GraphicsPagingWindow.h"
 int main(){
  using namespace DynamicViewportOptions;
- Startup process;assert(!process.captured&&process.settings.enabled&&process.settings.fastTerrainRedraw);
+ Startup process;assert(!process.captured&&!process.settings.enabled&&process.settings.fastTerrainRedraw);
  process.capture(Settings(true,40,26,4,4));
  process.capture(Settings(false,48,32,2,8));
  assert(process.settings.enabled&&process.settings.width==40&&process.settings.height==26);

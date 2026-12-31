@@ -12,11 +12,11 @@ The three options are independent on the full map.
 
 | BUG option | INI key | Default | Role |
 | --- | --- | --- | --- |
-| Adaptive Map Rendering | `GeometryCache` | Off | Pages terrain data and limits the active model area. |
+| Adaptive Map Rendering | `GeometryCache` | On | Pages terrain data and limits the active model area. |
 | FastGPU Terrain Renderer | `FastTerrainRedraw` | On | Draws terrain, water and scenery. With Dynamic Viewport it retains the previous material preloading behaviour. |
 | FastGPU Unit Renderer | `FastGPUUnitRenderer` | On | Draws flags and supported unit formations. Missing art stays native. |
 
-The bridge reads `Mods\Caveman2Cosmos\UserSettings\BUG Main Interface.ini` before creating the device. The mod DLL confirms the options when BUG initializes. The cache defaults to off. Without the bridge the game uses native D3D9 buffers.
+The bridge reads `Mods\Caveman2Cosmos\UserSettings\BUG Main Interface.ini` before creating the device. The mod DLL confirms the options when BUG initializes. New profiles default to the full map with Dynamic Viewport off. Existing settings take precedence. Without the bridge the game uses native D3D9 buffers.
 
 ## AMR rivers, routes, forests and resources
 

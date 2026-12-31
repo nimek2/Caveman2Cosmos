@@ -12,7 +12,7 @@ namespace DynamicViewportOptions
 	{
 		bool enabled, fastTerrainRedraw;
 		int width, height, aheadX, aheadY;
-		Settings(bool on = true, int x = DefaultWidth, int y = DefaultHeight, int leadX = 4, int leadY = 4,
+		Settings(bool on = false, int x = DefaultWidth, int y = DefaultHeight, int leadX = 4, int leadY = 4,
 			bool fastRedraw = true)
 			: enabled(on), fastTerrainRedraw(fastRedraw),
 			  width(clamp(x, MinWidth, MaxSize)), height(clamp(y, MinHeight, MaxSize)),

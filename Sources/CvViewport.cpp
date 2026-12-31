@@ -59,7 +59,7 @@ void CvViewport::configureStartupOptions()
     if (!options.captured)
     {
         options.capture(DynamicViewportOptions::Settings(
-            getBugOptionBOOL("MainInterface__EnableDynamicViewport", true),
+            getBugOptionBOOL("MainInterface__EnableDynamicViewport", false),
             getBugOptionINT("MainInterface__DynamicViewportWidth", 40),
             getBugOptionINT("MainInterface__DynamicViewportHeight", 26),
             getBugOptionINT("MainInterface__DynamicViewportAheadX", 4),
@@ -71,7 +71,7 @@ void CvViewport::configureStartupOptions()
         if (bridge)
         {
             const bool fullMap = !options.settings.enabled;
-            const bool adaptive = fullMap && getBugOptionBOOL("MainInterface__GeometryCache", false);
+            const bool adaptive = fullMap && getBugOptionBOOL("MainInterface__GeometryCache", true);
             const bool terrain = fullMap && options.settings.fastTerrainRedraw;
             const bool units = fullMap && getBugOptionBOOL("MainInterface__FastGPUUnitRenderer", true);
             typedef bool (__cdecl *ConfigureRenderers)(bool, bool, bool, bool, float);

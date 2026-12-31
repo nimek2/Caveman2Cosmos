@@ -407,8 +407,8 @@ extern "C" IDirect3D9* WINAPI Direct3DCreate9(UINT sdk) {
         reinterpret_cast<LPCSTR>(&Direct3DCreate9),&self)) return nullptr;
     IDirect3D9* api=nativeFactory(sdk);
     WCHAR path[MAX_PATH];
-    if (!api || !settingsPath(path) || option(path,L"DynamicViewport",true) ||
-        (!option(path,L"GeometryCache") && !option(path,L"FastTerrainRedraw",true) &&
+    if (!api || !settingsPath(path) || option(path,L"DynamicViewport",false) ||
+        (!option(path,L"GeometryCache",true) && !option(path,L"FastTerrainRedraw",true) &&
          !option(path,L"FastGPUUnitRenderer",true))) return api;
     auto* wrapper=new(std::nothrow) Factory(api);
     return wrapper ? wrapper : api;

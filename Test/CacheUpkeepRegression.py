@@ -6,6 +6,7 @@ world = (ROOT/'Sources/CvMap.cpp').read_text(encoding='utf-8')
 fixture = r'''
 #include <cassert>
 #include <cstdio>
+#include "PlotSparseCounts.h"
 #include <map>
 #include <vector>
 #include "MovementCostCache.h"
@@ -20,6 +21,7 @@ template<class T> struct CLLNode {T m_data;};
 struct CvUnit {void setDebugCount(int){}};
 CvUnit* getUnit(IDInfo){return NULL;}
 struct CvPlot;
+namespace MarchSight { void invalidate(const CvPlot*) {} }
 std::map<int,int> defenders;
 std::map<int,int>* g_bestDefenderCache=&defenders;
 const CvPlot* g_bestDefenderCachePlot=NULL;
@@ -36,12 +38,11 @@ struct CvPlot {
  mutable void* m_cachedPathAlternateValidityEntity;
  mutable bool m_cachedPathValidity,m_cachedPathAlternateValidity;
  static MovementCostCache* m_movementCostCache;
- unsigned long long m_visibilityTeams;
- short* m_aiVisibilityCount;
+ PlotSparseCounts<MAX_TEAMS> m_aiVisibilityCount;
  short* m_aiStolenVisibilityCount;
  short** m_apaiInvisibleVisibilityCount;
  std::vector<int> m_aPlotTeamVisibilityIntensity;
- CvPlot():m_visibilityTeams(0),m_aiVisibilityCount(NULL),m_aiStolenVisibilityCount(NULL),m_apaiInvisibleVisibilityCount(NULL){}
+ CvPlot():m_aiStolenVisibilityCount(NULL),m_apaiInvisibleVisibilityCount(NULL){}
  static void NextCachePathEpoch();
  bool HaveCachedPathValidityResult(void*,bool,bool&)const;
  void CachePathValidityResult(void*,bool,bool);
@@ -103,15 +104,14 @@ int main(){
  MovementCostCache::Key key;key.data[0]=42;movement.set(key,90);
  g_bestDefenderCachePlot=&target;defenders[7]=123;
  for(int i=0;i<20000;++i){
-  unrelated.m_visibilityTeams=1;
-  unrelated.m_aiVisibilityCount=new short[MAX_TEAMS]();
+  unrelated.m_aiVisibilityCount.set(0,1);
   unrelated.m_apaiInvisibleVisibilityCount=new short*[MAX_TEAMS]();
   unrelated.m_apaiInvisibleVisibilityCount[0]=new short[3]();
   unrelated.m_aPlotTeamVisibilityIntensity.push_back(9);
   unrelated.clearVisibilityCounts();
   assert(movement.get(key)==90 && movement.size()==1);
   assert(defenders.size()==1 && defenders[7]==123);
-  assert(!unrelated.m_visibilityTeams && !unrelated.m_aiVisibilityCount);
+  assert(unrelated.m_aiVisibilityCount.empty());
   assert(!unrelated.m_apaiInvisibleVisibilityCount && unrelated.m_aPlotTeamVisibilityIntensity.empty());
  }
  target.clearVisibilityCounts();assert(defenders.empty() && movement.get(key)==90);

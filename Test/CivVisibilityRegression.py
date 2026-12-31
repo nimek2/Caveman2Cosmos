@@ -5,6 +5,7 @@ new=(ROOT/'Sources/CvPlot.cpp').read_text(encoding='utf-8')
 fixture=r'''
 #include <cassert>
 #include <cstdio>
+#include "PlotSparseCounts.h"
 #define PROFILE_EXTRA_FUNC()
 #define FASSERT_BOUNDS(a,b,c) assert(c>=a&&c<b)
 typedef unsigned __int64 uint64_t;typedef int TeamTypes;enum {MAX_TEAMS=64,MAX_PC_TEAMS=40,NO_TEAM=-1};
@@ -13,7 +14,7 @@ struct Team{bool alive;bool isAlive()const{++teamQueries;return alive;}}teams[MA
 #define GET_TEAM(t) teams[t]
 struct Game{bool isDebugMode()const{return false;}};
 struct Globals{Game game;Game& getGame(){return game;}}GC;
-struct CvPlot{short* m_aiVisibilityCount;short* m_aiStolenVisibilityCount;
+struct CvPlot{PlotSparseCounts<MAX_TEAMS> m_aiVisibilityCount;short* m_aiStolenVisibilityCount;
  int getVisibilityCount(int)const;int getStolenVisibilityCount(int)const;bool isVisible(int,bool)const;bool legacy()const;bool updated()const;
 };
 '''
@@ -23,11 +24,12 @@ fixture+=function(new,'bool CvPlot::isVisibleToCivTeam(').replace('CvPlot::isVis
 fixture+=r'''
 static unsigned state=181;int rnd(int n){state=state*1664525U+1013904223U;return (state>>8)%n;}
 int main(){long before=0,after=0;
- for(int trial=0;trial<200000;++trial){short direct[64]={0},stolen[64]={0};CvPlot p;p.m_aiVisibilityCount=direct;p.m_aiStolenVisibilityCount=trial%7==0?stolen:NULL;
+ for(int trial=0;trial<200000;++trial){short direct[64]={0},stolen[64]={0};CvPlot p;p.m_aiStolenVisibilityCount=trial%7==0?stolen:NULL;
   for(int t=0;t<64;++t){teams[t].alive=rnd(4)!=0;if(trial%3!=0||t>=MAX_PC_TEAMS)direct[t]=rnd(10)==0?1:0;stolen[t]=rnd(20)==0?1:0;}
+  p.m_aiVisibilityCount.assign(direct);
   teamQueries=0;bool a=p.legacy();before+=teamQueries;teamQueries=0;bool b=p.updated();after+=teamQueries;assert(a==b);
  }
- assert(after<before);printf("PASS 200000 actual visibility queries: live/dead civ teams, NPC-only vision, native allocated visibility arrays and optional stolen visibility; team checks %ld -> %ld.\n",before,after);
+ assert(after<before);printf("PASS 200000 actual visibility queries: live/dead civ teams, NPC-only vision, sparse visibility counts and optional stolen visibility; team checks %ld -> %ld.\n",before,after);
 }
 '''
 compile_and_run(fixture,'civ_visibility_negative')

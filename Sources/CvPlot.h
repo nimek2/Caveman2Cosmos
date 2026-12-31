@@ -9,6 +9,7 @@
 
 #include "LinkedList.h"
 #include "PlotDangerCacheScope.h"
+#include "PlotSparseCounts.h"
 #include "copy_iterator.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
@@ -1116,8 +1117,7 @@ protected:
 	void releaseFoundValues();
 	char* m_aiPlayerCityRadiusCount;
 	int* m_aiPlotGroup; // IDs - keep as int
-	short* m_aiVisibilityCount;
-	uint64_t m_visibilityTeams;
+	PlotSparseCounts<MAX_TEAMS> m_aiVisibilityCount;
 	void setVisibilityCount(TeamTypes team, short value);
 	short* m_aiStolenVisibilityCount;
 	short* m_aiBlockadedCount;
@@ -1140,16 +1140,13 @@ protected:
 	};
 	BuildProgress* m_buildProgress;
 
-	short* m_aiLastSeenTurn;
+	PlotSparseCounts<MAX_TEAMS> m_aiLastSeenTurn;
 
 #ifdef ENABLE_FOGWAR_DECAY
 	short* m_aiVisibilityDecay;
 #endif
 
-	//	This array will be sparsely populated on most plots so not worth
-	//	an indirection, but look to find a way to use the sparseness to reduce memory usage
-	//	at some point
-	short* m_aiDangerCount;
+	PlotSparseCounts<MAX_PLAYERS> m_aiDangerCount;
 
 	struct PlotGraphics
 	{

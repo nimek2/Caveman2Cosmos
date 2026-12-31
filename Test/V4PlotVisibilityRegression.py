@@ -9,6 +9,7 @@ old=subprocess.check_output(['git','show','4dd5dfba352e0a927f5971559801f6adab45a
 getter=function(old,'int CvPlot::getVisibilityCount(TeamTypes eTeam) const')
 cpp=r'''
 #include <cstdio>
+#include "PlotSparseCounts.h"
 #include <vector>
 #include <cstring>
 #define CHECK(x) do{if(!(x)){printf("FAIL %d %s\n",__LINE__,#x);return 1;}}while(0)
@@ -17,21 +18,22 @@ enum{MAX_TEAMS=51};typedef int TeamTypes;
 struct Wrapper{char count;std::vector<short> values;void array(int n,const short*p,const char*label){if(strcmp(label,"m_aiVisibilityCount"))throw 1;values.assign(p,p+n);}};
 #define WRAPPER_WRITE_DECORATED(w,c,value,name) (w).count=value
 #define WRAPPER_WRITE_ARRAY_DECORATED(w,c,n,p,name) (w).array(n,p,name)
-struct CvPlot{short* m_aiVisibilityCount;void writeLegacy(Wrapper& wrapper)@@BODY@@
+struct CurrentPlot{PlotSparseCounts<MAX_TEAMS> m_aiVisibilityCount;void writeLegacy(Wrapper& wrapper)@@BODY@@};
+struct CvPlot{short* m_aiVisibilityCount;
  int getVisibilityCount(TeamTypes eTeam) const;
 };
 @@GETTER@@
 int main(){
  short zeros[MAX_TEAMS]={0},mixed[MAX_TEAMS]={0};mixed[0]=3;mixed[MAX_TEAMS-1]=12;
  short* inputs[]={0,zeros,mixed};
- for(int mode=0;mode<3;++mode){CvPlot plot;plot.m_aiVisibilityCount=inputs[mode];Wrapper wrapper;plot.writeLegacy(wrapper);
+ for(int mode=0;mode<3;++mode){CurrentPlot plot;if(inputs[mode])plot.m_aiVisibilityCount.assign(inputs[mode]);Wrapper wrapper;plot.writeLegacy(wrapper);
   CHECK(wrapper.count==MAX_TEAMS&&wrapper.values.size()==MAX_TEAMS);
   CvPlot legacy;legacy.m_aiVisibilityCount=new short[wrapper.count];
   for(int t=0;t<MAX_TEAMS;++t)legacy.m_aiVisibilityCount[t]=wrapper.values[t];
   for(int t=0;t<MAX_TEAMS;++t)CHECK(legacy.getVisibilityCount(t)==(inputs[mode]?inputs[mode][t]:0));
   delete[] legacy.m_aiVisibilityCount;
  }
- puts("PASS actual V4 visibility writer and old mandatory-array getter: omitted all-zero storage, allocated zeros, mixed counts, exact legacy tag and all 51 teams");
+ puts("PASS actual V4 visibility writer and old mandatory-array getter: empty storage, all-zero input, mixed counts, exact legacy tag and all 51 teams");
 }
 '''.replace('@@BODY@@',body).replace('@@GETTER@@',getter)
 compile_and_run(cpp,'V4PlotVisibility')

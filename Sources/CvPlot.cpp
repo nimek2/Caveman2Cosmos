@@ -143,10 +143,6 @@ CvPlot::CvPlot()
 	m_foundValuesShared = false;
 	m_aiPlayerCityRadiusCount = NULL;
 	m_aiPlotGroup = NULL;
-	m_aiVisibilityCount = NULL;
-	m_visibilityTeams = 0;
-	m_aiLastSeenTurn = NULL;
-	m_aiDangerCount = NULL;
 	m_aiStolenVisibilityCount = NULL;
 	m_aiBlockadedCount = NULL;
 	m_aiRevealedOwner = NULL;
@@ -251,13 +247,12 @@ void CvPlot::uninit()
 	SAFE_DELETE_ARRAY(m_aiPlayerCityRadiusCount);
 	SAFE_DELETE_ARRAY(m_aiPlotGroup);
 
-	SAFE_DELETE_ARRAY(m_aiVisibilityCount);
-	m_visibilityTeams = 0;
-	SAFE_DELETE_ARRAY(m_aiLastSeenTurn);
+	m_aiVisibilityCount.clear();
+	m_aiLastSeenTurn.clear();
 #ifdef ENABLE_FOGWAR_DECAY
 	SAFE_DELETE_ARRAY(m_aiVisibilityDecay);
 #endif
-	SAFE_DELETE_ARRAY(m_aiDangerCount);
+	m_aiDangerCount.clear();
 	SAFE_DELETE_ARRAY(m_aiStolenVisibilityCount);
 	SAFE_DELETE_ARRAY(m_aiBlockadedCount);
 	SAFE_DELETE_ARRAY(m_aiRevealedOwner);
@@ -309,7 +304,7 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	// Uninit class
 	// Map teardown discards its index before destroying plots. Only a live
 	// plot reset needs a notification; destructors must not access other maps.
-	if (!bConstructorCall && (m_visibilityTeams != 0 || m_aiStolenVisibilityCount != NULL)) CvMap::clearPlotVisibility(*this);
+	if (!bConstructorCall && (!m_aiVisibilityCount.empty() || m_aiStolenVisibilityCount != NULL)) CvMap::clearPlotVisibility(*this);
 	uninit();
 
 /*********************************/
@@ -10178,37 +10173,19 @@ void CvPlot::updatePlotGroup(PlayerTypes ePlayer, bool bRecalculate, bool bRecal
 int CvPlot::getVisibilityCount(TeamTypes eTeam) const
 {
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
-	return m_aiVisibilityCount ? m_aiVisibilityCount[eTeam] : 0;
+	return m_aiVisibilityCount.get(eTeam);
 }
 
 void CvPlot::setVisibilityCount(TeamTypes team, short value)
 {
-	const uint64_t bit = uint64_t(1) << team;
-	if (value != 0)
-	{
-		if (m_aiVisibilityCount == NULL)
-		{
-			m_aiVisibilityCount = new short[MAX_TEAMS]();
-		}
-		m_aiVisibilityCount[team] = value;
-		m_visibilityTeams |= bit;
-	}
-	else if (m_aiVisibilityCount != NULL)
-	{
-		m_aiVisibilityCount[team] = 0;
-		m_visibilityTeams &= ~bit;
-		if (m_visibilityTeams == 0)
-		{
-			SAFE_DELETE_ARRAY(m_aiVisibilityCount);
-		}
-	}
+	m_aiVisibilityCount.set(team, value);
 }
 
 int CvPlot::getDangerCount(int /*PlayerTypes*/ ePlayer) const
 {
 	FASSERT_BOUNDS(0, MAX_PLAYERS, ePlayer);
 
-	return m_aiDangerCount ? m_aiDangerCount[ePlayer] : 0;
+	return m_aiDangerCount.get(ePlayer);
 }
 
 void CvPlot::setDangerCount(int /*PlayerTypes*/ ePlayer, int iNewCount)
@@ -10216,17 +10193,10 @@ void CvPlot::setDangerCount(int /*PlayerTypes*/ ePlayer, int iNewCount)
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_PLAYERS, ePlayer);
 
-	if (NULL == m_aiDangerCount)
+	if (m_aiDangerCount.set(ePlayer, static_cast<short>(iNewCount)))
 	{
-		m_aiDangerCount = new short[MAX_PLAYERS];
-		for (int iI = 0; iI < MAX_PLAYERS; ++iI)
-		{
-			m_aiDangerCount[iI] = 0;
-		}
+		DefenseNeedEvents::changed();
 	}
-
-    if(m_aiDangerCount[ePlayer]!=iNewCount)DefenseNeedEvents::changed();
-	m_aiDangerCount[ePlayer] = iNewCount;
 }
 
 
@@ -10239,7 +10209,7 @@ int CvPlot::getLastVisibleTurn(TeamTypes eTeam) const
 		return GC.getGame().getGameTurn();
 	}
 
-	return m_aiLastSeenTurn ? m_aiLastSeenTurn[eTeam] : 0;
+	return m_aiLastSeenTurn.get(eTeam);
 }
 
 void CvPlot::setLastVisibleTurn(TeamTypes eTeam, short turn)
@@ -10247,24 +10217,14 @@ void CvPlot::setLastVisibleTurn(TeamTypes eTeam, short turn)
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
-	if (NULL == m_aiLastSeenTurn)
-	{
-		m_aiLastSeenTurn = new short[MAX_TEAMS];
-		for (int iI = 0; iI < MAX_TEAMS; ++iI)
-		{
-			m_aiLastSeenTurn[iI] = 0;
-		}
-	}
-
-	m_aiLastSeenTurn[eTeam] = turn;
+	m_aiLastSeenTurn.set(eTeam, turn);
 }
 
 void CvPlot::clearVisibilityCounts()
 {
 	PROFILE_EXTRA_FUNC();
-    if (m_visibilityTeams != 0 || m_aiStolenVisibilityCount != NULL) CvMap::clearPlotVisibility(*this);
-	SAFE_DELETE_ARRAY(m_aiVisibilityCount);
-	m_visibilityTeams = 0;
+    if (!m_aiVisibilityCount.empty() || m_aiStolenVisibilityCount != NULL) CvMap::clearPlotVisibility(*this);
+	m_aiVisibilityCount.clear();
 	SAFE_DELETE_ARRAY(m_aiStolenVisibilityCount);
 	if (NULL != m_apaiInvisibleVisibilityCount)
 	{
@@ -12579,13 +12539,9 @@ namespace
 	}
 
 	template <typename T>
-	void unpackSparsePlotRow(bool present, T*& row, int count, T defaultValue,
+	void readSparsePlotValues(T* row, int count, T defaultValue,
 		const uint8_t*& cursor, const uint8_t* end)
 	{
-		if (!present)
-		{
-			return;
-		}
 		uint64_t mask = 0;
 		if (size_t(end - cursor) < sizeof(mask))
 		{
@@ -12598,7 +12554,6 @@ namespace
 			throw std::invalid_argument("Invalid sparse plot row mask");
 		}
 
-		row = new T[count];
 		for (int i = 0; i < count; ++i)
 		{
 			row[i] = defaultValue;
@@ -12611,6 +12566,17 @@ namespace
 				memcpy(&row[i], cursor, sizeof(T));
 				cursor += sizeof(T);
 			}
+		}
+	}
+
+	template <typename T>
+	void unpackSparsePlotRow(bool present, T*& row, int count, T defaultValue,
+		const uint8_t*& cursor, const uint8_t* end)
+	{
+		if (present)
+		{
+			row = new T[count];
+			readSparsePlotValues(row, count, defaultValue, cursor, end);
 		}
 	}
 
@@ -12926,8 +12892,7 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_aiPlotGroup);
 	}
 
-	SAFE_DELETE_ARRAY(m_aiVisibilityCount);
-	m_visibilityTeams = 0;
+	m_aiVisibilityCount.clear();
 	if (wrapper.usesSparseArrays())
 	{
 		uint64_t overrides = 0;
@@ -12953,15 +12918,13 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 			{
 				WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", count, values, "visibilityCounts");
 			}
+			short counts[MAX_TEAMS];
 			int index = 0;
 			for (int team = 0; team < MAX_TEAMS; ++team)
 			{
-				const short value = (overrides & (uint64_t(1) << team)) ? values[index++] : static_cast<short>(defaultValue);
-				if (value != 0)
-				{
-					setVisibilityCount(static_cast<TeamTypes>(team), value);
-				}
+				counts[team] = (overrides & (uint64_t(1) << team)) ? values[index++] : static_cast<short>(defaultValue);
 			}
+			m_aiVisibilityCount.assign(counts);
 		}
 	}
 	else
@@ -12976,13 +12939,7 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 		{
 			short values[MAX_TEAMS] = {0};
 			WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", cCount, values, "m_aiVisibilityCount");
-			for (int team = 0; team < cCount; ++team)
-			{
-				if (values[team] != 0)
-				{
-					setVisibilityCount(static_cast<TeamTypes>(team), values[team]);
-				}
-			}
+			m_aiVisibilityCount.assign(values);
 		}
 	}
 
@@ -13002,12 +12959,17 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_aiStolenVisibilityCount);
 	}
 
-	SAFE_DELETE_ARRAY(m_aiLastSeenTurn);
+	m_aiLastSeenTurn.clear();
 	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveLastSeen, MAX_TEAMS, "CvPlot::cLastSeenCount");
 	if (cCount > 0 && !sparseRows)
 	{
-		m_aiLastSeenTurn = new short[cCount];
-		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_aiLastSeenTurn);
+		if (cCount > MAX_TEAMS)
+		{
+			throw std::invalid_argument("Invalid last seen team count in save");
+		}
+		short values[MAX_TEAMS] = {};
+		WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", cCount, values, "m_aiLastSeenTurn");
+		m_aiLastSeenTurn.assign(values);
 	}
 
 	SAFE_DELETE_ARRAY(m_aiBlockadedCount);
@@ -13106,8 +13068,12 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 			m_aiPlayerCityRadiusCount, MAX_PLAYERS, char(0), cursor, end);
 		unpackSparsePlotRow((optionalFields & PlotSavePlotGroup) != 0,
 			m_aiPlotGroup, MAX_PLAYERS, int(FFreeList::INVALID_INDEX), cursor, end);
-		unpackSparsePlotRow((optionalFields & PlotSaveLastSeen) != 0,
-			m_aiLastSeenTurn, MAX_TEAMS, short(0), cursor, end);
+		if (optionalFields & PlotSaveLastSeen)
+		{
+			short values[MAX_TEAMS];
+			readSparsePlotValues(values, MAX_TEAMS, short(0), cursor, end);
+			m_aiLastSeenTurn.assign(values);
+		}
 		unpackSparsePlotRow((optionalFields & PlotSaveBlockaded) != 0,
 			m_aiBlockadedCount, MAX_TEAMS, short(0), cursor, end);
 		unpackSparsePlotRow((optionalFields & PlotSaveRevealedOwner) != 0,
@@ -13523,7 +13489,7 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 		if (m_aiPlotGroup) optionalFields |= PlotSavePlotGroup;
 		if (m_aiMountainLeaderCount) optionalFields |= PlotSaveMountainLeader;
 		if (m_aiStolenVisibilityCount) optionalFields |= PlotSaveStolenVisibility;
-		if (m_aiLastSeenTurn) optionalFields |= PlotSaveLastSeen;
+		if (!m_aiLastSeenTurn.empty()) optionalFields |= PlotSaveLastSeen;
 		if (m_aiBlockadedCount) optionalFields |= PlotSaveBlockaded;
 		if (m_aiRevealedOwner) optionalFields |= PlotSaveRevealedOwner;
 		if (m_abRiverCrossing) optionalFields |= PlotSaveRiverCrossing;
@@ -13619,14 +13585,14 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 	if (wrapper.usesSparseArrays())
 	{
 		const int defaultValue = wrapper.sparseDefault(CvTaggedSaveFormatWrapper::SPARSE_VISIBILITY);
-		if (m_visibilityTeams != 0 || defaultValue != 0)
+		if (!m_aiVisibilityCount.empty() || defaultValue != 0)
 		{
 			uint64_t overrides = 0;
 			short values[MAX_TEAMS];
 			int count = 0;
 			for (int team = 0; team < MAX_TEAMS; ++team)
 			{
-				const short value = m_aiVisibilityCount ? m_aiVisibilityCount[team] : 0;
+				const short value = m_aiVisibilityCount.get(team);
 				if (value != defaultValue)
 				{
 					overrides |= uint64_t(1) << team;
@@ -13642,11 +13608,9 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 	}
 	else
 	{
-		// V4 readers access this array unconditionally. The V5 in-memory
-		// representation may omit all-zero visibility, so materialize its
-		// legacy wire representation even when no array is allocated.
-		const short zeroVisibility[MAX_TEAMS] = {0};
-		const short* visibility = m_aiVisibilityCount ? m_aiVisibilityCount : zeroVisibility;
+		// V4 readers access this array unconditionally.
+		short visibility[MAX_TEAMS];
+		m_aiVisibilityCount.expand(visibility);
 		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditional");
 		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", MAX_TEAMS, visibility, "m_aiVisibilityCount");
 	}
@@ -13669,13 +13633,18 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_TEAMS, m_aiStolenVisibilityCount);
 	}
 
+	short lastSeen[MAX_TEAMS];
+	if (!m_aiLastSeenTurn.empty())
+	{
+		m_aiLastSeenTurn.expand(lastSeen);
+	}
 	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aiLastSeenTurn ? (char)MAX_TEAMS : (char)0, "cLastSeenCount");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aiLastSeenTurn.empty() ? (char)0 : (char)MAX_TEAMS, "cLastSeenCount");
 	}
-	if (m_aiLastSeenTurn && !sparseRows)
+	if (!m_aiLastSeenTurn.empty() && !sparseRows)
 	{
-		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_TEAMS, m_aiLastSeenTurn);
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", MAX_TEAMS, lastSeen, "m_aiLastSeenTurn");
 	}
 
 	if (!packedOptional)
@@ -13754,7 +13723,7 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 		uint8_t* cursor = start;
 		packSparsePlotRow(m_aiPlayerCityRadiusCount, MAX_PLAYERS, char(0), cursor);
 		packSparsePlotRow(m_aiPlotGroup, MAX_PLAYERS, int(FFreeList::INVALID_INDEX), cursor);
-		packSparsePlotRow(m_aiLastSeenTurn, MAX_TEAMS, short(0), cursor);
+		packSparsePlotRow(m_aiLastSeenTurn.empty() ? NULL : lastSeen, MAX_TEAMS, short(0), cursor);
 		packSparsePlotRow(m_aiBlockadedCount, MAX_TEAMS, short(0), cursor);
 		packSparsePlotRow(m_aiRevealedOwner, MAX_TEAMS, char(NO_PLAYER), cursor);
 		packSparsePlotRow(m_aeRevealedImprovementType, MAX_TEAMS, short(NO_IMPROVEMENT), cursor);

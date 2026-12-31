@@ -1,11 +1,12 @@
 // Reuse the local grid across terrain patches. Keep the clip transform and
 // original visibility transform. No terrain-specific UVs.
+#include "MapWater.hlsl"
 #ifdef SURFACE_VERTEX
 #include "MapSample.hlsl"
 float4 invHeight : register(c14);
 row_major float4x4 clipMatrix : register(c0);
 row_major float2x4 fogTransform : register(c7);
-float4 repeatDetail : register(c9);
+float4 detailAndSea : register(c9); // detail repeat, wrapped axes, sea level
 float4 mapSize : register(c13); // inverse plot size, half width, half height
 
 void main(float3 xyz:POSITION, float2 origin:TEXCOORD0,
@@ -13,22 +14,30 @@ void main(float3 xyz:POSITION, float2 origin:TEXCOORD0,
           out float3 illumination:TEXCOORD1, out float2 detail:TEXCOORD2,
           out float3 surface:TEXCOORD3) {
     float2 limit=mapSize.yz/mapSize.x;
-    float2 xy=clamp(origin+xyz.xy,-limit,limit);
+    float2 raw=origin+xyz.xy;
+    float2 xy=clamp(raw,-limit,limit);
     float2 extent=min(4,round((limit-origin*float2(1,-1))*mapSize.x+.5));
     float2 detailUV=xyz.xy*float2(1,-1)*mapSize.x/extent;
     tile.xy=mapSize.yz+xy*float2(mapSize.x,-mapSize.x);
     float2 samplePos=floor((tile.xy+.5)*8+.5);
     float z=sampleZ(samplePos,invHeight.xy);
+    // Each wrapped camera blends its water before the next copy draws
+    // its seabed. Use the otherwise collapsed outer vertices to close
+    // that gap with the edge material, leaving the water mesh untouched.
+    float2 overhang=(raw-xy)*detailAndSea.yz;
+    if (any(abs(overhang)*mapSize.x > .0625) && z<detailAndSea.w) {
+        z=seaPlaneZ(detailAndSea.w);
+        detailUV=(xyz.xy-overhang)*float2(1,-1)*mapSize.x/extent;
+    }
     surface=float3(xy,z);
     float4 p=float4(surface,1);
     pos=mul(clipMatrix,p);
     tile.zw=1/(mapSize.yz*2+1);
     illumination=float3(mul(fogTransform,p),reliefLight(samplePos,invHeight.xy,mapSize.x));
-    detail=detailUV*repeatDetail.x;
+    detail=detailUV*detailAndSea.x;
 }
 #else
 #include "MapFog.hlsl"
-#include "MapWater.hlsl"
 sampler2D fogMap : register(s1);
 sampler2D visibilityMask : register(s7);
 float4 fogGrid : register(c0);

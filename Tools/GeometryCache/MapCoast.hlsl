@@ -21,7 +21,7 @@ void main(float3 vertex:POSITION, float2 origin:TEXCOORD0, out float4 pos:POSITI
     float2 p=floor((float2(tile.x,grid.y-tile.y)+.5)*8+.5);
     samplePos=float4(tile,grid.w-sampleZ(p,invHeight.xy),reliefLight(p,invHeight.xy,1/grid.z));
     uv=seaUV(xy,grid.w,time.x,firstLayer,secondLayer);
-    pos=mul(clipMatrix,float4(xy-float2(worldX.w,worldY.w),grid.w+.6-worldZ.w,1));
+    pos=mul(clipMatrix,float4(xy-float2(worldX.w,worldY.w),seaPlaneZ(grid.w)-worldZ.w,1));
 }
 #else
 #include "MapFog.hlsl"

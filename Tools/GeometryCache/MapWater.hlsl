@@ -1,3 +1,6 @@
+// The water plane and the submerged seam must project to the same edge.
+float seaPlaneZ(float level) { return level+.6; }
+
 // BtS places the scroll terms on the Z axis of each UV transform.
 // Project at sea level and mirror the second layer in X and V.
 float4 seaUV(float2 xy,float height,float seconds,float4 first,float4 second) {

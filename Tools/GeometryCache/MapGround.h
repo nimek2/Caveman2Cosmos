@@ -179,10 +179,8 @@ struct MapGround {
         const bool useMask=!fog && surface.texture && plotVisibility && surface.models.active
             && !overview && !surface.borders.coast.groundOnly;
         const float step=LandscapeCache::plotSize;
-        const float projection[]={
-            4/(step*fw),0,0,2*w/fw, 0,-4/(step*fh),0,2*h/fh, 2,0,0,0};
         if (FAILED(apply->Apply()) || FAILED(d->SetVertexShaderConstantF(0,clip,4)) ||
-            FAILED(d->SetVertexShaderConstantF(7,projection,3)) || FAILED(d->SetTexture(1,fog))) return false;
+            FAILED(d->SetTexture(1,fog))) return false;
 
         auto& models=surface.models;
         const float identity[]={1,0,0,0,0,1,0,0,0,0,1,0};
@@ -191,7 +189,13 @@ struct MapGround {
         IDirect3DTexture9* mask=surface.texture;
         if (mask && models.ready(d,field)) models.blocks=patches.blocks;
         MapCoast& coast=surface.borders.coast;
-        if (coast.active && (coast.groundOnly || !mask || !models.active || overview)) {
+        const bool waterPlane=coast.batched() && mask && models.active && !overview;
+        const UINT seam=waterPlane ? surface.wrap : 0;
+        const float projection[]={
+            4/(step*fw),0,0,2*w/fw, 0,-4/(step*fh),0,2*h/fh,
+            2,float(seam&1),float((seam>>1)&1),coast.sea};
+        if (FAILED(d->SetVertexShaderConstantF(7,projection,3))) return false;
+        if (coast.active && !waterPlane) {
             if (coast.open(d) && coast.water.sample(d)) {
                 const float sea[]={coast.water.elapsed(),coast.sea,-1,0};
                 d->SetPixelShaderConstantF(0,sea,1);

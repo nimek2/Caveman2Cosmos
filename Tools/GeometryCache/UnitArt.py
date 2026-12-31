@@ -64,7 +64,21 @@ class Atlas:
             raw = self.assets.read(candidate)
             if not raw:
                 continue
-            image = Image.open(io.BytesIO(raw)).convert('RGBA')
+            if candidate.endswith('.nif'):
+                # Ram ropes and log ends are external NiPixelData, not DDS.
+                pixels = N.Data()
+                pixels.read(io.BytesIO(raw))
+                data = pixels.roots[0] if pixels.roots else None
+                if not isinstance(data, N.NiPixelData) or data.pixel_format != N.PixelFormat.PXFMTRGBA8 \
+                        or not data.mipmaps or not data.pixel_data or [c.type for c in data.channels] != [0,1,2,3]:
+                    continue
+                mip = data.mipmaps[0]
+                raw = bytes(data.pixel_data[0])
+                if not mip.width or not mip.height or mip.offset + mip.width*mip.height*4 > len(raw):
+                    continue
+                image = Image.frombytes('RGBA', (mip.width,mip.height), raw[mip.offset:])
+            else:
+                image = Image.open(io.BytesIO(raw)).convert('RGBA')
             if not alpha and not team:
                 image.putalpha(255)
             side = 128
@@ -303,7 +317,7 @@ def movement_keys(assets, kfm):
     return b''.join(records[:512])
 
 
-def combat_keys(assets, name, kfm, mission=False):
+def combat_keys(assets, name, kfm, mission=False, siege=False):
     """Sample each emitter at its KF text key, in the skin's local plot space."""
     model = N.Data()
     model.read(io.BytesIO(assets.read(name)))
@@ -311,6 +325,9 @@ def combat_keys(assets, name, kfm, mission=False):
     basis = np.diag([1/180, 1/180, 1/180, 1])
     result = []
     categories = (1, 2, 15, 16, 17, 40) if mission else (22, 32, 24, 33, 42)
+    if siege:
+        # Keep the extra fortification and hit tracks out of old .evt files.
+        categories += (20, 23, 30)
     for code, clip in clips(assets, kfm, False)[1].items():
         if code % 1000 not in categories or not clip.text_keys:
             continue
@@ -327,7 +344,11 @@ def combat_keys(assets, name, kfm, mission=False):
                 point = (0, 0, 0)
                 if len(fields) == 2 and fields[0].lower() == b'sound':
                     tags = fields[1].split(b',')
-                    if not mission:
+                    if siege:
+                        # The ballista flight sound shares a key with the
+                        # mechanism, including two copies of PULL_BOW.
+                        tags = dict.fromkeys(t.strip().upper() for t in tags)
+                    elif not mission:
                         tags = tags[:1]
                     for tag in tags:
                         tag = tag.strip().upper()
@@ -439,6 +460,7 @@ def cook(assets, name, kfm, attach=''):
         weights = [[] for _ in vertices]
         bones = []
         mesh_nodes = []
+        skin_offsets = []
         for start, shape, root in shapes:
             first = len(bones)
             skin = shape.skin_instance
@@ -454,6 +476,13 @@ def cook(assets, name, kfm, attach=''):
                     for w in group.vertex_weights:
                         if w.weight > 0:
                             weights[start+w.index].append((w.weight, index))
+                # A ground ballista reuses the elephant skeleton but relocates
+                # the bow mesh. Its shape and skin transforms no longer cancel.
+                if skin.skeleton_root is root and name.endswith('/khmer_elephantballista.nif'):
+                    shape_world = np.array(shape.get_transform(root).as_list()).T
+                    mesh_from_skin = np.array(skin.data.get_transform().as_list()).T
+                    correction = basis @ shape_world @ mesh_from_skin @ inverse
+                    skin_offsets.append((slice(first,len(bones)), correction))
             else:
                 index = len(bones)
                 bones.append((root.find_chain(shape)[1:], inverse))
@@ -482,6 +511,9 @@ def cook(assets, name, kfm, attach=''):
                 return None
             try:
                 track, rate = palette(clip, bones, basis)
+                for indices, correction in skin_offsets:
+                    track[indices] = correction[:3,:3] @ track[indices]
+                    track[indices,:,:,3] += correction[:3,3]
                 times = np.linspace(clip.start_time, clip.stop_time, track.shape[1], endpoint=False)
                 for block in clip.controlled_blocks:
                     channel = block.interpolator

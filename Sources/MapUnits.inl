@@ -82,6 +82,7 @@ namespace MapUnits
     static UnitMotion::Special special;
     static UnitMotion::Action action, exactAction;
     static UnitMotion::Bombard bombard;
+    static int siegeCombat=-1;
     static UnitMotion::ShowRings showRings;
 
     static Order* order;
@@ -553,6 +554,26 @@ namespace MapUnits
         action=motion ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction1")) : NULL;
         exactAction=action ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction2")) : NULL;
         bombard=motion ? reinterpret_cast<UnitMotion::Bombard>(GetProcAddress(bridge,"C2CMapBombard1")) : NULL;
+        siegeCombat=-1;
+        const auto projectiles=bombard ? reinterpret_cast<UnitMotion::SetProjectiles>(
+            GetProcAddress(bridge,"C2CMapProjectiles1")) : NULL;
+        if (projectiles)
+        {
+            // Only ammunition actually referenced by the siege KF sets.
+            // A bolt already skinned to a ballista is not a separate shot.
+            const char* const tags[]={"EFFECT_CATAPULT_ROCK","EFFECT_TREBUCHET_ROCK","EFFECT_CHINESEARROW","EFFECT_HWACHA_ROCKET"};
+            UnitMotion::Projectile ammo[sizeof(tags)/sizeof(tags[0])];
+            unsigned count=0;
+            for (const char* tag:tags)
+            {
+                const int id=GC.getInfoTypeForString(tag,true);
+                if (id<0 || id>=GC.getNumEffectInfos()) continue;
+                const CvEffectInfo& fx=GC.getEffectInfo(id);
+                if (!fx.isProjectile() || strcmp(fx.getType(),tag)) continue;
+                ammo[count++]={tag,fx.getPath(),fx.getScale(),fx.getProjectileSpeed(),fx.getProjectileArc()};
+            }
+            if (projectiles(ammo,count)) siegeCombat=GC.getInfoTypeForString("UNITCOMBAT_SIEGE",true);
+        }
         special=motion ? reinterpret_cast<UnitMotion::Special>(GetProcAddress(bridge,"C2CMapSpecial1")) : NULL;
         duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
         battleEvents=duel ? reinterpret_cast<UnitMotion::FightWithEvents>(GetProcAddress(bridge,"C2CMapBattle2")) : NULL;
@@ -874,7 +895,9 @@ namespace MapUnits
                 actor.style[k].deathDelay=art->getRangedDeathTime();
                 actor.style[k].exchange=art->getExchangeAngle()*.017453293f;
                 actor.style[k].exempt=art->getCombatExempt();
-                actor.style[k].mechanical=unit.isMechUnit();
+                actor.style[k].mechanical=unit.isMechUnit() ? UnitMotion::Mechanical : 0;
+                if (siegeCombat>=0 && unit.getUnitCombatType()==siegeCombat)
+                    actor.style[k].mechanical|=UnitMotion::Siege;
                 const unsigned states=std::max(0,art->getDamageStates());
                 if (states>1) actor.style[k].damage=std::min(states-1,states*unsigned(r.state.damage)/std::max(1,unit.getMaxHP()));
                 actor.style[k].maxSpeed=unit.getAnimationMaxSpeed();
@@ -926,6 +949,7 @@ namespace MapUnits
                     actor.nif[k]=shader && *shader && _stricmp(shader,"NONE") ? shader : tower->getNIF();
                     actor.kfm[k]=tower->getKFM();
                     actor.scale[k]=tower->getScale();
+                    if (siegeCombat>=0) actor.style[k].mechanical=UnitMotion::Siege;
                     actor.role[k++]=2;
                 }
             }
@@ -1082,7 +1106,12 @@ namespace MapUnits
     static bool submitAction(Presentation& p,const CvViewport& view,bool* noClip=NULL)
     {
         const UnitMotion::Tile tile={p.plot,p.x,p.y,p.actor.ground};
-        const UnitMotion::Tile tiles[]={tile,tile};
+        UnitMotion::Tile tiles[]={tile,tile};
+        if (p.bombardTarget && siegeCombat>=0)
+        {
+            const CvPlot& target=*p.bombardTarget;
+            tiles[1]={&target,target.getViewportX(),target.getViewportY(),MapFlags::needsHeight() ? target.getPoint().z : 0.f};
+        }
         const UnitMotion::Request q={view.getGridWidth(),view.getGridHeight(),GC.getPLOT_SIZE(),
             p.bombardTarget ? p.bombardTime : 1u,2,tiles,&p.actor};
         UnitMotion::Cue cues[128];
@@ -1105,6 +1134,14 @@ namespace MapUnits
                 if (!strncmp(cue.tag,"EFFECT_",7))
                 {
                     p.impact=std::max(p.impact,cue.milliseconds);
+                    break;
+                }
+            // A projectile's launch key is not the hit. Its own KF may
+            // already supply an explosion, otherwise keep the XML impact.
+            for (const auto& cue:p.cues)
+                if (!strcmp(cue.tag,"PROJECTILE_HIT") || !strcmp(cue.tag,"PROJECTILE_EXPLODE"))
+                {
+                    p.impact=!strcmp(cue.tag,"PROJECTILE_HIT") ? cue.milliseconds : 0;
                     break;
                 }
             p.impact=std::min(p.impact,p.duration);

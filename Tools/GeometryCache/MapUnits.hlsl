@@ -81,7 +81,25 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
         row = action.x;
         if (action.y>=0) frame = action.y;
     }
-    if (motion.y>0) {
+    // Shots share the parent's clock and instance buffer. Their flight
+    // segment fits in the instance, so no route texture or CPU update is
+    // needed for each of the seven arrows from a siege tower.
+    if (battle.x == -4) {
+        float age=frac((mode.y-motion.x)/65.536)*65.536-roundTime.w;
+        float u=saturate(age*motion.y);
+        float after=age-1/motion.y;
+        float2 delta=local.xy;
+        if (age<0 || after>=timing.y) local.zw=0;
+        anchor.xy+=delta*u;
+        anchor.z=lerp(anchor.z,battle.w,u);
+        local.xy=0;
+        elevation=(1-u)*(roundTime.z+4*roundTime.y*u);
+        pitch=atan2(roundTime.z+4*roundTime.y*(2*u-1),length(delta));
+        row=after<0 ? action.x : battle.z;
+        track=row>=0;
+        row=max(0,row);
+        frame=after<0 ? frac(u*roundTime.x)*64 : saturate(after/max(.001,timing.y))*63;
+    } else if (motion.y>0) {
         // Waypoints are unwrapped once on submission. Only the shader
         // advances the clock, chooses the segment and rotates the formation.
         float elapsed=frac((mode.y-motion.x)/65.536)*65.536;
@@ -122,12 +140,12 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
                 frame=frac(runTicks*event.w+tint.w)*64;
             } else {
                 bool activeWave=event.y!=0 ? battle.y>=wave.x-wave.z : fmod(battle.y+k*wave.z,max(wave.x,1))<wave.z;
-                bool strike=activeWave && (wave.w==0 || roundTime.z!=0);
+                bool strike=battle.y==-2 || (activeWave && (wave.w==0 || roundTime.z!=0));
                 row=strike ? battle.z : (wave.x>wave.y && phase>=roundTime.w ? event.z : -1);
                 if (strike) phase*=max(1,(6-advance)/max(.001,timing.x));
                 else phase=(phase-roundTime.w)/(1-roundTime.w);
                 frame=63*saturate(phase);
-                if (phase<0 || phase>=1 || battle.y<0) row=-1;
+                if (phase<0 || phase>=1 || battle.y==-1) row=-1;
             }
             track=row>=0;
             if (!track) {

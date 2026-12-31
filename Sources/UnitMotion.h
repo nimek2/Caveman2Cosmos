@@ -33,6 +33,15 @@ namespace UnitMotion
     struct Spot {
         float x,y,turn;
     };
+    // Extra style bits are used only after the projectile export accepts
+    // the current XML. Existing bridges still see the original boolean.
+    enum { Mechanical=1, Siege=2 };
+    struct Projectile {
+        const char* tag;
+        const char* path;
+        float scale,speed,arc;
+    };
+    typedef bool (__cdecl *SetProjectiles)(const Projectile*,unsigned);
     struct Style {
         unsigned smooth,hover,belowWater;
         float pad;

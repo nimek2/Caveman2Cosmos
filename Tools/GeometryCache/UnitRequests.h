@@ -83,15 +83,21 @@ struct UnitRequests {
             CloseHandle(f);
         }
     };
-    enum Channel { Combat, Movement, Mission };
+    enum Channel { Combat, Movement, Mission, Siege };
     void requestKeys(Keys& keys,const Key& key,Channel channel=Combat) {
         Request request;
         if (root.empty() || key.second.empty() || !describe(key,request)) return;
         auto stem=root+name(request);
-        static const wchar_t* const outputs[]={L".evt",L".run",L".act"};
-        static const wchar_t* const jobs[]={L".keys",L".steps",L".actions"};
+        static const wchar_t* const outputs[]={L".evt",L".run",L".act",L".sie"};
+        static const wchar_t* const jobs[]={L".keys",L".steps",L".actions",L".salvo"};
         keys.path=stem+outputs[channel];
         if (!exists(keys.path)) publish(stem+jobs[channel],request);
+    }
+    // These ground rigs previously baked the elephant mount's bind pose.
+    // Replace only their mesh on demand, preserving all existing KF sidecars.
+    static bool relocatedSkin(const Key& key) {
+        return key.first=="art/units/ballista/khmer_elephantballista.nif" ||
+            key.first=="art/units/carroballista/khmer_elephantballista.nif";
     }
     std::wstring find(const Key& key,const void* plot) {
         Request request;
@@ -99,6 +105,7 @@ struct UnitRequests {
         auto it=pending.find(key);
         if (it==pending.end()) {
             auto stem=root+name(request);
+            if (relocatedSkin(key)) stem+=L"-bind2";
             if (exists(stem+L".unt")) return stem+L".unt";
             auto file=stem+L".req";
             if (!publish(file,request)) return {};

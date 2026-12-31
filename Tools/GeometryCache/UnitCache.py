@@ -34,9 +34,10 @@ def publish(path, data):
 def serve(assets, root, once):
     # Per-session failures do not poison the next attempt after art changes.
     failed = set()
-    sidecars = {'.keys': '.evt', '.steps': '.run', '.actions': '.act'}
+    sidecars = {'.keys': '.evt', '.steps': '.run', '.actions': '.act', '.salvo': '.sie'}
     while True:
         jobs = sorted(root.glob('*.req'), key=lambda f: f.stat().st_mtime_ns)
+        jobs.extend(root.glob('*.salvo'))
         jobs.extend(root.glob('*.actions'))
         jobs.extend(root.glob('*.steps'))
         jobs.extend(root.glob('*.keys'))
@@ -52,7 +53,8 @@ def serve(assets, root, once):
                     # The key sidecar also works with pre-existing UNT packs.
                     # A missing attachment must never disable a usable rig.
                     records = (movement_keys(assets, kfm) if job.suffix == '.steps' else
-                               combat_keys(assets, name, kfm, mission=job.suffix == '.actions'))
+                               combat_keys(assets, name, kfm, mission=job.suffix == '.actions',
+                                           siege=job.suffix == '.salvo'))
                     publish(job.with_suffix(sidecars[job.suffix]), b'UEV1' + data + records)
                     job.unlink(missing_ok=True)
                     continue

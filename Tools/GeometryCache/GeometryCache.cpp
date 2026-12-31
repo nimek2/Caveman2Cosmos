@@ -243,6 +243,13 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapMotion1(const void* key,cons
     return C2CMapMotion2(key,q,nullptr,nullptr);
 }
 
+extern "C" __declspec(dllexport) bool __cdecl C2CMapProjectiles1(const UnitMotion::Projectile* art,unsigned count) {
+    Device* d=surfaceDevice;
+    if (!d || !unitRenderer || !art || count>4) return false;
+    Guard guard(d->cs);
+    return d->units.open() && d->units.configureProjectiles(art,count);
+}
+
 extern "C" __declspec(dllexport) UnitMotion::ActionResult __cdecl C2CMapBombard1(
     const UnitMotion::Request* q,UnitMotion::Events* events,unsigned* start) {
     Device* d=surfaceDevice;

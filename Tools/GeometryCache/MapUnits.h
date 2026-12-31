@@ -427,7 +427,7 @@ struct FormationMesh {
     using Directory=std::map<UnitRequests::Key,Model>;
     Directory::iterator resolve(const UnitRequests::Key& key,const void* plot) {
         auto old=catalog.find(key);
-        if (requests.root.empty() || (extended && old!=catalog.end())) return old;
+        if (requests.root.empty() || (extended && old!=catalog.end() && !UnitRequests::relocatedSkin(key))) return old;
         // A legacy UNT1 model remains usable while its extended version
         // is cooking. Don't invalidate instances that still refer to it.
         UnitRequests::Key variant={"#"+key.first,key.second};
@@ -568,6 +568,115 @@ struct FormationMesh {
         }
         return s;
     }
+    // Projectile art is resolved by the existing on-demand unit worker.
+    // Only the XML description and the compact KF event list live here.
+    struct Ammo {
+        UnitRequests::Key key;
+        UnitRequests::Keys keys;
+        float scale,speed,arc;
+    };
+    std::map<std::string,Ammo> ammunition;
+
+    bool configureProjectiles(const UnitMotion::Projectile* art,UINT count) {
+        ammunition.clear();
+        for (UINT i=0;i<count;++i) {
+            const auto& e=art[i];
+            if (!e.tag || !e.path || !(e.scale>0 && e.scale<100 && e.speed>0 && e.speed<1.e6f &&
+                e.arc>=0 && e.arc<=100)) continue;
+            const auto file=path(e.path);
+            if (file.size()<5 || file.size()>=256) continue;
+            const bool animated=file.substr(file.size()-4)==".kfm";
+            if (!animated && file.substr(file.size()-4)!=".nif") continue;
+            // The C2C rock and rocket KFM files name the same-stem NIF.
+            Ammo& a=ammunition[e.tag];
+            a.key={file.substr(0,file.size()-4)+".nif",animated ? file : ""};
+            a.scale=e.scale; a.speed=e.speed; a.arc=e.arc;
+            // No geometry is uploaded until the first actual shot.
+            resolve(a.key,nullptr);
+            if (animated) requests.requestKeys(a.keys,a.key,UnitRequests::Siege);
+        }
+        return !ammunition.empty();
+    }
+
+    // Append to the firing formation before publish() makes any figure
+    // addresses live. Cancellation, fog, model pins and reset are shared.
+    void launchProjectiles(IDirect3DDevice9* d,Stack& s,UnitMotion::Events& events,
+                           const UINT* firstCue,UINT launchers) {
+        if (!launchers || ammunition.empty()) return;
+        const UINT end=events.count;
+        UINT launcher=0;
+        for (UINT i=firstCue[0];i<end && used<maximum;++i) {
+            auto& cue=events.cues[i];
+            if (cue.tag[0]!='E' || cue.milliseconds>=s.duration) continue;
+            // Use the firing figure's art scale, including an attached
+            // tower's own scale. Never rescale unrelated archer formations.
+            while (launcher+1<launchers && firstCue[launcher+1]<=i) ++launcher;
+            const auto& source=s.figures[launcher];
+            if (!(source.style.mechanical&UnitMotion::Siege)) continue;
+            auto found=ammunition.find(cue.tag);
+            if (found==ammunition.end()) continue;
+            auto& a=found->second;
+            auto it=resolve(a.key,nullptr);
+            if (it==catalog.end() || !upload(d,it->second)) continue;
+            auto& model=it->second;
+            model.indexActions(false);
+            const float x=s.path[0].x+cue.x, y=s.path[0].y+cue.y;
+            const float dx=s.path[1].x-x,dy=s.path[1].y-y;
+            const float distance=sqrtf(dx*dx+dy*dy);
+            const float seconds=distance*step/a.speed;
+            if (!(seconds>.001f && seconds<60)) continue;
+            const UINT hit=cue.milliseconds+UINT(seconds*1000+.5f);
+            const int fly=model.action(10),burst=model.action(22);
+            const auto& pose=source.data;
+            const float scale=sqrtf(pose.c*pose.c+pose.s*pose.s);
+            const float size=a.scale*scale/distance;
+            Instance v={x,y,s.path[0].slot,0,dx,dy,-size*dy,size*dx,1,1,1,0};
+            v.start=float(s.start&65535)*.001f;
+            v.rate=1.f/seconds;
+            v.rounds=-4;
+            v.row=clipRow(model,fly);
+            v.strike=clipRow(model,burst);
+            v.ticks=fly<0 ? 0 : seconds/model.clips[fly].seconds;
+            v.deathTicks=burst<0 ? 0 : model.clips[burst].seconds;
+            v.death=s.path[1].slot;
+            v.hit=cue.milliseconds*.001f;
+            v.ranged=cue.z;
+            v.approach=a.arc*distance*scale*.125f;
+            s.figures.push_back({&model,~0u,v,{},3});
+            ++model.refs;
+            ++used;
+            bool explosion=false;
+            if (burst>=0) {
+                a.keys.load(a.key);
+                // Impact keys are local to the projectile, at the other
+                // end of the unwrapped route, not at the launcher.
+                auto landing=s.figures.back();
+                landing.data.dx=s.path[1].x-s.path[0].x;
+                landing.data.dy=s.path[1].y-s.path[0].y;
+                const UINT old=events.count;
+                emit(events,s,landing,burst,float(hit),1000*v.deathTicks,1,0,0,0,&a.keys);
+                for (UINT j=old;j<events.count;++j)
+                    if (!strncmp(events.cues[j].tag,"EFFECT_",7)) explosion=true;
+            }
+            // Do not also ask the EXE to spawn the same model in place.
+            cue.milliseconds=hit;
+            strcpy_s(cue.tag,explosion ? "PROJECTILE_EXPLODE" : "PROJECTILE_HIT");
+        }
+    }
+
+    // Mixed armies may reuse a rig. Keep the normal combat keys intact
+    // and use them until the optional siege stream arrives.
+    std::map<Model*,std::pair<UnitRequests::Key,UnitRequests::Keys>> siegeKeys;
+    const UnitRequests::Keys& weaponKeys(Figure& f) {
+        auto it=siegeKeys.find(f.model);
+        if ((f.style.mechanical&UnitMotion::Siege) && it!=siegeKeys.end()) {
+            auto& pair=it->second;
+            pair.second.load(pair.first);
+            if (!pair.second.entries.empty()) return pair.second;
+        }
+        return f.model->keys;
+    }
+
     void drop(Stack& s) {
         if (s.route>=0) occupied[s.route]=false;
         for (Figure& f:s.figures) {
@@ -627,7 +736,15 @@ struct FormationMesh {
                 if (it==catalog.end() || !upload(d,it->second)) { if (role) continue; drop(s); return false; }
                 model=&it->second;
                 model->indexActions(air);
-                if (!air && !role && !model->requestedKeys && !model->clips.empty()) {
+                if (!air && actor && (actor->style[i].mechanical&UnitMotion::Siege) && !model->clips.empty()) {
+                    auto slot=siegeKeys.try_emplace(model);
+                    if (slot.second) {
+                        auto& pair=slot.first->second;
+                        pair.first=model->external.empty() ? it->first : model->externalKey;
+                        requests.requestKeys(pair.second,pair.first,UnitRequests::Siege);
+                    }
+                }
+                if (!air && role!=1 && !model->requestedKeys && !model->clips.empty()) {
                     model->requestedKeys=true;
                     const auto& key=model->external.empty() ? it->first : model->externalKey;
                     requests.requestKeys(model->keys,key);
@@ -656,7 +773,7 @@ struct FormationMesh {
                 fig.data.dx+=r*cosf(angle);
                 fig.data.dy+=r*sinf(angle);
             }
-            if (fig.style.mechanical) fig.data.light=0;
+            if (fig.style.mechanical&UnitMotion::Mechanical) fig.data.light=0;
             if (fig.style.shadow) fig.shadow=marks.find(path(fig.style.shadow));
             if (fig.style.trail) fig.trail=marks.find(path(fig.style.trail));
             fig.style.trail=nullptr;
@@ -674,7 +791,7 @@ struct FormationMesh {
     // into the gap. Camera motion and idle loops never touch this stream.
     void publish(Stack& stack) {
         for (Figure& f:stack.figures) {
-            if (stack.sequence.count && stack.rounds.empty()) {
+            if (f.role!=3 && stack.sequence.count && stack.rounds.empty()) {
                 f.owner=stack.owner;
                 schedule(f,stack);
             }
@@ -986,12 +1103,12 @@ struct FormationMesh {
     // on the graphics thread, only for keys that become due while visible.
     static void emit(UnitMotion::Events& out,const Stack& s,const Figure& f,int action,
                      float begin,float window,float slice,float advance,float flank,float angle,
-                     const UnitRequests::Keys* mission=nullptr) {
+                     const UnitRequests::Keys* mission=nullptr,bool combat=false) {
         if (action<0 || out.count>=out.capacity) return;
         const Clip& clip=f.model->clips[action];
         const Instance& v=f.data;
         const float dx=s.path[1].x-s.path[0].x,dy=s.path[1].y-s.path[0].y;
-        const float heading=mission ? 0.f : atan2f(dx,-dy),cs=cosf(heading),sn=sinf(heading);
+        const float heading=mission && !combat ? 0.f : atan2f(dx,-dy),cs=cosf(heading),sn=sinf(heading);
         const float turn=heading-angle+atan2f(v.s,v.c);
         const float size=sqrtf(v.c*v.c+v.s*v.s);
         const float x=dx*advance+cs*(v.dx+flank)-sn*v.dy;
@@ -1001,9 +1118,16 @@ struct FormationMesh {
                 || !(fabsf(e.x)<8 && fabsf(e.y)<8 && fabsf(e.z)<8) || e.tag[95]) continue;
             float offset=e.seconds*(std::min)(1000.f,window*slice/clip.seconds);
             if (out.count==out.capacity) break;
+            const UINT ms=UINT(begin*slice+offset+.5f);
+            // Separate siege models in a wave can strike in unison. Keep
+            // every emitter, but do not play the identical KF sound twice.
+            if (combat && (f.style.mechanical&UnitMotion::Siege) && !strncmp(e.tag,"AS3D_",5) &&
+                std::any_of(out.cues,out.cues+out.count,[&](const auto& c) {
+                    return c.side==s.side && c.milliseconds==ms && !strcmp(c.tag,e.tag);
+                })) continue;
             auto& cue=out.cues[out.count++];
             cue.side=s.side;
-            cue.milliseconds=UINT(begin*slice+offset+.5f);
+            cue.milliseconds=ms;
             cue.x=x+size*(cosf(turn)*e.x-sinf(turn)*e.y);
             cue.y=y+size*(sinf(turn)*e.x+cosf(turn)*e.y);
             cue.z=size*(v.baseZ+e.z);
@@ -1037,17 +1161,24 @@ struct FormationMesh {
             while (melee<plan.count && plan.rounds[melee].ranged) ++melee;
         const DWORD start=GetTickCount();
         for (auto& s:next) {
+            UINT firstCue[32], launchers=0;
+            s.start=start;
             UINT n=0;
             const auto& a=plan.actors[s.side];
             const auto& other=plan.actors[1-s.side];
             for (auto& f:s.figures) {
+                if (events) firstCue[launchers++]=events->count;
                 Instance& v=f.data;
                 const Model& m=*f.model;
                 v.start=float(start&65535)*.001f;
                 v.rounds=float(plan.count);
                 v.soldier=f.role ? -1.f : float(n++);
                 if (f.style.exempt) v.soldier=-1;
-                const int attack=m.action(a.ranged ? 32 : 22,n);
+                // The separate XML tower is never a soldier or casualty.
+                // Its archers keep their ranged strike on a melee assault.
+                const bool tower=f.role==2 && (f.style.mechanical&UnitMotion::Siege);
+                if (tower) v.soldier=-2;
+                const int attack=m.action(a.ranged || tower ? 32 : 22,n);
                 v.strike=clipRow(m,attack);
                 v.react=clipRow(m,m.action(23,n));
                 v.exchange=f.style.exchange;
@@ -1089,7 +1220,7 @@ struct FormationMesh {
                 v.ranged=float(a.ranged);
                 v.hit=other.ranged && other.style[0].deathDelay>0 ?
                     (std::min)(.85f,other.style[0].deathDelay*1000.f/(6*plan.slice)) : .46f;
-                if (!events || v.soldier<0 || events->count==events->capacity) continue;
+                if (!events || (v.soldier<0 && !tower) || events->count==events->capacity) continue;
                 if (v.approach>0 && v.interval>0) {
                     const UINT previous=engage ? plan.rounds[engage-1].alive[s.side] : s.regular;
                     const float crossing=v.melee>0 ? 2.f : 4.f;
@@ -1101,26 +1232,37 @@ struct FormationMesh {
                         runSounds(*events,s,a,f,n-1,(10+6*plan.count-back)*plan.slice,back*plan.slice,back*v.interval,true);
                     }
                 }
+                const UINT index=tower ? a.count-1 : n-1;
                 if (!m.keys.path.empty())
-                    f.model->keys.load({path(a.nif[n-1]),path(a.kfm[n-1] ? a.kfm[n-1] : "")});
-                if (m.keys.entries.empty()) continue;
+                    f.model->keys.load({path(a.nif[index]),path(a.kfm[index] ? a.kfm[index] : "")});
+                const auto& keys=weaponKeys(f);
+                if (keys.entries.empty()) continue;
+                const int hurt=m.action(23,n);
                 UINT alive=s.regular;
-                for (UINT k=0;k<plan.count && n<=alive;++k) {
+                for (UINT k=0;k<plan.count && alive && (tower || n<=alive);++k) {
                     const auto& round=plan.rounds[k];
                     const float delay=k==engage && engage ? 2.f : 0.f;
                     const float begin=4+6.f*k+delay;
                     const float window=6-delay;
                     const bool contact=k>=engage;
                     const float advance=contact ? v.approach : 0,flank=contact ? v.flank : 0;
-                    // Use one weapon group per side per wave. Each group
-                    // retains all of its own muzzle and sound keys.
-                    if ((naval ? n==alive : (n-1+k*round.wave)%alive==0) && (!round.ranged || a.ranged))
-                        emit(*events,s,f,attack,begin,(std::min)(window,v.strikeTicks),plan.slice,advance,flank,v.exchange);
-                    alive=round.alive[s.side];
-                    if (n==alive+1)
-                        emit(*events,s,f,death,begin+v.hit*window,window*(1-v.hit),plan.slice,advance,flank,v.exchange);
+                    // Siege crews have distinct launch nodes. Match the same
+                    // active wave and hit reaction as the vertex shader.
+                    const bool siege=(f.style.mechanical&UnitMotion::Siege)!=0;
+                    const UINT offset=(n-1+k*round.wave)%alive;
+                    const bool strike=tower || ((naval ? n==alive : (siege ? offset<round.wave : !offset))
+                        && (!round.ranged || a.ranged));
+                    if (strike)
+                        emit(*events,s,f,attack,begin,(std::min)(window,v.strikeTicks),plan.slice,advance,flank,v.exchange,&keys,true);
+                    const UINT after=round.alive[s.side];
+                    if (!tower && siege && !strike && after<alive && n<=after)
+                        emit(*events,s,f,hurt,begin+v.hit*window,window*(1-v.hit),plan.slice,advance,flank,v.exchange,&keys,true);
+                    if (!tower && (siege ? n>after : n==after+1))
+                        emit(*events,s,f,death,begin+v.hit*window,window*(1-v.hit),plan.slice,advance,flank,v.exchange,&keys,true);
+                    alive=after;
                 }
             }
+            if (events) launchProjectiles(d,s,*events,firstCue,launchers);
             install(s);
         }
         return true;
@@ -1290,8 +1432,23 @@ struct FormationMesh {
             return UnitMotion::Unsupported;
         }
         bool strike=false;
+        // The native crew deploys first, then releases the shot. Do not
+        // synthesize that pose on a rig where DefaultTo resolves elsewhere.
+        auto& seq=next.sequence;
+        const Model& lead=*next.figures.front().model;
+        const int deploy=lead.action(30);
+        const bool setup=(a.style[0].mechanical&UnitMotion::Siege) && deploy>=0
+            && lead.clips[deploy].code%1000==30 && seq.count<32
+            && 1000*lead.clips[deploy].seconds+700<q.milliseconds;
+        if (setup) {
+            for (UINT k=seq.count;k>0;--k) seq.entries[k]=seq.entries[k-1];
+            ++seq.count;
+            seq.entries[0]={30,0};
+        }
+        UINT firstCue[32];
         for (UINT i=0;i<a.regular;++i) {
-            const auto& f=next.figures[i];
+            firstCue[i]=events.count;
+            auto& f=next.figures[i];
             auto& m=*f.model;
             const int clip=m.action(32,f.variant);
             if (clip<0) continue;
@@ -1302,8 +1459,17 @@ struct FormationMesh {
             }
             // Each muzzle has its own position. Play a shared sound only
             // once per animation and timestamp, even for a whole battery.
-            const UINT first=events.count;
-            emit(events,next,f,clip,0,float(q.milliseconds),1,0,0,0,&m.keys);
+            const UINT first=firstCue[i];
+            const auto& keys=weaponKeys(f);
+            const float stagger=setup && a.regular>1 ? 240.f*i/(a.regular-1) : 0;
+            float begin=stagger;
+            if (setup) {
+                const float ms=1000*lead.clips[deploy].seconds;
+                emit(events,next,f,m.action(30),begin,ms,1,0,0,0,&keys);
+                begin+=ms;
+                if (stagger) f.idleEnd=GetTickCount()+DWORD(stagger);
+            }
+            emit(events,next,f,clip,begin,q.milliseconds-begin,1,0,0,0,&keys);
             UINT keep=first;
             for (UINT j=first;j<events.count;++j) {
                 const auto& cue=events.cues[j];
@@ -1314,10 +1480,22 @@ struct FormationMesh {
             events.count=keep;
         }
         if (!strike) { drop(next); return UnitMotion::Unsupported; }
+        start=next.start=GetTickCount();
+        launchProjectiles(d,next,events,firstCue,a.regular);
+        if (setup && events.count<events.capacity) {
+            bool hasProjectile=false;
+            for (UINT i=0;i<events.count;++i)
+                if (!strncmp(events.cues[i].tag,"PROJECTILE_",11)) hasProjectile=true;
+            if (!hasProjectile) {
+                auto& hit=events.cues[events.count++];
+                hit={};
+                hit.milliseconds=UINT(1000*(lead.clips[deploy].seconds+a.style[0].deathDelay)+.5f);
+                strcpy_s(hit.tag,"PROJECTILE_HIT");
+            }
+        }
         std::stable_sort(events.cues,events.cues+events.count,[](const auto& a,const auto& b){
             return a.milliseconds<b.milliseconds;
         });
-        start=next.start=GetTickCount();
         install(next);
         return UnitMotion::Started;
     }

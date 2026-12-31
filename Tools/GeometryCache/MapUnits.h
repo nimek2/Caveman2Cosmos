@@ -918,7 +918,7 @@ struct FormationMesh {
                 exits[0]=exits[1]=BattleExit{};
                 while (!active.empty()) erase(active.begin()->first);
                 restorePaths=false;
-                fx.items.clear();
+                fx.clear();
             }
             else erase(key);
             return true;

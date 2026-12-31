@@ -287,11 +287,24 @@ float4 variation(float seed) {
     return frac((r.xxyz+r.yzzw)*r.zywx);
 }
 
-void unitFxVS(float4 v:POSITION,float4 anchor:TEXCOORD0,float4 shape:TEXCOORD1,
+void unitFxVS(float3 vertex:POSITION,float4 layerData:TEXCOORD5,
+              float4 anchor:TEXCOORD0,float4 shape:TEXCOORD1,
               float4 timing:TEXCOORD2,float4 tint:TEXCOORD3,float4 route:TEXCOORD4,
               out float4 pos:POSITION,out float2 uv:TEXCOORD0,out float4 color:COLOR0,
               out float3 contact:TEXCOORD1) {
     contact=0;
+    float4 v=float4(vertex.xy,layerData.zw);
+    // Instance order is the NIF layer order. Short layers share the same
+    // indexed template, with surplus quads clipped before any texture fetch.
+    float slots=shape.w==3 ? 8 : layerData.y;
+    if (vertex.z>=slots) {
+        pos=float4(0,0,-1,1);
+        color=0;
+        uv=0;
+        return;
+    }
+    if (shape.w==3) v.y=(vertex.z+vertex.y)/8;
+    if (shape.w==1) v.w=(vertex.z+1-v.w)/layerData.x;
     uv=(float2(fmod(v.z,4),floor(v.z/4))+(v.xy*127+.5)/128)*.25;
     color=tint;
     float elapsed=frac((mode.y-timing.x)/65.536)*65.536;

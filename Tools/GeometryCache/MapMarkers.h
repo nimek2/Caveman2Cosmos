@@ -57,8 +57,8 @@ namespace MapMarkers {
             bool ok=true;
             for (int i=0;i<1024 && ok;++i) ok=file.read(static_cast<BYTE*>(lock.pBits)+i*lock.Pitch,4096);
             if (FAILED(atlas->UnlockRect(0)) || !ok) return false;
-            const DWORD start=file.tell();
-            if (start==INVALID_SET_FILE_POINTER || start>MAXDWORD-header.count*4096 || !file.seek(start+header.count*4096)) return false;
+            const DWORD start=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
+            if (SetFilePointer(file.h,header.count*4096,nullptr,FILE_CURRENT)==INVALID_SET_FILE_POINTER) return false;
             for (unsigned i=0;i<header.count;++i) {
                 UINT offset;
                 WORD size;
@@ -77,7 +77,7 @@ namespace MapMarkers {
             auto it=buttons.find(key);
             const int n=int(loaded.size());
             if (it==buttons.end() || n>=14*30 ||
-                !file.seek(it->second)) return bevel;
+                SetFilePointer(file.h,it->second,nullptr,FILE_BEGIN)==INVALID_SET_FILE_POINTER) return bevel;
             const int x=535+n%14*34,y=1+n/14*34;
             RECT area={x,y,x+32,y+32};
             D3DLOCKED_RECT lock;
@@ -376,10 +376,6 @@ namespace MapMarkers {
             matchesCode(image,0x5fe1a0,"\x57\x8b\xf9\x8b\x07\xff\x90\x9c\x00\x00\x00\x84\xc0\x74\x78") &&
             matchesCode(image,0x5fe227,"\x5f\xc2\x04\x00") && redirectSites(image,hooks,pages);
     }
-    static bool installOnce() {
-        static const bool installed=install();
-        return installed;
-    }
     static void __fastcall flat(const BYTE* manager) {
         Device* d=surfaceDevice;
         if (!own || !manager || !d) return;
@@ -403,8 +399,7 @@ extern "C" __declspec(dllexport) int __cdecl C2CMapMarkers1(MapMarkers::Command 
     if (!d) return false;
     Guard guard(d->cs);
     if (command==Reset) {
-        // A map switch drops the old labels, never the exclusive scene contract.
-        own=LandscapeCache::Grid::exclusive;
+        own=false;
         overlay.reset();
         return true;
     }
@@ -418,7 +413,8 @@ extern "C" __declspec(dllexport) int __cdecl C2CMapMarkers1(MapMarkers::Command 
             auto next=std::make_unique<Overlay>();
             if (!LandscapeCache::installed || !next->load(d->actual) ||
                 !LandscapeCache::Globe::installOnce()) return available=false;
-            if (!installOnce()) return available=false;
+            static const bool installed=install();
+            if (!installed) return available=false;
             overlay=std::move(next);
         }
         overlay->w=a;overlay->h=b;

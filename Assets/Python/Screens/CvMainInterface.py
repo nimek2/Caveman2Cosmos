@@ -14,8 +14,6 @@ import RevInstances
 GC = CyGlobalContext()
 _shouldUpdateScene = getattr(Win32, "shouldUpdateScene", None)
 _terrainGlobe = getattr(Win32, "isTerrainGlobe", lambda: False)
-_exclusiveMap = getattr(Win32, "usesExclusiveMapRenderer", lambda: False)
-_unitPreview = getattr(Win32, "setUnitPreview", None)
 _presentationTurn = getattr(Win32, "presentationTurn", lambda: -1)
 ENGINE = CyEngine()
 TRNSLTR = CyTranslator()
@@ -1373,13 +1371,7 @@ class CvMainInterface:
 			if IFT not in (InterfaceVisibility.INTERFACE_HIDE_ALL, InterfaceVisibility.INTERFACE_MINIMAP_ONLY, InterfaceVisibility.INTERFACE_ADVANCED_START):
 				print "addFlagWidgetGFC"
 				eWidGen = WidgetTypes.WIDGET_GENERAL
-				if _exclusiveMap():
-					# Keep the capital shortcut and its hit area. A flag widget
-					# would load a second animated NIF beside the minimap.
-					emblem = GC.getCivilizationInfo(self.CyPlayer.getCivilizationType()).getButton()
-					screen.addDDSGFC("CivilizationFlag", emblem, self.xMidR + 14, self.yBotBar + (self.hBotBar - 36) / 2, 64, 64, eWidGen, 1, 2)
-				else:
-					drawLocalFlag(lambda: screen.addFlagWidgetGFC("CivilizationFlag", self.xMidR + 6, self.yBotBar + 28, 80, self.hBotBar + 40, iPlayerAct, eWidGen, 1, 2))
+				drawLocalFlag(lambda: screen.addFlagWidgetGFC("CivilizationFlag", self.xMidR + 6, self.yBotBar + 28, 80, self.hBotBar + 40, iPlayerAct, eWidGen, 1, 2))
 				screen.setImageButton("CivilizationFlag0", "", self.xMidR + 8, self.yBotBar + 32, 76, self.hBotBar - 36, eWidGen, 1, 2)
 
 			CyIF.setDirty(InterfaceDirtyBits.Flag_DIRTY_BIT, False)
@@ -4400,51 +4392,29 @@ class CvMainInterface:
 		# Entity preview
 		graphic = "InterfaceUnitModel"
 		screen.hide(graphic)
-		preview = _exclusiveMap() and _unitPreview
-		if preview:
-			preview(0, 0, 0, 0)
 		if CyIF.shouldDisplayUnitModel() and IFT != InterfaceVisibility.INTERFACE_HIDE_ALL:
 			x = xMidL - 92
 			y = yBotBar + 24
 			w = 82
 			h = yRes - y
-			# A hidden native widget still retains a separate scene. Use
-			# the HUD instance for selection and flat icons for production.
-			useIcon = _exclusiveMap()
-			side = min(w, h, 64)
-			ix, iy = x + (w - side) / 2, y + (h - side) / 2
 			if InCity:
 				if CyIF.getNumOrdersQueued():
 					iOrderNode = CyIF.getOrderNodeType(0)
 					if iOrderNode == OrderTypes.ORDER_TRAIN:
 						iUnit = CyIF.getOrderNodeData1(0)
-						if useIcon:
-							screen.addDDSGFC(graphic, GC.getUnitInfo(iUnit).getButton(), ix, iy, side, side, eWidGen, iUnit, 0)
-						else:
-							screen.addUnitGraphicGFC(graphic, iUnit, x, y, w, h, eWidGen, iUnit, 0, -20, 30, 1, False)
+						screen.addUnitGraphicGFC(graphic, iUnit, x, y, w, h, eWidGen, iUnit, 0, -20, 30, 1, False)
 
 					elif iOrderNode == OrderTypes.ORDER_CONSTRUCT:
 						iBuilding = CyIF.getOrderNodeData1(0)
-						if useIcon:
-							screen.addDDSGFC(graphic, GC.getBuildingInfo(iBuilding).getButton(), ix, iy, side, side, eWidGen, 0, 0)
-						else:
-							screen.addBuildingGraphicGFC(graphic, iBuilding, x, y, w, h, eWidGen, 0, 0, -20, 30, 1, False)
+						screen.addBuildingGraphicGFC(graphic, iBuilding, x, y, w, h, eWidGen, 0, 0, -20, 30, 1, False)
 
 					elif iOrderNode == OrderTypes.ORDER_CREATE:
 						if GC.getProjectInfo(CyIF.getOrderNodeData1(0)).isSpaceship():
 							iProject = CyIF.getOrderNodeData1(0)
-							if useIcon:
-								screen.addDDSGFC(graphic, GC.getProjectInfo(iProject).getButton(), ix, iy, side, side, eWidGen, 0, 0)
-							else:
-								screen.addSpaceShipWidgetGFC(graphic, x, y, w, h, iProject, 0, eWidGen, 0, 0)
+							screen.addSpaceShipWidgetGFC(graphic, x, y, w, h, iProject, 0, eWidGen, 0, 0)
 			elif CyUnit:
 				iUnit = CyUnit.getUnitType()
-				if preview and preview(x, y, w, h):
-					screen.setImageButton(graphic, "", x, y, w, h, WidgetTypes.WIDGET_UNIT_MODEL, iUnit, 0)
-				elif useIcon:
-					screen.addDDSGFC(graphic, CyUnit.getButton(), ix, iy, side, side, WidgetTypes.WIDGET_UNIT_MODEL, iUnit, 0)
-				else:
-					screen.addUnitGraphicGFC(graphic, iUnit, x, y, w, h, WidgetTypes.WIDGET_UNIT_MODEL, iUnit, 0, -20, 30, 1, False)
+				screen.addUnitGraphicGFC(graphic, iUnit, x, y, w, h, WidgetTypes.WIDGET_UNIT_MODEL, iUnit, 0, -20, 30, 1, False)
 				screen.moveToFront("SelectedUnitLabel")
 				screen.moveToFront("SelectedUnitTable")
 

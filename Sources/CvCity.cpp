@@ -40,7 +40,6 @@ namespace Multitask { void seedCulture(const CvCity&, const std::vector<int>&, s
 #include "CvUnitSelectionCriteria.h"
 #include "CvViewport.h"
 #include "MapMarkers.h"
-#include "MapUnits.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvTraitInfo.h"
@@ -1018,12 +1017,6 @@ void CvCity::setupGraphical()
 		return;
 	}
 
-	if (MapUnits::exclusive())
-	{
-		setInfoDirty(true);
-		setLayoutDirty(true);
-		return;
-	}
 	if (!isInViewport() || LandscapeOverlays::outsideCity(*this))
 	{
 		return;
@@ -1040,7 +1033,6 @@ void CvCity::setupGraphical()
 
 bool CvCity::ensureGraphicsEntity()
 {
-	if (MapUnits::exclusive()) return false;
 	if (!getEntity()) createCityEntity(this);
 	return getEntity() != NULL;
 }
@@ -1775,15 +1767,6 @@ void CvCity::updateYield()
 void CvCity::updateVisibility()
 {
 	PROFILE_FUNC();
-	if (MapUnits::exclusive())
-	{
-		if (GC.IsGraphicsInitialized() && isInViewport())
-		{
-			setInfoDirty(true);
-			setLayoutDirty(true);
-		}
-		return;
-	}
 
 	if (!GC.IsGraphicsInitialized() || !isInViewport())
 	{
@@ -15587,7 +15570,6 @@ bool CvCity::processGreatWall(bool bIn, bool bForce, bool bSeeded)
 	*/
 
 #ifdef THE_GREAT_WALL
-	if (MapUnits::exclusive()) return true;
 	if (!bForce && !GC.getENABLE_VIEWPORTS() && !GC.getDefineBOOL("DYNAMIC_GREAT_WALL"))
 	{
 		return true;
@@ -19395,18 +19377,11 @@ namespace MapCityArt
 
 	static void syncEffects(const CvCity& city, std::vector<const char*>& names)
 	{
+		if (!effects || names.size()>32 || gDLL->GetWorldBuilderMode()) return;
 		unsigned taken = 0;
-		if (effects && names.size()<=32 && (MapUnits::exclusive() || !gDLL->GetWorldBuilderMode())
-			&& effects(city.getX(), city.getY(), names.empty() ? NULL : &names[0], unsigned(names.size()), &taken))
-		{
-			for (unsigned i = unsigned(names.size()); i > 0; --i)
-				if (taken & (1u << (i-1))) names.erase(names.begin()+i-1);
-		}
-		if (MapUnits::exclusive())
-		{
-			for (const char* name : names) MapUnits::missing("city effect", name, city.plot());
-			names.clear();
-		}
+		if (!effects(city.getX(), city.getY(), names.empty() ? NULL : &names[0], unsigned(names.size()), &taken)) return;
+		for (unsigned i = unsigned(names.size()); i > 0; --i)
+			if (taken & (1u << (i-1))) names.erase(names.begin()+i-1);
 	}
 
 	static bool resident = false;
@@ -19462,7 +19437,7 @@ namespace MapCityArt
 	static bool select(CvCity& city, std::list<BuildingTypes>& chosen, int& houses)
 	{
 		if (!bridge || (!resident && !city.getEntity()) || !city.isRevealed(GC.getGame().getActiveTeam(), true)
-			|| (!MapUnits::exclusive() && (city.isWallOverride() || gDLL->GetWorldBuilderMode())))
+			|| city.isWallOverride() || gDLL->GetWorldBuilderMode())
 		{
 			hide(city);
 			return false;
@@ -19491,9 +19466,7 @@ namespace MapCityArt
 		unsigned i = 0;
 		for (std::list<BuildingTypes>::iterator it=chosen.begin(); it!=chosen.end(); )
 		{
-			if (!items[i].drawn && MapUnits::exclusive())
-				MapUnits::missing("building", GC.getBuildingInfo(*it).getType(), city.plot());
-			if (items[i++].drawn || MapUnits::exclusive()) chosen.erase(it++);
+			if (items[i++].drawn) chosen.erase(it++);
 			else ++it;
 		}
 		return true;
@@ -19505,7 +19478,7 @@ namespace MapCityArt
 		if (!resident) return;
 		const int i = GC.getMap().plotNum(p.getX(), p.getY());
 		CvCity* c = p.getPlotCity();
-		if (c && c->isRevealed(GC.getGame().getActiveTeam(), true) && (MapUnits::exclusive() || !gDLL->GetWorldBuilderMode()))
+		if (c && c->isRevealed(GC.getGame().getActiveTeam(), true) && !gDLL->GetWorldBuilderMode())
 		{
 			std::list<BuildingTypes> chosen;
 			int houses = 0;
@@ -19527,12 +19500,6 @@ namespace MapCityArt
 						if (!seeds.count(i) || seeds[i] != key) { seeds[i] = key; wallsDirty = true; }
 					}
 					else if (seeds.erase(i)) wallsDirty = true;
-				}
-				if (MapUnits::exclusive())
-				{
-					// No native city entity will request this effect list.
-					std::vector<const char*> names;
-					c->getVisibleEffects(ZOOM_DETAIL, names);
 				}
 				Residual& rest = residual[i];
 				rest.city = c;
@@ -19570,12 +19537,7 @@ void CvCity::getVisibleBuildings(std::list<BuildingTypes>& kChosenVisible, int& 
 		return;
 	}
 	chooseMapBuildings(kChosenVisible, iChosenNumGenerics);
-	if (!MapCityArt::select(*this, kChosenVisible, iChosenNumGenerics) && MapUnits::exclusive())
-	{
-		if (MapCityArt::persistent()) MapUnits::missing("city layout", GC.getCivilizationInfo(getCivilizationType()).getType(), plot());
-		kChosenVisible.clear();
-		iChosenNumGenerics = 0;
-	}
+	MapCityArt::select(*this, kChosenVisible, iChosenNumGenerics);
 }
 
 void CvCity::chooseMapBuildings(std::list<BuildingTypes>& kChosenVisible, int& iChosenNumGenerics)

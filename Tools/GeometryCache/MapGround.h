@@ -156,7 +156,8 @@ struct MapGround {
         return compose(w,h,slots.data(),slots.size(),pixels,nullptr,x,y);
     }
 
-    // Mixed rendering can still use the native filtered visibility texture.
+    // BtS updates the 4x4 per-plot visibility field even with native terrain
+    // disabled. Use its filtered texture for the entire map pass.
     static IDirect3DTexture9* texture(const BYTE* scene,UINT slot,float& width,float& height) {
         const UINT* table=*reinterpret_cast<UINT* const*>(scene+slot);
         if (!table || !table[1]) return nullptr;
@@ -178,12 +179,9 @@ struct MapGround {
         if (!field.upload(d,w,h) || !upload()) return false;
         const BYTE* scene=LandscapeCache::Grid::scene;
         float fw=1,fh=1;
-        // In the owned world the plot mask is authoritative, just as on the
-        // globe. No EXE material, fog upload or per-plot texture lookup.
-        const bool owned=LandscapeCache::Grid::exclusive;
-        auto fog=owned ? nullptr : texture(scene,0x1c,fw,fh);
-        const bool useMask=!fog && surface.texture && !overview &&
-            (owned || (plotVisibility && surface.models.active && !surface.borders.coast.groundOnly));
+        auto fog=texture(scene,0x1c,fw,fh);
+        const bool useMask=!fog && surface.texture && plotVisibility && surface.models.active
+            && !overview && !surface.borders.coast.groundOnly;
         const float step=LandscapeCache::plotSize;
         if (FAILED(apply->Apply()) || FAILED(d->SetVertexShaderConstantF(0,clip,4)) ||
             FAILED(d->SetTexture(1,fog))) return false;
@@ -201,7 +199,7 @@ struct MapGround {
             4/(step*fw),0,0,2*w/fw, 0,-4/(step*fh),0,2*h/fh,
             2,float(seam&1),float((seam>>1)&1),coast.sea};
         if (FAILED(d->SetVertexShaderConstantF(7,projection,3))) return false;
-        if (coast.active && !waterPlane && !owned) {
+        if (coast.active && !waterPlane) {
             if (coast.open(d) && coast.water.sample(d)) {
                 const float sea[]={coast.water.elapsed(),coast.sea,-1,0};
                 d->SetPixelShaderConstantF(0,sea,1);

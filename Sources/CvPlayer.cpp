@@ -13152,8 +13152,7 @@ void CvPlayer::setCurrentEra(EraTypes eNewValue)
 		//update unit eras
 		foreach_ (CvUnit* unit, units())
 		{
-			if (MapUnits::exclusive()) MapUnits::mark(unit->plot());
-			else if (!unit->isUsingDummyEntities())
+			if (!unit->isUsingDummyEntities())
 			{
 				gDLL->getEntityIFace()->updateGraphicEra(unit->getUnitEntity(), eOldEra);
 			}
@@ -19030,8 +19029,7 @@ void CvPlayer::doWarnings()
 	foreach_(CvUnit* pLoopUnit, units())
 	{
 		//update glow
-		if (MapUnits::exclusive()) MapUnits::mark(pLoopUnit->plot());
-		else if (!pLoopUnit->isUsingDummyEntities())
+		if ( !pLoopUnit->isUsingDummyEntities() )
 		{
 			gDLL->getEntityIFace()->updateEnemyGlow(pLoopUnit->getUnitEntity());
 		}
@@ -24774,8 +24772,7 @@ void CvPlayer::launch(VictoryTypes eVictory)
 	kTeam.finalizeProjectArtTypes();
 	kTeam.setVictoryCountdown(eVictory, kTeam.getVictoryDelay(eVictory));
 
-	if (MapUnits::exclusive()) MapUnits::missing("launch", GC.getVictoryInfo(eVictory).getType(), NULL);
-	else gDLL->getEngineIFace()->AddLaunch(getID());
+	gDLL->getEngineIFace()->AddLaunch(getID());
 
 	kTeam.setCanLaunch(eVictory, false);
 

@@ -105,7 +105,6 @@ struct Guard {
 #include "LandscapeCache.h"
 #include "TerrainBuffers.h"
 #include "MapMarkers.h"
-#include "MapCamera.h"
 #include "MapGlobe.h"
 
 bool LandscapeCache::prepareGround(BYTE* scene) {
@@ -121,37 +120,28 @@ bool LandscapeCache::prepareGround(BYTE* scene) {
     return ready;
 }
 
-bool __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
-    if (!manager) return false;
-    const BYTE* scene=*reinterpret_cast<BYTE**>(manager+0x8c);
-    if (!scene || (Grid::scene && scene!=Grid::scene)) return false;
-    // The owned scene was already rendered once at the world dispatcher.
-    // Auxiliary views must neither resubmit it nor run the native queue.
-    if (Grid::exclusive && scene==Grid::scene) return true;
+void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
     Device* d=surfaceDevice;
-    if (!d || !camera || d->terrain.lost || !(*reinterpret_cast<const DWORD*>(0xc87340)&2)) return false;
+    if (!d || !manager || !camera || d->terrain.lost ||
+        !*reinterpret_cast<BYTE**>(manager+0x8c) ||
+        (Grid::active && *reinterpret_cast<BYTE**>(manager+0x8c)!=Grid::scene) ||
+        !(*reinterpret_cast<const DWORD*>(0xc87340)&2)) return;
     Guard guard(d->cs);
-    const float* clip=reinterpret_cast<const float*>(camera+0xac);
-    IDirect3DStateBlock9* saved=nullptr;
-    if (FAILED(d->actual->CreateStateBlock(D3DSBT_ALL,&saved))) return false;
-    drawLayers(*d,clip,clip[15]==1 && clip[14]==0);
-    saved->Apply();
-    saved->Release();
-    return false;
-}
-
-void LandscapeCache::drawLayers(Device& deviceState,const float* clip,bool overview) {
-    Device* d=&deviceState;
     MapGround& ground=d->ground;
+    // NiCamera stores the world-to-clip matrix before the scene queue
+    // is built. No query of the engine's visible objects is required.
+    const float* clip=reinterpret_cast<const float*>(camera+0xac);
+    const bool overview=clip[15]==1 && clip[14]==0;
     const bool showUnits=unitRenderer && !overview && !d->unitsHidden;
     const bool drawRings=showUnits && !d->rings.batch.empty();
     const bool drawUnits=showUnits && !d->units.groups.empty();
     const bool drawFlags=unitRenderer && !overview && d->flags.pending();
     auto& patches=ground.patches;
     const bool drawGround=Grid::active && ground.active && patches.select(clip);
-    if (Grid::exclusive && !drawGround) return;
     if (!drawGround && !drawUnits && !drawRings && (!drawFlags || !d->flags.view.nativeGround)) return;
     IDirect3DDevice9* device=d->actual;
+    IDirect3DStateBlock9* saved=nullptr;
+    if (FAILED(device->CreateStateBlock(D3DSBT_ALL,&saved))) return;
     const bool drawn=drawGround && ground.draw(device,d->surface,clip,overview);
     if (drawn) {
         d->boundTerrain=true;
@@ -173,6 +163,8 @@ void LandscapeCache::drawLayers(Device& deviceState,const float* clip,bool overv
         d->units.render(device,clip,d->surface);
     if (drawFlags && (drawn || d->flags.view.nativeGround))
         d->flags.render(device,clip,d->surface);
+    saved->Apply();
+    saved->Release();
 }
 
 // The last terrain view is a key for AMR's screen picks. Share the
@@ -254,14 +246,6 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapUnitVisibility1(bool visible
     if (!visible) d->units.clearScene(true);
     d->unitsHidden=!visible;
     return true;
-}
-
-extern "C" __declspec(dllexport) bool __cdecl C2CUnitPreview1(
-    const UnitMotion::Actor* actor,int x,int y,int w,int h) {
-    Device* d=surfaceDevice;
-    if (!d || !LandscapeCache::Grid::exclusive) return false;
-    Guard guard(d->cs);
-    return d->units.selectPortrait(d->actual,d->terrain.lost ? nullptr : actor,x,y,w,h);
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapUnits1(
@@ -363,7 +347,7 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapFlags1(
     Device* d=surfaceDevice;
     if (!d || !unitRenderer || d->terrain.disabled) return false;
     Guard guard(d->cs);
-    if (setup) setup->nativeGround=!LandscapeCache::Grid::exclusive && (!LandscapeCache::Grid::active || !d->surface.texture);
+    if (setup) setup->nativeGround=!LandscapeCache::Grid::active || !d->surface.texture;
     return d->flags.apply(d->actual,x,y,main,offset,setup);
 }
 
@@ -430,16 +414,6 @@ static bool mapBorders(int first,const DWORD* data,UINT count,bool allViews) {
     // After device loss the DLL must resend the palette, even when the
     // model and height textures came back before the next view update.
     if (b.restart) { b.restart=false; return false; }
-    // The first complete plot mask is the handoff for the entire scene.
-    // Allocate shared GPU resources here, before the first world pass.
-    if (LandscapeCache::Grid::exclusive && first==-2 && !b.active && !b.failed &&
-        LandscapeCache::Grid::active && d->ground.active && !d->terrain.lost &&
-        surface.texture && surface.w==d->ground.w && surface.h==d->ground.h &&
-        surface.models.ready(d->actual,surface.field)) {
-        surface.cities.ready(d->actual);
-        d->flags.ready(d->actual);
-        d->units.open();
-    }
     if (b.failed || !d->ground.active || !LandscapeCache::Grid::active || !surface.models.active ||
         !surface.models.objects.active || !surface.models.objects.network || !surface.texture) {
         b.active=false;
@@ -500,7 +474,6 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapObjects1(
 
 static bool wrapped=false;
 extern "C" __declspec(dllexport) void __cdecl C2CLandscapeCache1(bool requested,bool nativePatches,float scale) {
-    LandscapeCache::Grid::exclusive=false;
     enabled=paging=requested;
     if (requested && wrapped && nativePatches && !LandscapeCache::installed) {
         LandscapeCache::installed=LandscapeCache::install(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)),scale);
@@ -521,8 +494,7 @@ extern "C" __declspec(dllexport) void __cdecl C2CFpkSection1(HANDLE file,HANDLE 
     auto s=std::make_shared<FastArt::Section>();
     if (!DuplicateHandle(GetCurrentProcess(),section,GetCurrentProcess(),&s->handle,FILE_MAP_READ,FALSE,0)) return;
     s->bytes=bytes;
-    const auto id=FastArt::identify(file);
-    if (id.second) FastArt::archives[id]={s,0,bytes};
+    FastArt::archives.push_back({s,0,bytes});
 }
 
 // BUG confirms the three independent choices after device creation.
@@ -534,22 +506,6 @@ extern "C" __declspec(dllexport) bool __cdecl C2CFastGPU1(
     FastArt::start(terrain && unitRenderer && LandscapeCache::installed);
     if (!unitRenderer) RingHooks::enabled=0;
     return unitRenderer;
-}
-
-// Asset availability is independent of the ABI. A missing atlas or mesh
-// must never hand the world back to the engine after validation.
-extern "C" __declspec(dllexport) bool __cdecl C2CMapExclusive2() {
-    using namespace LandscapeCache;
-    Device* d=surfaceDevice;
-    if (!d || !unitRenderer || !enabled || !installed || !d->ground.compose ||
-        d->terrain.disabled || !FastArt::enabled) return false;
-    const BYTE* image=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
-    if (!MapCamera::compatible(image) || !Globe::installOnce() ||
-        !MapMarkers::installOnce() || !RingHooks::install() || !installExclusive(image)) return false;
-    RingHooks::enabled=1;
-    MapMarkers::own=true;
-    Grid::exclusive=true;
-    return true;
 }
 
 struct Factory final : Object<IDirect3D9,Factory> {

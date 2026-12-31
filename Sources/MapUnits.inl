@@ -73,21 +73,6 @@ namespace MapUnits
     typedef std::map<const CvUnit*, DWORD> Moving;
     static Moving moving;
 
-    // Set only after both full-map bridges have passed their ABI checks.
-    // The EXE still owns selection handles, never their 3D scene in this mode.
-    static bool gpuOnly;
-    bool exclusive() { return gpuOnly; }
-
-    void missing(const char* layer,const char* asset,const CvPlot* plot)
-    {
-        if (!gpuOnly || !active()) return;
-        static std::set<std::string> reported;
-        const std::string key=std::string(layer)+" "+(asset ? asset : "<none>");
-        if (reported.insert(key).second)
-            gDLL->logMsg("FastGPU-missing.log",CvString::format("%s plot=(%d,%d)",key.c_str(),
-                plot ? plot->getX() : -1,plot ? plot->getY() : -1).c_str());
-    }
-
     struct Path : std::vector<const CvPlot*> {
         float heading;
         bool rejected;
@@ -114,15 +99,6 @@ namespace MapUnits
     static UnitMotion::PollWork pollWork;
     static int siegeCombat=-1;
     static UnitMotion::ShowRings showRings;
-
-    void requireGPU(bool enable)
-    {
-        // An older bridge can draw formations but still queues the native scene.
-        typedef bool (__cdecl *Exclusive)();
-        HMODULE bridge=enable && formation && motion && visibility && showRings && exactAction && motionEvents ? GetModuleHandleA("d3d9.dll") : NULL;
-        Exclusive take=bridge ? reinterpret_cast<Exclusive>(GetProcAddress(bridge,"C2CMapExclusive2")) : NULL;
-        gpuOnly=take && take();
-    }
 
     static Order* order;
     Order::Order(const CvSelectionGroup& g) : group(active() ? &g : NULL),parent(NULL),submitted(false),native(false)
@@ -542,12 +518,6 @@ namespace MapUnits
     template<class F>
     static bool queueVisual(const char* method,const F& fn)
     {
-        if (gpuOnly && !WorldTurn::continuous())
-        {
-            Visual<F> call(fn);
-            WorldTurn::dispatch(call,method);
-            return true;
-        }
         return WorldTurn::deferCompletion(new Visual<F>(fn),method);
     }
 
@@ -563,18 +533,12 @@ namespace MapUnits
             if (submit && submit(GC.getEffectInfo(effect).getType(),position.x,position.y,position.z,angle)) return;
         }
 #endif
-        if (gpuOnly)
-        {
-            if (WorldTurn::onWorker()) deferEffect(effect,position,angle);
-            else if (owner && effect>=0 && effect<GC.getNumEffectInfos()) missing("effect",GC.getEffectInfo(effect).getType(),NULL);
-            return;
-        }
         gDLL->getEngineIFace()->TriggerEffect(effect,position,angle);
     }
 
     bool deferEffect(int effect,NiPoint3 position,float angle)
     {
-        if (!deferVisuals() && !(gpuOnly && WorldTurn::onWorker())) return false;
+        if (!deferVisuals()) return false;
         return queueVisual("CvDLLEngineIFaceBase::TriggerEffect",[=]() {
             MapUnits::triggerEffect(effect,position,angle);
         });
@@ -599,8 +563,7 @@ namespace MapUnits
 
     static bool deferNotification(const CvUnit& unit,MissionTypes mission)
     {
-        if ((!deferVisuals() && !(gpuOnly && WorldTurn::onWorker()))
-            || unit.getOwner()==NO_PLAYER || !unit.plot()) return false;
+        if (!deferVisuals() || unit.getOwner()==NO_PLAYER || !unit.plot()) return false;
         const PlayerTypes player=unit.getOwner();
         const UnitTypes type=unit.getUnitType();
         const int id=unit.getID(),tile=GC.getMap().plotIndexIfOwned(unit.plot());
@@ -668,7 +631,7 @@ namespace MapUnits
             || stepDistance(from->getX(),from->getY(),to->getX(),to->getY())!=1
             || (it!=paths.end() && !it->second.empty() && it->second.back()!=from))
         {
-            if (!gpuOnly && it!=paths.end()) replay(u,it->second);
+            if (it!=paths.end()) replay(u,it->second);
             paths[&u].clear();
             paths[&u].rejected=true;
             return false;
@@ -694,7 +657,6 @@ namespace MapUnits
 
     void configure(bool enable)
     {
-        gpuOnly=false;
         HMODULE bridge=enable ? GetModuleHandleA("d3d9.dll") : NULL;
         formation=bridge ? reinterpret_cast<UnitMotion::Place>(GetProcAddress(bridge,"C2CMapUnits1")) : NULL;
         visibility=formation ? reinterpret_cast<Visibility>(GetProcAddress(bridge,"C2CMapUnitVisibility1")) : NULL;
@@ -895,7 +857,6 @@ namespace MapUnits
         if (!instances.count(&unit) && !playing.count(&unit)) return;
         cancel(&unit);
         remove(unit);
-        if (gpuOnly) return;
         if (CvUnit::isRealEntity(unit.getEntity()) && unit.plot() && unit.isInViewport()
             && unit.getGroup() && !unit.isDead() && !unit.isDelayedDeath() && !CvPlotPaging::landmarksOnly())
         {
@@ -909,7 +870,7 @@ namespace MapUnits
     static bool stationary(const CvUnit& unit, const CvPlot& plot, bool stackMember = false, bool plane = false)
     {
         if (WorldTurn::pending() || CvPlotPaging::landmarksOnly()
-            || (!gpuOnly && !CvUnit::isRealEntity(unit.getEntity())) || unit.isDead() || unit.isDelayedDeath()
+            || !CvUnit::isRealEntity(unit.getEntity()) || unit.isDead() || unit.isDelayedDeath()
             || unit.isCargo() || unit.isCombat() || presenting(unit)
             || (unit.IsSelected() && (!stackMember || plane)) || !plot.isActiveVisible(false)
             || unit.isInvisible(GC.getGame().getActiveTeam(), false)) return false;
@@ -917,11 +878,7 @@ namespace MapUnits
         if (domain != DOMAIN_LAND && !(stackMember && domain == DOMAIN_SEA)
             && !(plane && domain == DOMAIN_AIR && !unit.isSuicide())) return false;
         const CvSelectionGroup* group = unit.getGroup();
-        if (!group) return false;
-        // Native mission timers do not own a model in the exclusive scene.
-        // An idle formation holds its place until its GPU action starts.
-        if (gpuOnly && stackMember && !plane) return true;
-        if (group->isMidMove()) return false;
+        if (!group || group->isMidMove()) return false;
         if (stackMember && !plane && formation && group->getLengthMissionQueue()
             && (group->headMissionQueueNode()->m_data.eMissionType==MISSION_BUILD
                 || (group->headMissionQueueNode()->m_data.eMissionType==MISSION_ROUTE_TO && !unit.canMove())))
@@ -1183,11 +1140,7 @@ namespace MapUnits
     static bool supply(CvUnit& unit, const CvPlot& plot, const CvViewport& view, Resident& r)
     {
         UnitMotion::Actor actor;
-        if (!describe(unit,r,actor))
-        {
-            missing("unit description",unit.getUnitInfo().getType(),&plot);
-            return false;
-        }
+        if (!describe(unit,r,actor)) return false;
         // Stable integer cookie. Never give a worker a game object pointer.
         const void* cookie=completed ? reinterpret_cast<const void*>(owner->plotIndexIfOwned(&plot)+1) : &plot;
         return formation(cookie,&actor,r.x,r.y,view.getGridWidth(),view.getGridHeight(),GC.getPLOT_SIZE());
@@ -1231,7 +1184,7 @@ namespace MapUnits
         const bool wasGPU=it!=instances.end() && it->second.gpu;
         if (wasGPU && (it->second.plot!=p || (!planes && (it->second.index!=0)!=(index!=0)))) remove(*u);
         r.gpu=supply(*u,*p,view,r);
-        if (r.gpu && !wasGPU && !initial && !gpuOnly)
+        if (r.gpu && !wasGPU && !initial)
         {
             // setVisible(false) alone does not stop BtS submitting the formation.
             // Keep an entity for indicators but skip setup of its native scene.
@@ -1247,7 +1200,7 @@ namespace MapUnits
         else if (!r.gpu && wasGPU)
         {
             remove(*u);
-            if (!gpuOnly) u->setupGraphical();
+            u->setupGraphical();
         }
         if (r.gpu)
         {
@@ -1273,36 +1226,14 @@ namespace MapUnits
         return describe(u,r,actor);
     }
 
-    bool preview(int x,int y,int width,int height)
-    {
-        if (!gpuOnly) return false;
-        typedef bool (__cdecl *Show)(const UnitMotion::Actor*,int,int,int,int);
-        static Show show=reinterpret_cast<Show>(GetProcAddress(GetModuleHandleA("d3d9.dll"),"C2CUnitPreview1"));
-        if (!show) return false;
-        // Copy the actual first mesh, era and team color, never the selected
-        // unit pointer. Its lifetime is independent of the HUD widget.
-        CvUnit* unit=width>0 && height>0 ? gDLL->getInterfaceIFace()->getHeadSelectedUnit() : NULL;
-        UnitMotion::Actor actor={};
-        if (!unit || unit->isDelayedDeath() || unit->getOwner()==NO_PLAYER || !describeAction(*unit,1,actor))
-        {
-            show(NULL,0,0,0,0);
-            return false;
-        }
-        actor.key=NULL;
-        return show(&actor,x,y,width,height);
-    }
-
     static void takeOver(CvUnit& u,const Path& path,DWORD end)
     {
         // Preserve the selected handle. Replacing it would also replace the
         // engine's selection target in the middle of a move order.
         stopPatrol(&u);
         instances.erase(&u);
-        if (!gpuOnly)
-        {
-            gDLL->getEntityIFace()->StopAnimation(u.getEntity());
-            u.removeEntity();
-        }
+        gDLL->getEntityIFace()->StopAnimation(u.getEntity());
+        u.removeEntity();
         Playback p={u.getOwner(),u.getID(),end,u.getEntity(),
                     u.plot()->getViewportX(),u.plot()->getViewportY(),path};
         accepted(u);
@@ -1315,7 +1246,7 @@ namespace MapUnits
     {
         accepted(unit);
         forget(unit);
-        if (!gpuOnly && CvUnit::isRealEntity(unit.getEntity())) unit.removeEntity();
+        if (CvUnit::isRealEntity(unit.getEntity())) unit.removeEntity();
         mark(unit.plot());
     }
 
@@ -2091,14 +2022,6 @@ namespace MapUnits
         path.swap(it->second);
         paths.erase(it);
         if (!path.empty() && playRoute(u,path,seconds,combat,NULL)) return true;
-        if (gpuOnly)
-        {
-            if (!path.empty()) missing("unit motion",u.getUnitInfo().getType(),u.plot());
-            moving.erase(&u);
-            mark(u.plot());
-            if (order && runAhead()) recordOrder(u.getGroup(),false);
-            return true;
-        }
         // A single native route keeps the timer for the whole stack, even
         // if another member has already submitted its move to the GPU.
         if ((rejected || !path.empty()) && order && seconds>0 && runAhead())
@@ -2122,7 +2045,7 @@ namespace MapUnits
             return true;
         }
         if (!p.isCity(true) || !stationary(unit,p,true,true)
-            || LandscapeOverlays::outsideUnitModels(p) || (!gpuOnly && !p.isGraphicsVisible(ECvPlotGraphics::UNIT))) return false;
+            || LandscapeOverlays::outsideUnitModels(p) || !p.isGraphicsVisible(ECvPlotGraphics::UNIT)) return false;
         mark(&p);
         const bool single=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
         return adopt(&unit,&p,*owner->getCurrentViewport(),single,false,0,single ? 1 : figures(unit));
@@ -2137,7 +2060,7 @@ namespace MapUnits
         // directly to its resting formation when its flyby ends.
         if (aircraft && unit.getDomainType()==DOMAIN_AIR && owner && unit.plot()
             && unit.plot()->isCity(true) && stationary(unit,*unit.plot(),true,true)
-            && !LandscapeOverlays::outsideUnitModels(*unit.plot()) && (gpuOnly || unit.plot()->isGraphicsVisible(ECvPlotGraphics::UNIT)))
+            && !LandscapeOverlays::outsideUnitModels(*unit.plot()) && unit.plot()->isGraphicsVisible(ECvPlotGraphics::UNIT))
         {
             const bool single=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
             if (adopt(&unit,unit.plot(),*owner->getCurrentViewport(),single,true,0,single ? 1 : figures(unit)))
@@ -2179,7 +2102,7 @@ namespace MapUnits
     static bool eligible(const CvUnit& u,const CvPlot& p)
     {
         return !moving.count(&u) && u.isInViewport() && !LandscapeOverlays::outsideUnitModels(p)
-            && (gpuOnly || p.isGraphicsVisible(ECvPlotGraphics::UNIT)) && stationary(u,p,true);
+            && p.isGraphicsVisible(ECvPlotGraphics::UNIT) && stationary(u,p,true);
     }
 
     static bool setup(CvUnit& u)
@@ -2285,7 +2208,7 @@ namespace MapUnits
         if (!active() || WorldTurn::pending() || WorldTurn::inSimulation()) return;
         const TeamTypes team=GC.getGame().getActiveTeam();
         const bool limited=CvPlotPaging::landmarksOnly();
-        if (!enabled || (!gpuOnly && gDLL->GetWorldBuilderMode()) || team==NO_TEAM || (limited && !retainsPlots()))
+        if (!enabled || gDLL->GetWorldBuilderMode() || team==NO_TEAM || (limited && !retainsPlots()))
         {
             if (owner || sleepingMap) reset();
             return;
@@ -2421,7 +2344,7 @@ namespace MapUnits
             for (int i=0;i<MAX_PLAYERS;++i)
                 if (GET_PLAYER((PlayerTypes)i).isAlive())
                     foreach_(CvUnit* u,GET_PLAYER((PlayerTypes)i).units())
-                        if (u->plot() && (gpuOnly || CvUnit::isRealEntity(u->getEntity()))) mark(u->plot());
+                        if (u->plot() && CvUnit::isRealEntity(u->getEntity())) mark(u->plot());
             for (Instances::iterator it=instances.begin();it!=instances.end();++it) mark(it->second.plot);
         }
         // Only revisit a playing path at a visibility change or its deadline.
@@ -2507,7 +2430,7 @@ namespace MapUnits
         for (std::set<int>::iterator i=batch.begin();i!=batch.end();++i)
         {
             CvPlot* p=map.plotByIndex(*i);
-            if (aircraft && p->isCity(true) && (gpuOnly || p->isGraphicsVisible(ECvPlotGraphics::UNIT))
+            if (aircraft && p->isCity(true) && p->isGraphicsVisible(ECvPlotGraphics::UNIT)
                 && !LandscapeOverlays::outsideUnitModels(*p))
             {
                 int totals[2]={0,0};
@@ -2528,17 +2451,13 @@ namespace MapUnits
                 }
             }
             CvUnit* head=p->getCenterUnit(false);
-            // Native paging can clear its cached centre for a visible stack.
-            // Resolve just this changed plot without constructing an entity.
-            if (gpuOnly && !head && p->isUnit() && p->isActiveVisible(false))
-                head=p->getPreferredCenterUnit();
             int selected=1;
             foreach_(CvUnit* u,p->units())
             {
                 if (playing.count(u)) continue;
                 if (aircraft && u->getDomainType()==DOMAIN_AIR && instances.count(u)
                     && instances.find(u)->second.planes && p->isCity(true) && !moving.count(u)
-                    && (gpuOnly || p->isGraphicsVisible(ECvPlotGraphics::UNIT)) && !LandscapeOverlays::outsideUnitModels(*p)
+                    && p->isGraphicsVisible(ECvPlotGraphics::UNIT) && !LandscapeOverlays::outsideUnitModels(*p)
                     && u->isInViewport() && stationary(*u,*p,true,true)) continue;
                 const bool extra=u!=head && head && selected<limit && head->IsSelected() && u->IsSelected();
                 if ((u==head || extra) && eligible(*u,*p))

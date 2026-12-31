@@ -106,9 +106,9 @@ struct UnitRings {
     }
     bool load(IDirect3DDevice9* d) {
         MapModels::File f;
-        if (!f.unit(source,"units/selection.rng")) return false;
+        f.h=CreateFileW(source.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
         struct { char id[4]; float duration[2]; UINT count[6]; } header;
-        if (!f.read(&header,sizeof(header)) || memcmp(header.id,"RNG1",4)) return false;
+        if (f.h==INVALID_HANDLE_VALUE || !f.read(&header,sizeof(header)) || memcmp(header.id,"RNG1",4)) return false;
         for (int i=0;i<2;++i) {
             seconds[i]=header.duration[i];
             if (!(seconds[i]>.01f && seconds[i]<=120)) return false;
@@ -151,11 +151,11 @@ struct UnitRings {
     }
     bool set(IDirect3DDevice9* d,const UnitMotion::RingView* frame,const std::wstring& root) {
         batch.clear();
-        RingHooks::enabled=LandscapeCache::Grid::exclusive ? 1 : 0;
+        RingHooks::enabled=0;
         if (!frame) return true;
-        if (frame->width<=0 || frame->height<=0 || !(frame->step>0) ||
+        if (root.empty() || frame->width<=0 || frame->height<=0 || !(frame->step>0) ||
             frame->count>65536 || (frame->count && !frame->rings)) return false;
-        source=root.empty() ? std::wstring() : root+L"selection.rng";
+        source=root+L"selection.rng";
         width=frame->width; height=frame->height; step=frame->step; wrap=frame->wrap;
         if (frame->count) batch.assign(frame->rings,frame->rings+frame->count);
         dirty=true;

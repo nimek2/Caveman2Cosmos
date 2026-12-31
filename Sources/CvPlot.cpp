@@ -871,7 +871,7 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 	}
 	if (toHide & ECvPlotGraphics::UNIT)
 	{
-		if (!MapUnits::exclusive()) MapFlags::remove(*this);
+		MapFlags::remove(*this);
 		// Clearing graphics must not select/reload a model. During a viewport
 		// switch the unit entities have already been destroyed; with paging off,
 		// updateCenterUnit would bypass the layer mask and reload a NULL entity.
@@ -1742,12 +1742,9 @@ bool CvPlot::setPagingGraphicsLimited(bool limited, bool fort)
 	{
 		gDLL->getFlagEntityIFace()->setVisible(m_graphics->offsetFlag, !limited);
 	}
-	if (!MapUnits::exclusive())
+	foreach_(CvUnit* unit, units())
 	{
-		foreach_(CvUnit* unit, units())
-		{
-			if (!retain || !MapUnits::retained(*unit)) unit->setPagingGraphicsHidden(limited);
-		}
+		if (!retain || !MapUnits::retained(*unit)) unit->setPagingGraphicsHidden(limited);
 	}
 	if (limited)
 	{
@@ -7575,13 +7572,9 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 
 		if (PeacekeepingMissions::enabled() && GC.IsGraphicsInitialized() && isInViewport())
 		{
-			if (MapUnits::exclusive()) MapUnits::mark(this);
-			else
-			{
-				foreach_(CvUnit* unit, units())
-					if (!unit->isUsingDummyEntities())
-						gDLL->getEntityIFace()->updateEnemyGlow(unit->getUnitEntity());
-			}
+			foreach_(CvUnit* unit, units())
+				if (!unit->isUsingDummyEntities())
+					gDLL->getEntityIFace()->updateEnemyGlow(unit->getUnitEntity());
 		}
 
 		// C2C Optimization: If a plot with a resource changes owner, clear the vicinity cache for old and new players' cities.
@@ -10499,7 +10492,7 @@ PlayerTypes CvPlot::getRevealedOwnerExternal(TeamTypes eTeam, bool bDebug) const
 {
 #if defined(_WIN32) && defined(_M_IX86)
 	if (LandscapeOverlays::borderReader && _ReturnAddress() == LandscapeOverlays::borderReader
-		&& (MapUnits::exclusive() || LandscapeOverlays::gpuBorders || LandscapeOverlays::outside(*this))) return NO_PLAYER;
+		&& (LandscapeOverlays::gpuBorders || LandscapeOverlays::outside(*this))) return NO_PLAYER;
 #endif
 	return GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*this) ? NO_PLAYER : getRevealedOwner(eTeam, bDebug);
 }
@@ -10832,8 +10825,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 						if (pAdjacentPlot->isWater() && !pAdjacentPlot->isRevealed(eTeam, false) && pAdjacentPlot->isInViewport())
 						{
 							const bool terrainDeferred = viewport->isRollingTerrainDeferred(*pAdjacentPlot);
-							if (MapUnits::exclusive()) LandscapeOverlays::rebuildTerrain(*pAdjacentPlot, true, !terrainDeferred);
-							else gDLL->getEngineIFace()->RebuildPlot(pAdjacentPlot->getViewportX(), pAdjacentPlot->getViewportY(), true, !terrainDeferred);
+							gDLL->getEngineIFace()->RebuildPlot(pAdjacentPlot->getViewportX(), pAdjacentPlot->getViewportY(), true, !terrainDeferred);
 							pAdjacentPlot->setLayoutDirty(true);
 						}
 					}
@@ -10849,8 +10841,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 						|| (!terrainDeferred && bNewValue && viewport->restoreRollingBlackPlotArt(*this));
 					if (!nativeTileArtReady)
 					{
-						if (MapUnits::exclusive()) LandscapeOverlays::rebuildTerrain(*this, true, !terrainDeferred);
-						else gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, !terrainDeferred);
+						gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, !terrainDeferred);
 					}
 				}
 				if (bNewValue)
@@ -11610,7 +11601,7 @@ void CvPlot::updateFlagSymbol()
 	PROFILE_FUNC();
 	if (CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::FLAG)) return;
 
-	if (!MapUnits::exclusive() && !isGraphicsVisible(ECvPlotGraphics::UNIT))
+	if (!isGraphicsVisible(ECvPlotGraphics::UNIT))
 	{
 		MapFlags::remove(*this);
 		return;
@@ -11619,8 +11610,6 @@ void CvPlot::updateFlagSymbol()
 	PlayerTypes ePlayerOffset = NO_PLAYER;
 
 	CvUnit* pCenterUnit = getCenterUnit(GC.getGame().isDebugMode());
-	if (MapUnits::exclusive() && !pCenterUnit && isUnit() && isActiveVisible(false))
-		pCenterUnit = getPreferredCenterUnit();
 
 	//get the plot's unit's flag
 	//The plot check is to account for units in the delayed-death cycle
@@ -11649,7 +11638,7 @@ void CvPlot::updateFlagSymbol()
 		ePlayerOffset = NO_PLAYER;
 	}
 
-	if (MapFlags::supply(*this, m_pagingGraphicsLimited && !MapUnits::retainsPlots() ? NO_PLAYER : ePlayer, ePlayerOffset) || MapUnits::exclusive())
+	if (MapFlags::supply(*this, m_pagingGraphicsLimited && !MapUnits::retainsPlots() ? NO_PLAYER : ePlayer, ePlayerOffset))
 	{
 		if (m_graphics && m_graphics->flag) destroyUnitFlag(m_graphics->flag, m_bBarbarianFlag);
 		if (m_graphics && m_graphics->offsetFlag) destroyUnitFlag(m_graphics->offsetFlag, m_bBarbarianFlagOffset);
@@ -13936,7 +13925,6 @@ void CvPlot::setLayoutDirty(bool bDirty)
 
 bool CvPlot::updatePlotBuilder()
 {
-	if (MapUnits::exclusive()) return false;
 	if (!isGraphicsVisible(ECvPlotGraphics::FEATURE) || LandscapeOverlays::outsideModels(*this))
 	{
 		return false;
@@ -14040,7 +14028,7 @@ void CvPlot::getMapImprovementState(ImprovementTypes& eType, bool& bWorked) cons
 void CvPlot::getVisibleBonusState(BonusTypes& eType, bool& bImproved, bool& bWorked) const
 {
 	getMapBonusState(eType, bImproved, bWorked);
-	if (MapUnits::exclusive() || LandscapeOverlays::surfaceBonus(eType))
+	if (LandscapeOverlays::surfaceBonus(eType))
 	{
 		eType = NO_BONUS;
 		bImproved = bWorked = false;
@@ -14058,7 +14046,6 @@ bool CvPlot::isSurfaceLandmark(FeatureTypes feature)
 
 void CvPlot::refreshSurfaceArt()
 {
-	if (MapUnits::exclusive()) return;
 	// Standalone features can have a live entity when AMR takes ownership.
 	if ((m_visibleGraphics & ECvPlotGraphics::FEATURE) && isSurfaceLandmark(getFeatureType()))
 		updateFeatureSymbol();

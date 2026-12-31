@@ -7,7 +7,6 @@
 // its camera interpolation and normal zoom level, including for wheel input.
 // Only a bridge with a complete terrain surface may take over these calls.
 namespace LandscapeCache { namespace Globe {
-    using Grid::exclusive;
     static bool ready=false,round=false;
     static float distance=0,pending=0,fov=0;
     static bool __fastcall draw(const BYTE* manager);
@@ -52,12 +51,10 @@ namespace LandscapeCache { namespace Globe {
             jmp eax
         }
     }
-    // The exclusive scene owns both the globe and the flat overlays.
-    // Mixed rendering retains the independent overlays on the flat map.
+    // Do not build the native overview texture. On the ordinary map keep
+    // independent unit/resource overlays. In our overview skip those too.
     __declspec(naked) static void updateGlobe() {
         __asm {
-            cmp byte ptr [exclusive],0
-            jne skipLayers
             cmp byte ptr [ready],0
             je nativeUpdate
             cmp dword ptr [distance],0
@@ -77,6 +74,8 @@ namespace LandscapeCache { namespace Globe {
     static void __fastcall drawFlat(const BYTE* manager) { MapMarkers::flat(manager); }
     __declspec(naked) static void renderWorld() {
         __asm {
+            cmp dword ptr [distance],0
+            je nativeWorld
             mov ecx,[esp+4]
             call draw
             test al,al
@@ -239,23 +238,16 @@ namespace LandscapeCache { namespace Globe {
     }
 
     static bool __fastcall draw(const BYTE* manager) {
-        if (!Grid::exclusive && !distance) return false;
-        if (!manager || !Grid::scene) return Grid::exclusive;
-        if (*reinterpret_cast<BYTE* const*>(manager+0x8c)!=Grid::scene) return false;
         Device* d=surfaceDevice;
-        if (!d || d->terrain.lost || !Grid::active) return Grid::exclusive;
+        if (!d || !manager || !ready || *reinterpret_cast<BYTE* const*>(manager+0x8c)!=Grid::scene) return false;
         Guard guard(d->cs);
         const BYTE* camera=*reinterpret_cast<const BYTE* const*>(manager+8);
         IDirect3DStateBlock9* saved=nullptr;
-        if (!camera || FAILED(d->actual->CreateStateBlock(D3DSBT_ALL,&saved))) return Grid::exclusive;
-        bool drawn=false;
-        if (distance && ready && open(*d))
-            drawn=project(*d,reinterpret_cast<const float*>(camera+0x17c));
-        if (!drawn && Grid::exclusive && d->ground.active)
-            drawMap(*d,camera);
+        if (!camera || !open(*d) || FAILED(d->actual->CreateStateBlock(D3DSBT_ALL,&saved))) return false;
+        const bool ok=project(*d,reinterpret_cast<const float*>(camera+0x17c));
         saved->Apply();
         saved->Release();
-        return drawn || Grid::exclusive;
+        return ok;
     }
 } }
 

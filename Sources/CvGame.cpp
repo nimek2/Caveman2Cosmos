@@ -12,7 +12,6 @@
 #include "AdaptiveEmpireManagement.h"
 #include "AdaptiveCityManagement.h"
 #include "SceneRedraw.h"
-#include "MapUnits.h"
 #include "TerritoryScanProfile.h"
 #include "AiTurnPresentation.h"
 #include "TradeDecisionCache.h"
@@ -5045,8 +5044,7 @@ void CvGame::updateUnitEnemyGlow()
 		foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)iI).units()
 		| filtered(!bind(&CvUnit::isUsingDummyEntities, _1)))
 		{
-			if (MapUnits::exclusive()) MapUnits::mark(pLoopUnit->plot());
-			else gDLL->getEntityIFace()->updateEnemyGlow(pLoopUnit->getUnitEntity());
+			gDLL->getEntityIFace()->updateEnemyGlow(pLoopUnit->getUnitEntity());
 		}
 	}
 }

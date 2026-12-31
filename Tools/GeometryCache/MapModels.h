@@ -16,6 +16,8 @@
 #include "wonderVS.h"
 #include "machineVS.h"
 #include "cropVS.h"
+#include "fieldsPS.h"
+#include "farmShorePS.h"
 #include "emitterVS.h"
 #include "improvementPS.h"
 
@@ -488,6 +490,7 @@ struct MapModels {
             map.resize(w*h);
         }
         if (!active) return;
+        if (flags&4) improvements.fieldsGPU.dirty=true;
         for (int i=0;i<w*h;++i) {
             DWORD cell=cells[i]&0xffffff00;
             const DWORD diff=cell^map[i];
@@ -838,6 +841,12 @@ struct MapModels {
         }
         if (!resolveObjects(d)) {
             objects.grove.lost();
+            for (auto& p:pages) p.second.dirty=true;
+            previous.clear();
+        }
+        if (improvements.active && !improvements.fieldsGPU.update(d,*this,field,improvements)) {
+            improvements.fieldsGPU.lost();
+            improvements.fieldsGPU.disabled=true;
             for (auto& p:pages) p.second.dirty=true;
             previous.clear();
         }

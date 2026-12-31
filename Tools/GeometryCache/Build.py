@@ -67,6 +67,7 @@ def main():
         compile_effects(a.bts, mod, out/'C2CMapEffects.bin')
         compile_flags(a.bts, mod, out/'C2CMapFlags.bin')
     for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('vs_3_0','spansVS'),('ps_3_0','modelsPS'),('ps_3_0','networkPS'),('ps_3_0','grovePS'),
+                        ('ps_3_0','farmShorePS'),('ps_3_0','fieldsPS'),
                         ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS'),
                         ('vs_3_0','flagsVS'),('ps_3_0','flagsPS'),
                         ('vs_3_0','flagsNativeVS'),('ps_3_0','flagsNativePS'),
@@ -75,6 +76,9 @@ def main():
                         ('vs_3_0','coastVS'),('ps_3_0','coastPS'),('vs_3_0','wavesVS'),('ps_3_0','wavesPS')]:
         shader='Map'+name[:-2].capitalize()+'.hlsl'
         defines=['/D','SURFACE_VERTEX=1'] if target=='vs_3_0' else []
+        if name=='farmShorePS':
+            shader='MapFields.hlsl'
+            defines+=['/D','CHECK_SHORE=1']
         if name=='spansVS':
             shader='MapModels.hlsl'
             defines+=['/D','SPANS=1']

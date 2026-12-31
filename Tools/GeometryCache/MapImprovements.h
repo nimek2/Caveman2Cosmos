@@ -29,7 +29,9 @@ struct Improvements {
     UINT maxSlots=0,rows=0,height=0,width[3]={},offset=0,crops=0;
     bool active=false;
 
+#include "MapFields.h"
     void lost() {
+        fieldsGPU.lost();
         active=false;
         for (auto& shader:vertex) release(shader);
         for (auto& buffer:vb) release(buffer);
@@ -123,7 +125,11 @@ struct Improvements {
 
     UINT change(UINT key,int x,int y,const char* tag,const char* type,const char* bonus,
                 const char* era,const char* style,UINT flags,UINT banks,int yields) {
-        sites.erase(key);
+        auto old=sites.find(key);
+        if (old!=sites.end()) {
+            if (old->second.farm.buildings) fieldsGPU.dirty=true;
+            sites.erase(old);
+        }
         if (!tag || !type || !bonus || !era || !style) return 0;
         Site site;
         site.flags=flags&511;
@@ -159,6 +165,7 @@ struct Improvements {
         }
         const auto& layout=site.layout;
         const auto& farm=site.farm;
+        if (farm.buildings) fieldsGPU.dirty=true;
         if (site.bank) site.layout.rotation=((4-(site.bank&3))&3)*90;
         // Match the local offset used by the shader for either river bank.
         site.trees.add(treeCuts,layout.primary,layout.x,layout.y,float(layout.rotation),
@@ -307,13 +314,19 @@ struct Improvements {
             build.add(offset+id-1,{x+layout.x,y+layout.y,float(layout.rotation),float(flags),0});
         }
         auto part=[&](const FarmLayouts::Piece& p) {
-            build.add(offset+p.model-1,{x+p.x/16384.f,y+p.y/16384.f,
-                                                        p.turn*45.f,float(a.flags),1});
+            build.add(offset+p.model-1,{x,y,float(p.x),float(p.y),-2.f-(a.flags*8+p.turn)});
         };
         for (auto& p:layout.pieces) part(p);
         for (UINT i=0;i<farm.houses;++i) part(farm.buildings[i]);
         if (farm.overlay) part({0,0,farm.overlay,0,0});
-        if (farm.count) fields(map,build,key,x,y,farm);
+        if (!farm.count) return;
+        if (fieldsGPU.disabled) { fields(map,build,key,x,y,farm); return; }
+        for (UINT i=0;i<farm.count;i+=maxSlots) {
+            Instance chunk={x,y,float(farm.fields-farms.pieces+i),
+                            float((std::min)(maxSlots,farm.count-i)),-1.f-i};
+            build.add(crops,chunk);
+            if (farm.corn) build.add(crops+1,chunk);
+        }
     }
     void prepare(const std::vector<Bucket>& buckets) {
         visible.clear();
@@ -337,16 +350,21 @@ struct Improvements {
             if (FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER2,leaves)) || FAILED(d->SetVertexShader(vertex[3]))
                 || FAILED(d->SetIndices(order)) || FAILED(d->SetVertexDeclaration(cropDecl))
                 || FAILED(d->SetStreamSource(0,slots,0,4))) return false;
+            if (fieldsGPU.output && (!MapPass::bind(d,D3DVERTEXTEXTURESAMPLER1,fieldsGPU.plots,3) ||
+                                     !MapPass::bind(d,D3DVERTEXTEXTURESAMPLER3,fieldsGPU.output))) return false;
             static const UINT states[]={0x038a1200,0x03461200,0x010512ed};
             for (UINT pass=0;pass<3;++pass) {
                 const Bucket& b=buckets[crops+(pass!=0)];
                 if (b.empty()) continue;
                 const UINT count=width[pass]*maxSlots;
-                const float desc[]={float(width[pass]),float(pass),0,0};
+                const float desc[]={float(width[pass]),float(pass),
+                                    fieldsGPU.output ? 1.f/fieldsGPU.columns : 0,
+                                    fieldsGPU.output ? 1.f/fieldsGPU.rows : 0};
                 if (!ObjectArt::setMaterial(d,states[pass])
                     || FAILED(d->SetVertexShaderConstantF(9,desc,1))
                     || !b.draw(d,0,count,0,count/3)) return false;
             }
+            if (fieldsGPU.output && FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER1,poses))) return false;
         }
         if (FAILED(d->SetIndices(ib))) return false;
         UINT stream=~0u,shader=~0u,state=~0u;

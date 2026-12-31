@@ -12,6 +12,17 @@ struct Output {
     float4 color : TEXCOORD2;
 };
 
+// A negative support below -1 encodes a plot-system piece. Keep
+// catalogue offsets local until the GPU places the model and its emitters.
+void placePiece(inout float4 site,inout float support) {
+    if (support<=-2) {
+        float code=-support-2;
+        site.xy+=site.zw/16384;
+        site.zw=float2(45*fmod(code,8),floor(code/8));
+        support=1;
+    }
+}
+
 float4 project(float2 tile,float z) {
     float2 xy=(tile-.5*grid.xy)*grid.z-float2(worldX.w,worldY.w);
     return mul(clipMatrix,float4(xy,z-worldZ.w,1));
@@ -90,6 +101,7 @@ Output place(float4 v,float2 uv,float4 site,bool field,bool skinned) {
 }
 
 Output improvementVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float field:TEXCOORD2) {
+    placePiece(site,field);
     return place(v,uv,site,field>0,false);
 }
 
@@ -167,6 +179,7 @@ float3 poseAtFrame(float3 xyz, float4 bones, float4 weights, float worked, float
 
 Output machineVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float field:TEXCOORD2,
                  float4 bones:TEXCOORD3,float4 weights:TEXCOORD4,float4 rates:TEXCOORD5) {
+    placePiece(site,field);
     float worked=frac(site.w/2)>=.5;
     float variant=floor(frac(site.w/64)*8);
     float phase=variant*.125;
@@ -196,13 +209,20 @@ float4 lookupLeaf(float address) {
     return tex2Dlod(leaves,float4(frac(address/1024)+.5/1024,(floor(address/1024)+.5)*poseTime.z,0,0));
 }
 // Each instance references an immutable sequence of leaf descriptors.
-// The page builder stores its placement decisions as a 24-bit mask.
+// Positive masks are the CPU fallback. Negative values address the
+// active field row for this plot, shared across every camera position.
+sampler2D fields : register(s3);
 Output cropVS(float index:POSITION,float4 site:TEXCOORD1,float mask:TEXCOORD2) {
     Output hidden=(Output)0;
     hidden.pos=float4(2,2,2,1);
     float slot=floor(index/material.x+.0001);
     float vertex=index-slot*material.x;
-    [branch] if (slot>=site.w || frac(mask*exp2(-slot-1))<.5) return hidden;
+    [branch] if (slot>=site.w) return hidden;
+    [branch] if (mask<0) {
+        float row=tex2Dlod(poses,float4(site.xy/grid.xy,0,0)).x;
+        float2 at=float2(slot-mask-.5,row-.5)*material.zw;
+        if (tex2Dlod(fields,float4(at,0,0)).z==0) return hidden;
+    } else if (frac(mask*exp2(-slot-1))<.5) return hidden;
     float4 leaf=lookupLeaf(site.z+slot);
     float edges=floor(leaf.w/8);
     float4 desc=lookupLeaf(leaf.z+floor(material.y*.5));
@@ -227,6 +247,7 @@ Output cropVS(float index:POSITION,float4 site:TEXCOORD1,float mask:TEXCOORD2) {
 #include "MapParticles.hlsl"
 
 Output emitterVS(float4 slot:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float field:TEXCOORD2) {
+    placePiece(site,field);
     return particle(slot,uv,site,field,rotateXY(float2(1,0),site.z*.01745329252));
 }
 #else

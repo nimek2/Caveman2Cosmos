@@ -4,6 +4,7 @@
 #include "SceneRedraw.h"
 #include "Win32.h"
 #include "CvViewport.h"
+#include "MapMarkers.h"
 #include "RenderWindowReadiness.h"
 #include "WorldTurnRpc.h"
 #include "FrozenWorldView.h"
@@ -261,6 +262,8 @@ void Win32::pythonPublish()
 		.staticmethod("isRenderWindowReady")
 		.def("shouldUpdateScene", &Win32::shouldUpdateScene)
 		.staticmethod("shouldUpdateScene")
+		.def("usesTerrainMarkers", &MapMarkers::enabled)
+		.staticmethod("usesTerrainMarkers")
 		.def("isTerrainGlobe", &CvViewport::isTerrainGlobe)
 		.staticmethod("isTerrainGlobe")
 		.def("presentationTurn", &WorldTurn::presentationTurn)

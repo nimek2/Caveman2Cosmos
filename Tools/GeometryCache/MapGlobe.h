@@ -71,6 +71,7 @@ namespace LandscapeCache { namespace Globe {
     }
     // Replace the whole world pass, before the first wrapped camera, object
     // queue or city billboard. The interface pass still runs afterwards.
+    static void __fastcall drawFlat(const BYTE* manager) { MapMarkers::flat(manager); }
     __declspec(naked) static void renderWorld() {
         __asm {
             cmp dword ptr [distance],0
@@ -81,8 +82,12 @@ namespace LandscapeCache { namespace Globe {
             jz nativeWorld
             ret 4
         nativeWorld:
+            push dword ptr [esp+4]
             mov eax,0x45cc70
-            jmp eax
+            call eax
+            mov ecx,[esp+4]
+            call drawFlat
+            ret 4
         }
     }
 
@@ -128,6 +133,11 @@ namespace LandscapeCache { namespace Globe {
             !matchesCode(image,0x45d419,"\x5b\x8b\xe5\x5d\xc2\x04\x00")) return false;
         constexpr UINT pages[]={0x42b000,0x447000,0x458000,0x45c000};
         return redirectSites(image,hooks,pages);
+    }
+
+    static bool installOnce() {
+        static const bool installed=install();
+        return installed;
     }
 
     static bool open(Device& d) {
@@ -211,7 +221,7 @@ namespace LandscapeCache { namespace Globe {
             FAILED(d->SetSamplerState(9,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP)) ||
             FAILED(d->SetSamplerState(9,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP)) || !pass(g.globe)) return false;
         const float phase[]={1/w,1/h,-6.2831853f*(GetTickCount()%5000)*.0002f,0};
-        return SUCCEEDED(d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE)) &&
+        const bool ok=SUCCEEDED(d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE)) &&
             SUCCEEDED(d->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD)) &&
             SUCCEEDED(d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA)) &&
             SUCCEEDED(d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA)) &&
@@ -220,6 +230,11 @@ namespace LandscapeCache { namespace Globe {
             sample(0,s.texture,false,true) && pass(g.globeRoutes) &&
             sample(1,s.models.objects.network,false,true) && sample(2,b.sheets,false,false) &&
             sample(3,b.masks,true,false) && sample(4,b.palette,false,false) && pass(g.globeBorders);
+        if (ok && MapMarkers::overlay) {
+            const MapMarkers::Overlay::View camera={x,y,span,bend,vertical,tilt,shift,t};
+            MapMarkers::overlay->draw(device,target,&camera);
+        }
+        return ok;
     }
 
     static bool __fastcall draw(const BYTE* manager) {
@@ -243,8 +258,7 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapGlobe1(int mode,float an
     Device* d=surfaceDevice;
     if (d && mode && angle>0 && angle<180 && LandscapeCache::installed) {
         Guard guard(d->cs);
-        static const bool installed=G::install();
-        if (installed && G::open(*d)) {
+        if (G::installOnce() && G::open(*d)) {
             G::ready=true;
             G::round=mode==2;
             G::fov=angle;

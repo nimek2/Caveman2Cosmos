@@ -21,7 +21,8 @@ struct MapCities {
     struct Piece { UINT model; Instance at; };
     struct Batch { UINT model,first,count; int offsetX,offsetY; };
     struct Layout {
-        UINT plot=0;
+        UINT plot=0,ordinal=0;
+        bool listed=false;
         std::string key;
         std::vector<Piece> pieces;
         std::vector<BYTE> taken;
@@ -53,6 +54,7 @@ struct MapCities {
         MapModels::release(instances);
         capacity=total=0;
         layouts.clear();
+        spatial.clear(); local.clear(); touched.clear(); coverage.clear();
         wallEdges.clear();
         draws.clear();
         dirty=true;
@@ -61,6 +63,7 @@ struct MapCities {
     void lost() {
         reset();
         MapModels::release(vertices); MapModels::release(indices);
+        MapModels::release(points); MapModels::release(order);
         MapModels::release(atlas); MapModels::release(declaration);
         MapModels::release(vs); MapModels::release(ps);
         MapModels::release(tracks); MapModels::release(emitter);
@@ -74,6 +77,53 @@ struct MapCities {
         std::vector<Model>().swap(models);
         std::vector<Rule>().swap(rules);
         visible=false;
+    }
+    // The on-disk CTY streams stay unchanged. Keep the same float precision
+    // and pack two 24-byte vertices in three RGBA32F texels. Indices remain
+    // relative to their model. Decode one row at a time during initial load.
+    IDirect3DTexture9 *points=nullptr,*order=nullptr;
+    float invRows[2]={};
+    static constexpr UINT slotCount=3072;
+    struct Record { Instance at; float base,start,count; };
+    bool dictionary(IDirect3DDevice9* d,MapModels::File& file,UINT vb,UINT ib) {
+        if (ib/2>16777216) return false;
+        for (UINT i=0;i<2;++i) {
+            const UINT width=1024, bytes=i ? ib : vb;
+            const UINT stride=i ? 2*width : 16*width;
+            const UINT height=(bytes+stride-1)/stride;
+            const auto fmt=i ? D3DFMT_R32F : D3DFMT_A32B32G32R32F;
+            IDirect3DTexture9* src=nullptr;
+            IDirect3DTexture9*& dst=i ? order : points;
+            if (height>4096 || FAILED(d->CreateTexture(width,height,1,0,fmt,D3DPOOL_SYSTEMMEM,&src,nullptr))) return false;
+            D3DLOCKED_RECT rect;
+            bool ok=SUCCEEDED(src->LockRect(0,&rect,nullptr,0));
+            if (ok) {
+                for (UINT y=0;y<height && ok;++y) {
+                    BYTE* row=static_cast<BYTE*>(rect.pBits)+y*rect.Pitch;
+                    const UINT n=(std::min)(stride,bytes-y*stride);
+                    if (i) {
+                        WORD local[width];
+                        ok=file.read(local,n);
+                        if (ok) for (UINT j=0;j<n/2;++j) reinterpret_cast<float*>(row)[j]=float(local[j]);
+                    } else ok=file.read(row,n);
+                }
+                ok=SUCCEEDED(src->UnlockRect(0)) && ok;
+            }
+            ok=ok && SUCCEEDED(d->CreateTexture(width,height,1,0,fmt,D3DPOOL_DEFAULT,&dst,nullptr))
+                  && SUCCEEDED(d->UpdateTexture(src,dst));
+            src->Release();
+            if (!ok) return false;
+            invRows[i]=1.f/height;
+        }
+        void* dst;
+        if (FAILED(d->CreateVertexBuffer(slotCount*24,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vertices,nullptr))
+            || FAILED(d->CreateIndexBuffer(slotCount*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&indices,nullptr))
+            || FAILED(vertices->Lock(0,0,&dst,0))) return false;
+        memset(dst,0,slotCount*24);
+        for (UINT i=0;i<slotCount;++i) static_cast<float*>(dst)[6*i]=float(i);
+        if (FAILED(vertices->Unlock()) || FAILED(indices->Lock(0,0,&dst,0))) return false;
+        for (UINT i=0;i<slotCount;++i) static_cast<WORD*>(dst)[i]=WORD(i);
+        return SUCCEEDED(indices->Unlock());
     }
     bool load(IDirect3DDevice9* d) {
         MapModels::File file;
@@ -114,10 +164,17 @@ struct MapCities {
             {0,0,D3DDECLTYPE_FLOAT3,0,D3DDECLUSAGE_POSITION,0},
             {0,12,D3DDECLTYPE_FLOAT3,0,D3DDECLUSAGE_TEXCOORD,0},
             {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,1},
-            {1,16,D3DDECLTYPE_FLOAT3,0,D3DDECLUSAGE_TEXCOORD,2},D3DDECL_END()};
-        return SUCCEEDED(d->CreateVertexDeclaration(decl,&declaration)) &&
-            SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(citiesVS),&vs)) &&
-            SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(citiesPS),&ps)) &&
+            {1,16,D3DDECLTYPE_FLOAT3,0,D3DDECLUSAGE_TEXCOORD,2},
+            {1,28,D3DDECLTYPE_FLOAT3,0,D3DDECLUSAGE_TEXCOORD,3},D3DDECL_END()};
+        if (FAILED(d->CreateVertexDeclaration(decl,&declaration)) ||
+            FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(citiesVS),&vs)) ||
+            FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(citiesPS),&ps))) return false;
+        const DWORD at=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
+        if (at==INVALID_SET_FILE_POINTER) return false;
+        if (dictionary(d,file,h.vb,h.ib)) return file.texture(d,&atlas);
+        MapModels::release(points); MapModels::release(order);
+        MapModels::release(vertices); MapModels::release(indices);
+        return SetFilePointer(file.h,at,nullptr,FILE_BEGIN)==at &&
             SUCCEEDED(d->CreateVertexBuffer(h.vb,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vertices,nullptr)) &&
             SUCCEEDED(d->CreateIndexBuffer(h.ib,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&indices,nullptr)) &&
             file.upload(vertices,h.vb) && file.upload(indices,h.ib) && file.texture(d,&atlas);
@@ -404,7 +461,7 @@ struct MapCities {
         if (count<=capacity) return true;
         const UINT n=(std::max)(count,(std::max)(4096u,capacity*2));
         IDirect3DVertexBuffer9* next=nullptr;
-        if (n>UINT_MAX/sizeof(Instance) || FAILED(d->CreateVertexBuffer(n*sizeof(Instance),
+        if (n>UINT_MAX/sizeof(Record) || FAILED(d->CreateVertexBuffer(n*sizeof(Record),
             D3DUSAGE_WRITEONLY|D3DUSAGE_DYNAMIC,0,D3DPOOL_DEFAULT,&next,nullptr))) return false;
         MapModels::release(instances);
         instances=next;
@@ -421,7 +478,7 @@ struct MapCities {
         void* dst;
         // An edit replaces all ranges. Do not wait on GPU reads of the
         // previous layout. The buffer remains untouched on camera changes.
-        if (!instances || FAILED(instances->Lock(0,total*sizeof(Instance),&dst,D3DLOCK_DISCARD))) return false;
+        if (!instances || FAILED(instances->Lock(0,total*sizeof(Record),&dst,D3DLOCK_DISCARD))) return false;
         for (auto& it:layouts) {
             Layout& city=it.second;
             city.batches.clear();
@@ -430,39 +487,123 @@ struct MapCities {
                 if (city.batches.empty() || city.batches.back().model!=p.model)
                     city.batches.push_back({p.model,at,0,0,0});
                 ++city.batches.back().count;
-                static_cast<Instance*>(dst)[at]=p.at;
+                static_cast<Record*>(dst)[at]={p.at,0,0,0};
             }
         }
         return SUCCEEDED(instances->Unlock());
     }
 
-    bool cull(const MapModels& world) {
+    // Batches for opaque lots and smoke use the same location stream. A
+    // building can occupy several slots, without duplicating its geometry.
+    static constexpr UINT classes=8;
+    struct Candidate { Layout* city; BYTE shift; };
+    std::vector<std::vector<Candidate>> spatial;
+    std::vector<Layout*> local;
+    std::vector<UINT> touched;
+    void indexCity(Layout& city,const MapModels& world) {
+        const int x=city.plot%world.w,y=city.plot/world.w;
+        const int cols=world.w/4+1;
+        for (int ay=-int((world.wrap>>1)&1);ay<=int((world.wrap>>1)&1);++ay)
+        for (int ax=-int(world.wrap&1);ax<=int(world.wrap&1);++ax) {
+            const int u=x+ax*world.w+1,v=world.h-y-ay*world.h;
+            // All 4x4 patches touching the city and its one-tile apron.
+            if (u<-1 || v<-1) continue;
+            for (int j=(std::max)(0,v-1)/4;j<=(v+1)/4 && j<=world.h/4;++j)
+            for (int i=(std::max)(0,u-1)/4;i<=(u+1)/4 && i<=world.w/4;++i)
+                spatial[j*cols+i].push_back({&city,BYTE(5+ax+3*ay)});
+        }
+    }
+    bool pack(IDirect3DDevice9* d,const MapModels& world) {
+        spatial.clear();
+        spatial.resize((world.w/4+1)*(world.h/4+1));
+        coverage.assign(world.map.size(),0);
+        touched.clear();
+        UINT ordinal=0;
+        for (auto& e:layouts) {
+            e.second.ordinal=ordinal++;
+            indexCity(e.second,world);
+        }
+        if (!points) return upload();
+        // Preserve emitter order. Bucket opaque geometry by powers of two
+        // to avoid expanding small houses to the size of a wonder.
+        auto visit=[&](Layout& city,auto emit) {
+            for (UINT pass=0;pass<2;++pass) for (const auto& p:city.pieces) {
+                const Model& m=models[p.model];
+                const UINT base=m.faces-effects[p.model];
+                UINT first=m.start+(pass ? base*3 : 0);
+                UINT remaining=3*(pass ? effects[p.model] : base);
+                while (remaining) {
+                    UINT n=(std::min)(remaining,pass ? 96u : slotCount);
+                    UINT group=classes-1;
+                    if (!pass) while (group && n<=24u<<(group-1)) --group;
+                    emit(group+pass*classes,p,first,n);
+                    first+=n; remaining-=n;
+                }
+            }
+        };
+        UINT cursor[2*classes+1]={};
+        for (auto& e:layouts) visit(e.second,[&](UINT i,const Piece&,UINT,UINT){ ++cursor[i+1]; });
+        for (UINT i=0;i<2*classes;++i) cursor[i+1]+=cursor[i];
+        const UINT count=cursor[2*classes];
+        if (!count) {
+            for (auto& e:layouts) e.second.batches.clear();
+            return true;
+        }
+        void* dst;
+        if (!reserve(d,count) || FAILED(instances->Lock(0,count*sizeof(Record),&dst,D3DLOCK_DISCARD))) return false;
+        for (auto& e:layouts) {
+            auto& b=e.second.batches;
+            b.clear();
+            UINT heads[2*classes]={};
+            visit(e.second,[&](UINT i,const Piece& p,UINT first,UINT n) {
+                const UINT index=cursor[i]++;
+                if (!heads[i]) {
+                    b.push_back({i,index,0,0,0});
+                    heads[i]=UINT(b.size());
+                }
+                ++b[heads[i]-1].count;
+                static_cast<Record*>(dst)[index]={p.at,float(models[p.model].first),float(first),float(n)};
+            });
+        }
+        return SUCCEEDED(instances->Unlock());
+    }
+    bool cull(IDirect3DDevice9* d,const MapModels& world) {
         if (!dirty && patches==world.blocks) return true;
-        if (dirty && !upload()) return false;
+        if (dirty && !pack(d,world)) return false;
         patches=world.blocks;
         draws.clear();
-        last.assign(models.size(),~0u);
-        coverage.assign(world.map.size(),0);
-        // One plot of margin for the outer lots. Keep the same wrap image
-        // as the first covering terrain patch, including across the seam.
-        for (auto p:patches) for (int dy=-1;dy<=4;++dy) for (int dx=-1;dx<=4;++dx) {
-            int x=p.x+dx,y=p.y-dy;
-            int ax=x<0 ? -1 : x>=world.w ? 1 : 0,ay=y<0 ? -1 : y>=world.h ? 1 : 0;
-            if ((ax && !(world.wrap&1)) || (ay && !(world.wrap&2))) continue;
-            x-=ax*world.w; y-=ay*world.h;
-            if (UINT(x)>=UINT(world.w) || UINT(y)>=UINT(world.h)) continue;
-            BYTE& mark=coverage[y*world.w+x];
-            if (!mark) mark=BYTE(5+ax+3*ay);
+        last.assign(points ? 2*classes : models.size(),~0u);
+        for (UINT id:touched) coverage[id]=0;
+        touched.clear();
+        local.clear();
+        const int cols=world.w/4+1;
+        for (const auto& p:patches) {
+            int x=(p.x+1)/4,y=(world.h-p.y)/4;
+            if (x<0 || x>=cols || y<0 || y>world.h/4) continue;
+            for (const Candidate& c:spatial[y*cols+x]) {
+                const UINT plot=c.city->plot;
+                if (!coverage[plot]) {
+                    coverage[plot]=c.shift;
+                    touched.push_back(plot);
+                }
+                if (c.city->listed) continue;
+                c.city->listed=true;
+                local.push_back(c.city);
+            }
         }
-        for (auto& it:layouts) {
-            int mask=coverage[it.second.plot];
-            if (!mask) continue;
-            const int ax=((mask-1)%3-1)*world.w,ay=((mask-1)/3-1)*world.h;
-            for (auto b:it.second.batches) {
+        std::sort(local.begin(),local.end(),[](Layout* a,Layout* b) {return a->ordinal<b->ordinal;});
+        for (Layout* city:local) {
+            city->listed=false;
+            int mask=coverage[city->plot]-1;
+            int ax=(mask%3-1)*world.w,ay=(mask/3-1)*world.h;
+            for (auto b:city->batches) {
                 UINT& i=last[b.model];
                 if (i!=~0u) {
                     Batch& prev=draws[i];
-                    if (prev.offsetX==ax && prev.offsetY==ay && b.first-prev.first-prev.count<=8) {
+                    // Gaps are safe only on the masked path. At the map
+                    // seam each image uses the translation of its own batch.
+                    const UINT gap=points && world.pageSide==64 && world.resident ? 32u : 0u;
+                    if (prev.offsetX==ax && prev.offsetY==ay && b.first-prev.first-prev.count<=gap) {
                         prev.count=b.first+b.count-prev.first;
                         continue;
                     }
@@ -476,7 +617,12 @@ struct MapCities {
     }
     void render(IDirect3DDevice9* d,const MapModels& world,const MapHeights& field,IDirect3DTexture9* mask,float sea) {
         if (!visible || layouts.empty() || !ready(d)) return;
-        if (!cull(world) || draws.empty()) return;
+        if (!cull(d,world) || draws.empty()) return;
+        const float info[]={points ? invRows[0] : 0.f,invRows[1],
+            world.pageSide==64 && world.resident ? float(world.w/64+1) : 0.f,float(world.visibility.size()/4)};
+        if (FAILED(d->SetVertexShaderConstantF(11,info,1))) return;
+        if (points && (!MapPass::bind(d,D3DVERTEXTEXTURESAMPLER2,points) ||
+                       !MapPass::bind(d,D3DVERTEXTEXTURESAMPLER3,order))) return;
         const float grid[]={float(world.w),float(world.h),world.scale,sea};
         const float inv[]={1.f/field.tw,1.f/field.th,world.wrap&1?1.f:0.f,world.wrap&2?1.f:0.f};
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;
@@ -517,20 +663,25 @@ struct MapCities {
             }
             int x=INT_MIN,y=INT_MIN;
             for (const Batch& b:draws) {
+                if (points && b.model/classes!=pass) { smoke=true; continue; }
                 if (b.offsetX!=x || b.offsetY!=y) {
                     x=b.offsetX; y=b.offsetY;
                     const float params[]={rows ? 1.f/rows : 0.f,float(x),float(y),time};
                     if (FAILED(d->SetVertexShaderConstantF(10,params,1))) return;
                 }
-                const Model& m=models[b.model];
-                const UINT fx=effects[b.model];
-                smoke|=fx!=0;
-                const UINT faces=pass ? fx : m.faces-fx;
-                if (!faces) continue;
-                const UINT start=m.start+(pass ? 3*(m.faces-fx) : 0);
-                if (FAILED(d->SetStreamSource(1,instances,b.first*sizeof(Instance),sizeof(Instance))) ||
+                UINT first=0,start=0,count=pass ? 96u : 24u<<(b.model%classes),faces=count/3;
+                if (!points) {
+                    const Model& m=models[b.model];
+                    const UINT fx=effects[b.model];
+                    smoke|=fx!=0;
+                    faces=pass ? fx : m.faces-fx;
+                    if (!faces) continue;
+                    first=m.first; count=m.count;
+                    start=m.start+(pass ? 3*(m.faces-fx) : 0);
+                }
+                if (FAILED(d->SetStreamSource(1,instances,b.first*sizeof(Record),sizeof(Record))) ||
                     FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|b.count)) ||
-                    FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,m.first,0,m.count,start,faces))) return;
+                    FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,first,0,count,start,faces))) return;
             }
         }
     }

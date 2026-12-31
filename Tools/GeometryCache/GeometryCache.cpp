@@ -339,7 +339,29 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapCities1(int x,int y,const Ma
     Guard guard(d->cs);
     auto& surface=d->surface;
     if (!d->ground.active || !LandscapeCache::Grid::active || d->terrain.disabled) selection=nullptr;
+    if (x==-2) surface.effects.cities.clear();
+    if (!selection && x>=0 && y>=0) surface.effects.cities.erase(y*surface.models.w+x);
     return surface.cities.select(d->actual,surface.models,x,y,selection);
+}
+
+extern "C" __declspec(dllexport) bool __cdecl C2CMapCityEffects1(
+        int x,int y,const char* const* names,UINT count,UINT* taken) {
+    Device* d=surfaceDevice;
+    if (!d || !enabled || !taken) return false;
+    Guard guard(d->cs);
+    auto& s=d->surface;
+    if (!d->ground.active || !LandscapeCache::Grid::active || d->terrain.disabled || !s.models.active ||
+        !s.cities.hasLayout(s.models,x,y)) return false;
+    return s.effects.city(d->actual,s.models,x,y,names,count,*taken);
+}
+
+extern "C" __declspec(dllexport) bool __cdecl C2CMapWall1(const UINT* edges,UINT count) {
+    Device* d=surfaceDevice;
+    if (!d || !enabled) return false;
+    Guard guard(d->cs);
+    auto& s=d->surface;
+    if (!d->ground.active || !LandscapeCache::Grid::active || d->terrain.disabled || !s.models.active) return false;
+    return s.cities.wall(d->actual,s.models,edges,count);
 }
 
 // The v2 producer publishes all revealed cities, including those that

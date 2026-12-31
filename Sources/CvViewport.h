@@ -26,6 +26,8 @@ namespace MapCityArt
 	bool persistent();
 	void reset();
 	void refresh(const CvPlot& plot);
+	void changeBorder(const CvPlot& plot);
+	void updateWalls(const CvMap& map);
 }
 
 namespace LandscapeOverlays

@@ -19223,6 +19223,91 @@ namespace MapCityArt
 	};
 	typedef bool (__cdecl *Bridge)(int, int, const Selection*);
 	static Bridge bridge = NULL;
+	typedef bool (__cdecl *Effects)(int, int, const char* const*, unsigned, unsigned*);
+	typedef bool (__cdecl *Wall)(const unsigned*, unsigned);
+	static Effects effects = NULL;
+	static Wall wall = NULL;
+	static std::map<int, std::pair<PlayerTypes,int> > seeds;
+	static bool wallsDirty = false;
+
+	static std::map<unsigned,unsigned> sidesByPlot;
+	static std::vector<const CvPlot*> changedBorders;
+
+	void changeBorder(const CvPlot& plot)
+	{
+		if (wall && !wallsDirty && !seeds.empty()) changedBorders.push_back(&plot);
+	}
+
+	static unsigned wallSides(const CvPlot& plot, TeamTypes team)
+	{
+		if (plot.isWater() || !plot.isRevealed(team, true)) return 0;
+		const PlayerTypes owner = plot.getRevealedOwner(team, true);
+		if (owner == NO_PLAYER) return 0;
+		for (std::map<int, std::pair<PlayerTypes,int> >::const_iterator it = seeds.begin(); it != seeds.end(); ++it)
+		{
+			if (it->second.first != owner || it->second.second != plot.getArea()) continue;
+			unsigned sides = 0;
+			for (int j = 0; j < 4; ++j)
+			{
+				const CvPlot* n = plotDirection(plot.getX(), plot.getY(), (DirectionTypes)(j*2));
+				if (n && !n->isWater() && n->isRevealed(team, true) && n->getRevealedOwner(team, true) != owner)
+					sides |= 1u << j;
+			}
+			return sides;
+		}
+		return 0;
+	}
+
+	// A new obstacle changes an area. Ordinary territorial edits only
+	// invalidate the changed plot and its four cardinal neighbours.
+	void updateWalls(const CvMap& map)
+	{
+		if (!wall || (!wallsDirty && changedBorders.empty())) return;
+		const TeamTypes team = GC.getGame().getActiveTeam();
+		bool publish = wallsDirty;
+		if (wallsDirty)
+		{
+			sidesByPlot.clear();
+			if (!seeds.empty() && team != NO_TEAM)
+				for (int i = 0; i < map.numPlots(); ++i)
+				{
+					const unsigned sides = wallSides(*map.plotByIndex(i), team);
+					if (sides) sidesByPlot[i] = sides;
+				}
+		}
+		else if (team != NO_TEAM)
+		{
+			for (size_t i = 0; i < changedBorders.size(); ++i)
+			{
+				const CvPlot& p = *changedBorders[i];
+				for (int j = 0; j <= 4; ++j)
+				{
+					const CvPlot* n = j == 4 ? &p : plotDirection(p.getX(), p.getY(), (DirectionTypes)(j*2));
+					if (!n) continue;
+					const unsigned index = map.plotNum(n->getX(), n->getY());
+					const unsigned sides = wallSides(*n, team);
+					if (!sides) { if (sidesByPlot.erase(index)) publish = true; }
+					else if (sidesByPlot[index] != sides) { sidesByPlot[index] = sides; publish = true; }
+				}
+			}
+		}
+		changedBorders.clear();
+		if (!publish) return;
+		std::vector<unsigned> edges;
+		for (std::map<unsigned,unsigned>::const_iterator it = sidesByPlot.begin(); it != sidesByPlot.end(); ++it)
+			edges.push_back((it->first<<4) | it->second);
+		wallsDirty = !wall(edges.empty() ? NULL : &edges[0], unsigned(edges.size()));
+	}
+
+	static void syncEffects(const CvCity& city, std::vector<const char*>& names)
+	{
+		if (!effects || names.size()>32 || gDLL->GetWorldBuilderMode()) return;
+		unsigned taken = 0;
+		if (!effects(city.getX(), city.getY(), names.empty() ? NULL : &names[0], unsigned(names.size()), &taken)) return;
+		for (unsigned i = unsigned(names.size()); i > 0; --i)
+			if (taken & (1u << (i-1))) names.erase(names.begin()+i-1);
+	}
+
 	static bool resident = false;
 	struct Residual
 	{
@@ -19236,6 +19321,10 @@ namespace MapCityArt
 	void reset()
 	{
 		residual.clear();
+		seeds.clear();
+		sidesByPlot.clear();
+		changedBorders.clear();
+		wallsDirty = false;
 		if (resident) bridge(-2, 0, NULL);
 	}
 
@@ -19244,6 +19333,8 @@ namespace MapCityArt
 #if defined(_WIN32) && defined(_M_IX86)
 		bridge = reinterpret_cast<Bridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapCities2"));
 		resident = bridge != NULL;
+		effects = resident ? reinterpret_cast<Effects>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapCityEffects1")) : NULL;
+		wall = resident ? reinterpret_cast<Wall>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapWall1")) : NULL;
 		if (!resident) bridge = reinterpret_cast<Bridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapCities1"));
 #endif
 	}
@@ -19257,6 +19348,7 @@ namespace MapCityArt
 			std::map<int, Residual>::iterator old = residual.find(i);
 			if (old == residual.end() || old->second.city != &city) return;
 			residual.erase(old);
+			if (seeds.erase(i)) wallsDirty = true;
 		}
 		bridge(city.getX(), city.getY(), NULL);
 	}
@@ -19317,12 +19409,29 @@ namespace MapCityArt
 			c->chooseMapBuildings(chosen, houses);
 			if (select(*c, chosen, houses))
 			{
+				if (wall)
+				{
+					bool obstacle = false;
+					if (c->area() && c->area()->isBorderObstacle(c->getTeam()))
+					{
+						foreach_(const BuildingTypes type, c->getHasBuildings())
+							if (GC.getBuildingInfo(type).isAreaBorderObstacle() && !c->isDisabledBuilding(type))
+							{ obstacle = true; break; }
+					}
+					if (obstacle)
+					{
+						const std::pair<PlayerTypes,int> key(c->getOwner(), c->getArea());
+						if (!seeds.count(i) || seeds[i] != key) { seeds[i] = key; wallsDirty = true; }
+					}
+					else if (seeds.erase(i)) wallsDirty = true;
+				}
 				Residual& rest = residual[i];
 				rest.city = c;
 				rest.buildings.assign(chosen.begin(), chosen.end());
 				return;
 			}
 		}
+		if (seeds.erase(i)) wallsDirty = true;
 		if (residual.erase(i)) bridge(p.getX(), p.getY(), NULL);
 	}
 
@@ -19455,6 +19564,7 @@ void CvCity::getVisibleEffects(ZoomLevelTypes eCurZoom, std::vector<const char*>
 		{
 			kEffectNames.push_back("EFFECT_CITY_BIG_BURNING_SMOKE");
 		}
+		MapCityArt::syncEffects(*this, kEffectNames);
 		return;
 	}
 
@@ -19503,6 +19613,7 @@ void CvCity::getVisibleEffects(ZoomLevelTypes eCurZoom, std::vector<const char*>
 			}
 		}
 	}
+	MapCityArt::syncEffects(*this, kEffectNames);
 }
 
 void CvCity::getCityBillboardSizeIconColors(NiColorA& kDotColor, NiColorA& kTextColor) const

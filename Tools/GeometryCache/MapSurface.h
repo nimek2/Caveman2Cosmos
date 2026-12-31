@@ -225,7 +225,7 @@ struct MapSurface {
             if (models.active) cities.render(d,models,field,texture,borders.coast.sea);
             d->SetStreamSourceFreq(0,1);
             d->SetStreamSourceFreq(1,1);
-            if (models.active && !overview) effects.render(d,models,field,texture,borders.coast.sea);
+            if (models.active && !overview) effects.render(d,models,field,texture,borders.coast.sea,cities);
         }
         // Procedural road and river fallback when the model pack is missing.
         if (ready && shared) {

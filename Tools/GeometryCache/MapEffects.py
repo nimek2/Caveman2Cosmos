@@ -12,16 +12,26 @@ from PlotParticles import descriptor
 
 def emission(ps, emitter):
     ctl = next((c for c in ps.get_controllers() if isinstance(c, N.NiPSysEmitterCtlr)), None)
-    if not ctl or not ctl.interpolator:
+    if not ctl:
         return []
     speed = ctl.interpolator
     enabled = ctl.visibility_interpolator
+    # BtS chimney smoke predates the separate rate/visibility interpolators.
+    legacy = getattr(ctl, 'data', None)
+    if not speed and not legacy:
+        return []
     freq = max(.001, abs(ctl.frequency))
     stop = ctl.stop_time
     if not 0 < stop <= 180:
         return []
-    rates = [(k.time, k.value) for k in speed.data.data.keys] if speed.data else []
-    gates = [(k.time, k.value) for k in enabled.data.data.keys] if enabled and enabled.data else []
+    if not speed:
+        rates = [(k.time, k.value) for k in legacy.float_keys.keys]
+        gates = [(k.time, k.value) for k in legacy.visibility_keys]
+        if not rates:
+            return []
+    else:
+        rates = [(k.time, k.value) for k in speed.data.data.keys] if speed.data else []
+        gates = [(k.time, k.value) for k in enabled.data.data.keys] if enabled and enabled.data else []
     # Follow the rate and visibility keys. Store birth times, never particles.
     times = sorted({ctl.start_time, stop} | {t for t,_ in rates+gates if ctl.start_time<t<stop})
     alive = []

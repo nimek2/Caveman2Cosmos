@@ -1749,6 +1749,7 @@ namespace LandscapeOverlays
 				if (oldCell != cells[i])
 				{
 					if ((oldCell ^ cells[i]) & ~255u) maskOnly = false;
+					if ((oldCell ^ cells[i]) & 0x10107fu) MapCityArt::changeBorder(plot);
 					if (first > i) first = i;
 					last = i;
 				}
@@ -1785,6 +1786,7 @@ namespace LandscapeOverlays
 		if (maskOnly && (first > last || borders(first, &cells[first], last-first+1)))
 		{
 			for (size_t i = 0; i < cityUpdates.size(); ++i) MapCityArt::refresh(*cityUpdates[i]);
+			MapCityArt::updateWalls(map);
 			return;
 		}
 		const unsigned old = layers;
@@ -1793,6 +1795,7 @@ namespace LandscapeOverlays
 		if (!layers) MapCityArt::reset();
 		else
 			for (size_t i = 0; i < cityUpdates.size(); ++i) MapCityArt::refresh(*cityUpdates[i]);
+		if (layers) MapCityArt::updateWalls(map);
 		if (artReady && (!layers || !objectArt(NULL, -1, &objects[0], objects.size())))
 			artReady = false;
 		if (old != layers || handover || ready != artReady)

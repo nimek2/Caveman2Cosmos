@@ -12,6 +12,7 @@ struct MapEffects {
     std::vector<Entry> entries;
     std::vector<Part> parts;
     std::vector<Event> events;
+    std::map<UINT,std::vector<Event>> cities;
     IDirect3DVertexBuffer9* vertices=nullptr;
     IDirect3DIndexBuffer9* indices=nullptr;
     IDirect3DVertexDeclaration9* declaration=nullptr;
@@ -25,7 +26,7 @@ struct MapEffects {
         MapModels::release(vertices); MapModels::release(indices);
         MapModels::release(tracks); MapModels::release(atlas);
         MapModels::release(declaration); MapModels::release(vs); MapModels::release(ps);
-        tags.clear(); entries.clear(); parts.clear(); events.clear();
+        tags.clear(); entries.clear(); parts.clear(); events.clear(); cities.clear();
         failed=false;
     }
     bool load(IDirect3DDevice9* d) {
@@ -75,6 +76,36 @@ struct MapEffects {
         events.push_back({it->second,x,y,z,cosf(yaw),sinf(yaw),GetTickCount()});
         return true;
     }
+    bool city(IDirect3DDevice9* d,const MapModels& world,int x,int y,const char* const* names,UINT n,UINT& taken) {
+        if (UINT(x)>=UINT(world.w) || UINT(y)>=UINT(world.h) || n>32 || (n && !names)) return false;
+        const UINT plot=y*world.w+x;
+        taken=0;
+        if (!n) { cities.erase(plot); return true; }
+        if (!ready(d)) return false;
+        std::vector<Event>& previous=cities[plot];
+        std::vector<Event> next;
+        const DWORD start=GetTickCount();
+        for (UINT j=0;j<n;++j) {
+            if (!names[j]) continue;
+            auto it=tags.find(names[j]);
+            if (it==tags.end()) continue;
+            taken|=1u<<j;
+            // Preserve the clock when the engine refreshes a billboard.
+            const UINT k=UINT(next.size());
+            if (k<previous.size() && previous[k].id==it->second) {
+                next.push_back(previous[k]);
+                continue;
+            }
+            const float angle=j*2.39996323f;
+            const float shift=j?.17f:0.f;
+            const float px=(x+.5f+shift*cosf(angle)-world.w*.5f)*world.scale;
+            const float py=(y+.5f+shift*sinf(angle)-world.h*.5f)*world.scale;
+            next.push_back({it->second,px,py,0,1,0,start});
+        }
+        if (next.empty()) cities.erase(plot);
+        else previous.swap(next);
+        return true;
+    }
     void draw(IDirect3DDevice9* d,const MapModels& world,const Entry& e,const Event& v,float age) {
         const float step=world.scale;
         float x=v.x/step+world.w*.5f,y=v.y/step+world.h*.5f;
@@ -90,14 +121,16 @@ struct MapEffects {
             d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,p.first,0,p.count,p.start,p.faces);
         }
     }
-    void render(IDirect3DDevice9* d,const MapModels& world,const MapHeights& field,IDirect3DTexture9* mask,float sea) {
-        if (events.empty()) return;
+    void render(IDirect3DDevice9* d,const MapModels& world,const MapHeights& field,IDirect3DTexture9* mask,float sea,
+                const MapCities& layouts) {
+        const bool showCities=layouts.visible && !cities.empty() && !layouts.layouts.empty();
+        if (events.empty() && !showCities) return;
         const DWORD now=GetTickCount();
         events.erase(std::remove_if(events.begin(),events.end(),[&](const Event& v) {
             const Entry& e=entries[v.id];
             return (now-v.start)*.001f*e.rate>=e.duration;
         }),events.end());
-        if (events.empty()) return;
+        if (events.empty() && !showCities) return;
         const float grid[]={float(world.w),float(world.h),world.scale,sea};
         const float inv[]={1.f/field.tw,1.f/field.th,world.wrap&1?1.f:0.f,world.wrap&2?1.f:0.f};
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;
@@ -120,6 +153,13 @@ struct MapEffects {
         for (const Event& v:events) {
             const Entry& e=entries[v.id];
             draw(d,world,e,v,(now-v.start)*.001f*e.rate);
+        }
+        if (showCities) for (const auto& city:cities) {
+            if (city.first>=layouts.coverage.size() || !layouts.coverage[city.first]) continue;
+            for (const Event& v:city.second) {
+                const Entry& e=entries[v.id];
+                draw(d,world,e,v,fmodf((now-v.start)*.001f*e.rate,e.duration));
+            }
         }
     }
 };

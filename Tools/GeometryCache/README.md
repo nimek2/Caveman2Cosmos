@@ -90,7 +90,7 @@ The `--bts` build produces `C2CMapEffects.bin` from the local XML, NIF and textu
 
 ## AMR city art
 
-Build and install `C2CMapCities.bin` alongside the other packs. Regenerate it with `--bts` after changing building art, city L-system rules, textures, controllers or emitters. CTY2 adds embedded NIF animation tracks and particle schedules to the model catalogue and compressed atlas. The bridge also reads static CTY1 packs.
+Build and install `C2CMapCities.bin` alongside the other packs. Regenerate it with `--bts` after changing building art, city L-system rules, textures, controllers or emitters. CTY2 adds embedded NIF animation tracks and particle schedules to the model catalogue and compressed atlas. CTY3 includes modular building art and the Great Wall segment and post definitions. The bridge also reads CTY1 and CTY2 packs. City smoke, flames, disease and fireworks use C2CMapEffects.bin when installed.
 
 The game DLL publishes building selections for revealed cities at handover and on changes, independently of native billboard residency. Layout depends on city coordinates, era, style, selection and nearby water. It uses no simulation RNG. The bridge keeps the lot descriptions and packs instances in model order into a shared GPU buffer after edits. A full replacement uses D3DLOCK_DISCARD to avoid waiting for the preceding draw. Moving the camera only selects draw ranges. The vertex shaders apply terrain heights, pose tracks and wrap translations. A separate pass draws particles with depth testing and no depth writes.
 

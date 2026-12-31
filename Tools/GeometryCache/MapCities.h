@@ -5,11 +5,12 @@
 #include "citiesPS.h"
 #include "cityFxVS.h"
 
-// One catalogue per device. The engine owns selection, interaction, dynamic
-// props and billboards. The bridge consumes a selection synchronously.
+// One catalogue per device. The engine owns interaction and billboards. The bridge consumes a selection synchronously.
 struct MapCities {
     struct Building { const char *rule,*path; float scale; unsigned drawn; };
     struct Selection { int owner,id,houses; const char *era,*style; Building* items; unsigned count; };
+    struct WallArt { UINT segment,post; float scale,tower,length; } wallArt={};
+    std::vector<UINT> wallEdges;
     struct Model { char path[244]; UINT first,count,start,faces; };
     struct Rule {
         char name[64],eras[256],styles[384];
@@ -52,6 +53,7 @@ struct MapCities {
         MapModels::release(instances);
         capacity=total=0;
         layouts.clear();
+        wallEdges.clear();
         draws.clear();
         dirty=true;
     }
@@ -76,7 +78,7 @@ struct MapCities {
     bool load(IDirect3DDevice9* d) {
         MapModels::File file;
         struct { UINT magic,n,r,vb,ib; } h;
-        if (!file.open(L"C2CMapCities.bin") || !file.read(&h,sizeof(h)) || (h.magic!=0x31595443 && h.magic!=0x32595443) ||
+        if (!file.open(L"C2CMapCities.bin") || !file.read(&h,sizeof(h)) || (h.magic!=0x31595443 && h.magic!=0x32595443 && h.magic!=0x33595443) ||
             !h.n || !h.r || h.n>8192 || h.r>8192 || !h.vb || !h.ib || h.vb%24 || h.ib%6 ||
             h.vb>64*1024*1024 || h.ib>64*1024*1024) return false;
         models.resize(h.n+1);
@@ -84,9 +86,12 @@ struct MapCities {
         if (!file.read(&models[1],h.n*sizeof(Model)) || !file.read(rules.data(),h.r*sizeof(Rule))) return false;
         effects.assign(h.n+1,0);
         rows=0;
-        if (h.magic==0x32595443) {
+        wallArt={};
+        if (h.magic!=0x31595443) {
             D3DCAPS9 caps;
             if (!file.read(&rows,4) || rows>2048 || !file.read(&effects[1],h.n*4) ||
+                (h.magic==0x33595443 && (!file.read(&wallArt,sizeof(wallArt)) ||
+                  wallArt.segment>h.n || wallArt.post>h.n)) ||
                 (rows && (FAILED(d->GetDeviceCaps(&caps)) || !MapHeights::supported(d,caps,D3DFMT_A16B16G16R16F))) ||
                 (rows && !MapModels::ObjectArt::palette(d,file,rows,tracks,256)) ||
                 FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(cityFxVS),&emitter))) return false;
@@ -252,9 +257,16 @@ struct MapCities {
         std::vector<UINT> walls;
         for (UINT i=0;i<s.count;++i) {
             const Building& b=s.items[i];
-            if (!b.rule || !*b.rule) continue;
-            auto it=choices.find(b.rule);
-            if (it==choices.end()) continue;
+            const bool empty=!b.path || !*b.path || !_stricmp(b.path,"art/empty.nif") || !_stricmp(b.path,"art\\empty.nif");
+            const auto it=choices.find(b.rule && *b.rule ? b.rule : "-");
+            if (it==choices.end()) {
+                // Some modular art has a NIF but no custom L-system rule.
+                Rule lot={};
+                lot.w=lot.h=2;
+                lot.scale=1;
+                dst.taken[i]=empty || lots.place(lot,lookup(b.path),b.scale);
+                continue;
+            }
             for (auto j=it->second.rbegin();j!=it->second.rend();++j) {
                 const Rule& r=rules[*j];
                 if (!allows(r.eras,s.era,"ERA_ALL") || !allows(r.styles,s.style,"ARTSTYLE_ALL")) continue;
@@ -263,7 +275,22 @@ struct MapCities {
                     if (!wall || !strcmp(b.rule,"LSYSTEM_HIGH_WALLS")) wall=&r;
                     walls.push_back(i);
                 } else if (r.water==3) dst.taken[i]=1;
-                else dst.taken[i]=lots.place(r,r.model?r.model:lookup(b.path),b.scale);
+                else if (!r.model && empty) dst.taken[i]=1;
+                else {
+                    const UINT model=r.model?r.model:lookup(b.path);
+                    dst.taken[i]=lots.place(r,model,b.scale);
+                    // Large cities and narrow coasts can leave fragmented
+                    // lots. Fit only on unused land and scale to that lot.
+                    if (model && !dst.taken[i] && !r.water) {
+                        Rule smaller=r;
+                        while (!dst.taken[i] && (smaller.w>1 || smaller.h>1)) {
+                            if (smaller.w>1) --smaller.w;
+                            if (smaller.h>1) --smaller.h;
+                            const float fit=(std::min)(float(smaller.w)/r.w,float(smaller.h)/r.h);
+                            dst.taken[i]=lots.place(smaller,model,b.scale*fit);
+                        }
+                    }
+                }
                 break;
             }
         }
@@ -274,14 +301,68 @@ struct MapCities {
         if (wall && lots.walls(*wall)) for (UINT i:walls) dst.taken[i]=1;
         return !dst.pieces.empty();
     }
+    static UINT layoutKey(const MapModels& world,int x,int y) {
+        UINT region=(y/16)*((world.w+15)/16)+x/16;
+        return region*256+(y%16)*16+x%16;
+    }
+    bool hasLayout(const MapModels& world,int x,int y) const {
+        return UINT(x)<UINT(world.w) && UINT(y)<UINT(world.h) && layouts.count(layoutKey(world,x,y))!=0;
+    }
+    // The wall shares the city's instancing, height sampling and wrap culling.
+    // Keep each strip on its own land plot, even across the map seam.
+    bool wall(IDirect3DDevice9* d,const MapModels& world,const UINT* edges,UINT count) {
+        if (count>world.map.size() || (count && !edges)) return false;
+        if (count==wallEdges.size() && (!count || !memcmp(edges,wallEdges.data(),count*sizeof(UINT)))) return true;
+        if (!ready(d) || !wallArt.segment || !wallArt.post || !(wallArt.scale>0 && wallArt.tower>0 &&
+            wallArt.length>0 && world.scale>0)) return true;
+        const int n=int(roundf(world.scale/(wallArt.length*wallArt.scale)));
+        if (n>64) return true;
+        const int steps=(std::max)(1,n);
+        const UINT base=0x80000000u;
+        UINT required=total;
+        for (auto it=layouts.lower_bound(base);it!=layouts.end();++it) required-=UINT(it->second.pieces.size());
+        for (UINT i=0;i<count;++i) {
+            if ((edges[i]>>4)>=world.map.size()) return false;
+            for (int j=0;j<4;++j) if (edges[i]&(1u<<j)) required+=steps+2;
+        }
+        if (!reserve(d,required)) return false;
+        auto at=layouts.lower_bound(base);
+        for (auto it=at;it!=layouts.end();++it) total-=UINT(it->second.pieces.size());
+        layouts.erase(at,layouts.end());
+        wallEdges.clear();
+        if (count) wallEdges.assign(edges,edges+count);
+        dirty=true;
+        std::map<UINT,bool> corners;
+        for (UINT edge:wallEdges) {
+            const UINT plot=edge>>4;
+            Layout& l=layouts[base|plot];
+            l.plot=plot;
+            const int x=plot%world.w,y=plot/world.w;
+            for (int j=0;j<4;++j) if (edge&(1u<<j)) {
+                const int a=x+(j==1),b=y+(j==0),dx=1-(j&1),dy=j&1;
+                const float step=1.f/steps,scale=step/wallArt.length;
+                for (int k=0;k<steps;++k) {
+                    const float t=(k+.5f)*step;
+                    l.pieces.push_back({wallArt.segment,{a+t*dx,b+t*dy,dx*scale,dy*scale,x+.5f,y+.5f,0}});
+                }
+                for (int k=0;k<2;++k) {
+                    const int u=a+dx*k,v=b+dy*k;
+                    const int cx=(world.wrap&1) ? u%world.w : u,cy=(world.wrap&2) ? v%world.h : v;
+                    if (!corners.emplace(cy*(world.w+1)+cx,true).second) continue;
+                    l.pieces.push_back({wallArt.post,{float(u),float(v),wallArt.tower/world.scale,0,x+.5f,y+.5f,0}});
+                }
+            }
+            total+=UINT(l.pieces.size());
+        }
+        return true;
+    }
     bool select(IDirect3DDevice9* d,const MapModels& world,int x,int y,const Selection* s) {
         if (x==-2) { reset(); return true; }
         if (x==-1) { visible=y!=0; return true; }
         if (x<0 || y<0 || x>=world.w || y>=world.h) return false;
         // Keep neighbouring cities adjacent within a model even when a
         // row of the map is much wider than the visible area.
-        UINT region=(y/16)*((world.w+15)/16)+x/16;
-        UINT index=region*256+(y%16)*16+x%16;
+        const UINT index=layoutKey(world,x,y);
         auto it=layouts.find(index);
         if (!s || !world.active || !ready(d)) {
             if (it!=layouts.end()) {

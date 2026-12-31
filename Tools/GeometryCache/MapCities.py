@@ -68,6 +68,14 @@ class Catalog:
         return len(self.models)
 
 
+def wall_art(mod):
+    xml = ET.parse(mod/'XML/Art/CIV4ArtDefines_Misc.xml')
+    for item in xml.findall('.//{*}MiscArtInfo'):
+        name = item.findtext('{*}Type')
+        if name in ('ART_GREAT_WALL_POST', 'ART_GREAT_WALL_SEGMENT'):
+            yield name, key(item.findtext('{*}Path')), float(item.findtext('{*}fScale', '1'))
+
+
 def city_paths(mod):
     # Match the same named house parts, posts and wall spans used by Layout.
     xml = ET.parse(mod/'XML/Buildings/CIV4CityLSystem.xml')
@@ -85,8 +93,13 @@ def city_paths(mod):
                 elif field in ('szPostArtFile', 'szWallArtFile'):
                     for span in ('01', '02', '04'):
                         walls[key(value.replace('%1', span))] = int(span) if field == 'szWallArtFile' else 0
-    for item in ET.parse(mod/'XML/Art/CIV4ArtDefines_Building.xml').findall('.//{*}BuildingArtInfo'):
-        buildings.add(key(item.findtext('{*}NIF', '')))
+    files = [mod/'XML/Art/CIV4ArtDefines_Building.xml', *sorted((mod/'Modules').rglob('*ArtDefines_Building.xml'))]
+    for xml_file in files:
+        for item in ET.parse(xml_file).findall('.//{*}BuildingArtInfo'):
+            buildings.add(key(item.findtext('{*}NIF', '') or ''))
+    for _, path, _ in wall_art(mod):
+        if path not in buildings:
+            yield path, set(), None
     for path in sorted(houses):
         yield path, houses[path], None
     for path in sorted(walls):
@@ -241,15 +254,28 @@ def compile_cities(bts, mod, output):
     art = Catalog(Assets(bts, mod))
     cities(art, mod)
     lots = list(rules(art, mod))
+    wall = {}
+    for name, path, scale in wall_art(mod):
+        if path in art.paths:
+            wall[name] = (art.paths[path], scale)
+    segment, length_scale = wall.get('ART_GREAT_WALL_SEGMENT', (0, 0.))
+    post, post_scale = wall.get('ART_GREAT_WALL_POST', (0, 0.))
+    length = 0.
+    if segment:
+        first, count, _, _ = art.models[segment-1]
+        coords = np.frombuffer(art.vertices, dtype='<f4', count=count*6, offset=first*24).reshape(-1, 6)
+        length = max(np.ptp(coords[:, 0]), np.ptp(coords[:, 1]))
+        del coords
     if not lots or not art.models:
         raise ValueError('No city art')
     with output.open('wb') as f:
-        f.write(struct.pack('<4s4I', b'CTY2', len(art.models), len(lots), len(art.vertices), len(art.indices)))
+        f.write(struct.pack('<4s4I', b'CTY3', len(art.models), len(lots), len(art.vertices), len(art.indices)))
         for name, model in art.paths.items():
             f.write(struct.pack('<244s4I', name.encode('latin1'), *art.models[model-1]))
         f.writelines(lots)
         f.write(struct.pack('<I', len(art.tracks)))
         f.write(struct.pack('<%dI' % len(art.effects), *art.effects))
+        f.write(struct.pack('<2I3f', segment, post, length_scale, post_scale, length))
         f.writelines(art.tracks)
         f.write(art.vertices)
         f.write(art.indices)

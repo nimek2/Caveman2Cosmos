@@ -37,6 +37,8 @@ void CvEventReporter::resetStatistics()
 //
 bool CvEventReporter::mouseEvent(int evt, int iCursorX, int iCursorY, bool bInterfaceConsumed)
 {
+	// A ray through the flat camera would issue orders on the wrong plot.
+	if (!bInterfaceConsumed && CvViewport::isTerrainGlobe() && evt >= 1 && evt <= 3) return true;
 	return m_kPythonEventMgr.reportMouseEvent(evt, iCursorX, iCursorY, bInterfaceConsumed);
 }
 

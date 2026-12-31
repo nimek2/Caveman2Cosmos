@@ -1369,6 +1369,11 @@ namespace LandscapeOverlays
 #endif
 	typedef void (__cdecl *FogBridge)(bool);
 	static FogBridge plotFog = NULL;
+	// 0 = native, 1 = the terrain bridge owns zoom, 2 = drawing its globe.
+	typedef unsigned (__cdecl *GlobeBridge)(int, float);
+	static GlobeBridge terrainGlobe = NULL;
+	static unsigned globeState = 0;
+	static float returnZoom = .3f;
 	typedef bool (__cdecl *ViewBridge)(int, int, float*);
 	static ViewBridge terrainView = NULL;
 	static CvPlotPaging::TerrainView measured;
@@ -1892,6 +1897,9 @@ namespace LandscapeOverlays
 		MapUnits::reset();
 		clearSavedModels();
 		MapCityArt::reset();
+		if (terrainGlobe) terrainGlobe(0, 0);
+		globeState = 0;
+		returnZoom = .3f;
 		if (plotFog) plotFog(false);
 		MapCityArt::display(false);
 		if (layers && upload) upload(0, 0, 0, 0, NULL);
@@ -2160,6 +2168,7 @@ namespace LandscapeOverlays
 			HMODULE bridge = GetModuleHandleA("d3d9.dll");
 			borders = reinterpret_cast<BorderBridge>(GetProcAddress(bridge, "C2CMapBorders2"));
 			allViewBorders = borders != NULL;
+			if (allViewBorders) terrainGlobe = reinterpret_cast<GlobeBridge>(GetProcAddress(bridge, "C2CMapGlobe1"));
 			if (!borders) borders = reinterpret_cast<BorderBridge>(GetProcAddress(bridge, "C2CMapBorders1"));
 		}
 #endif
@@ -2231,9 +2240,28 @@ namespace LandscapeOverlays
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
 		updateBorders(!all && !globe);
+		if (terrainGlobe)
+		{
+			// A rolling window does not contain the whole planet. Only claim a
+			// complete world, with the active team's mask and palette ready.
+			int mode = 0;
+			if (!all && gpuBorders && view->getGridWidth() == map.getGridWidth()
+				&& view->getGridHeight() == map.getGridHeight() && !gDLL->getInterfaceIFace()->isCityScreenUp())
+			{
+				bool stars, round;
+				GC.getGame().getGlobeviewConfigurationParameters(surfaceTeam, stars, round);
+				mode = round && map.isWrapX() ? 2 : 1;
+			}
+			globeState = terrainGlobe(mode, GC.getFIELD_OF_VIEW());
+		}
+		// The custom globe bypasses the entire world draw. Keep incremental
+		// unit updates running without suspending or rebuilding formations.
 		if (unitRenderer) MapUnits::update(map, !all, globe);
 		if (unitRenderer) MapFlags::sync(map, !all, !globe && !CvPlotPaging::landmarksOnly()
 			&& !gDLL->getInterfaceIFace()->isBareMapMode());
+		// Keep the resident window intact. No city billboard, sign or model
+		// pass is needed for the terrain renderer's own overview.
+		if (CvViewport::isTerrainGlobe()) return;
 		if (all) MapCityArt::display(false);
 		// Special views, fading exploration and the city screen can deliberately
 		// shade a visible plot differently from the active team visibility.
@@ -2407,6 +2435,29 @@ namespace LandscapeOverlays
 	}
 }
 
+bool CvViewport::isTerrainGlobe()
+{
+	return LandscapeOverlays::globeState == 2;
+}
+
+bool CvViewport::toggleTerrainGlobe()
+{
+	using namespace LandscapeOverlays;
+	if (!globeState) return false;
+	if (isTerrainGlobe())
+	{
+		gDLL->getEngineIFace()->SetCameraZoom(returnZoom);
+	}
+	else
+	{
+		long zoom = -1;
+		if (Cy::call_optional("CvAppInterface", "getGlobeCameraZoom", zoom) && zoom >= 0 && zoom < 1000)
+			returnZoom = zoom * .001f;
+		gDLL->getEngineIFace()->SetCameraZoom(1.f);
+	}
+	return true;
+}
+
 bool CvViewport::isRollingCameraZoomLimited()
 {
 	return RollingCameraScroll::isZoomLimited();
@@ -2417,6 +2468,7 @@ void CvViewport::updateRollingFrame()
 	if (WorldTurn::pending() || SceneRedraw::state.active) return;
 	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && !Win32::isRenderWindowReady()) return;
 	LandscapeOverlays::update();
+	if (isTerrainGlobe()) return;
 	LandscapeOverlays::loadModels();
 	LandscapeOverlays::releaseUnits();
 	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())

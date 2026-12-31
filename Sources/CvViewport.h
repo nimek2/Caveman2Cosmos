@@ -137,6 +137,8 @@ public:
 	bool canQueueUnitCycle() const;
 	void queueUnitCycle();
 	static bool isRollingCameraZoomLimited();
+	static bool isTerrainGlobe();
+	static bool toggleTerrainGlobe();
 	bool hasPendingMinimapNavigation() const { return m_minimapNavigation || m_pendingMinimapX >= 0; }
 	bool isMinimapBrowsing() const { return m_minimapBrowsing; }
 	// Safety net: minimap browsing is meant to be a short, explicit detour, not a

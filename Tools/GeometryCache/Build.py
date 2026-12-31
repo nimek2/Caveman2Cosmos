@@ -66,7 +66,7 @@ def main():
         compile_cities(a.bts, mod, out/'C2CMapCities.bin')
         compile_effects(a.bts, mod, out/'C2CMapEffects.bin')
         compile_flags(a.bts, mod, out/'C2CMapFlags.bin')
-    for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('vs_3_0','spansVS'),('ps_3_0','modelsPS'),('ps_3_0','networkPS'),
+    for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('vs_3_0','spansVS'),('ps_3_0','modelsPS'),('ps_3_0','networkPS'),('ps_3_0','grovePS'),
                         ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS'),
                         ('vs_3_0','flagsVS'),('ps_3_0','flagsPS'),
                         ('vs_3_0','flagsNativeVS'),('ps_3_0','flagsNativePS'),
@@ -83,7 +83,7 @@ def main():
             defines+=['/D','NATIVE_GROUND=1']
         subprocess.run([str(fxc),'/nologo','/O3','/T',target,'/E','main','/Vn',name,
                         '/Fh',str(out/(name+'.h'))]+defines+[str(kit/shader)],check=True)
-    objects=('treeVS','resourceVS','animalVS','objectPS')
+    objects=('groveVS','treeVS','resourceVS','animalVS','objectPS')
     for name in objects+('unitVS','unitPS','unitMarkVS','unitMarkPS','unitRingVS','unitRingPS','unitFxVS','unitFxPS','cityFxVS','improvementVS','wonderVS','machineVS','cropVS','emitterVS','improvementPS'):
         shader='MapUnits.hlsl' if name.startswith('unit') else 'MapCities.hlsl' if name == 'cityFxVS' else 'MapObjects.hlsl' if name in objects else 'MapImprovements.hlsl'
         vertex=name.endswith('VS')

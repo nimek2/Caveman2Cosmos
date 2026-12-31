@@ -5,6 +5,8 @@
 #include "networkPS.h"
 #include "MapPass.h"
 #include "treeVS.h"
+#include "groveVS.h"
+#include "grovePS.h"
 #include "animalVS.h"
 #include "resourceVS.h"
 #include "objectPS.h"
@@ -499,6 +501,7 @@ struct MapModels {
 
     void invalidate(int x,int y) {
         // Road junctions and river arms use the eight adjacent plots.
+        objects.grove.dirty=true;
         const int radius=1;
         for (auto& entry:pages) {
             Page& page=entry.second;
@@ -525,6 +528,7 @@ struct MapModels {
         const UINT key=y*w+x;
         if (corner<0) return map[key];
         const DWORD value=objects.cells[key];
+        if (objects.grove.active) return value&0x1fffffu;
         return (value&0x1fffffu) | ((value&(1u<<20)) ? improvements.clearance(key,corner)<<21 : 0);
     }
     void emit(Builder& build,UINT id,Instance p,UINT octant,UINT bank=0) const {
@@ -648,6 +652,32 @@ struct MapModels {
         return packed;
     }
 
+    // Refresh the plot input only on edits, never on a camera move.
+    bool resolveObjects(IDirect3DDevice9* d) {
+        auto& a=objects;
+        auto& g=a.grove;
+        if (!g.active || !g.dirty || a.cells.empty()) return true;
+        const UINT n=a.bonusCuts.size();
+        if (!g.markers && !MapPass::fill(d,g.markers,n,1,[&](MapPass::Texel* row,UINT) {
+            for (UINT i=0;i<n;++i) {
+                auto m=a.bonusCuts[i].code;
+                row[i]={float(m[0]),float(m[1]),float(m[2]),float(m[3])};
+            }
+        })) return false;
+        if (!MapPass::fill(d,g.input,w,h,[&](MapPass::Texel* row,UINT y) {
+            for (UINT x=0;x<UINT(w);++x) {
+                const UINT key=y*w+x,data=a.cells[key];
+                UINT radii=0;
+                if (data&(1u<<20)) for (UINT i=0;i<4;++i) radii|=improvements.clearance(key,i)<<(6*i);
+                const UINT seed=x*73856093u ^ y*19349663u;
+                row[x]={float(data&255),float((data>>8)&4095),float(radii),float((seed^(seed>>16))%24)};
+            }
+        })) return false;
+        const float args[]={1.f/w,1.f/h,float(a.ice),1.f/n};
+        if (!MapPass::run(d,g.resolved,w,h,g.ps,args,1,{g.input,a.network,g.markers},wrap)) return false;
+        g.dirty=false;
+        return true;
+    }
     bool uploadNetwork(IDirect3DDevice9* d) {
         if (!objects.network && FAILED(d->CreateTexture(w,h,1,D3DUSAGE_DYNAMIC,D3DFMT_R32F,
                 D3DPOOL_DEFAULT,&objects.network,nullptr))) return false;
@@ -765,8 +795,14 @@ struct MapModels {
 
     void selectDraws() {
         objects.visible.clear();
-        if (objects.active) for (UINT i=0;i<objects.draws.size();++i)
-            if (!buckets[objects.offset+objects.draws[i].model].empty()) objects.visible.push_back(i);
+        auto& g=objects.grove;
+        g.visible.clear();
+        if (g.active) for (UINT i=0;i<g.passes.size();++i)
+            if (!buckets[objects.offset+g.passes[i].model].empty()) g.visible.push_back(i);
+        if (objects.active) for (UINT i=0;i<objects.draws.size();++i) {
+            const auto& part=objects.draws[i];
+            if ((part.stream || !g.active) && !buckets[objects.offset+part.model].empty()) objects.visible.push_back(i);
+        }
         if (improvements.active) improvements.prepare(buckets);
     }
 
@@ -798,6 +834,12 @@ struct MapModels {
             }
             if (!network.active && objects.active && !uploadNetwork(d)) objects.lost();
             networkDirty=false;
+            objects.grove.dirty=true;
+        }
+        if (!resolveObjects(d)) {
+            objects.grove.lost();
+            for (auto& p:pages) p.second.dirty=true;
+            previous.clear();
         }
         if (blocks.empty()) return true;
         if (!overview) return prepare(d) && drawBatch(d,field);

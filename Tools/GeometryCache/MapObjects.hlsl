@@ -72,6 +72,26 @@ Varying treeVS(float4 v : POSITION, float2 uv : TEXCOORD0, float4 placement : TE
     return o;
 }
 
+float4 meshLayout : register(c11);
+float4 fetch(float i) {
+    return tex2Dlod(poses,float4((float2(fmod(i,1024),floor(i/1024))+.5)*float2(1./1024,meshLayout.y),0,0));
+}
+Varying groveVS(float index:POSITION,float4 site:TEXCOORD1) {
+    Varying hidden=(Varying)0;
+    hidden.position=float4(0,0,-1,1);
+    float4 q=tex2Dlod(network,float4((site.xy+float2(-.5,.5))/grid.xy,0,0));
+    float pair=site.z>1 ? q.z : q.y;
+    float id=site.z==0 || site.z==2 ? fmod(pair,4096) : floor(pair/4096);
+    float4 shape=fetch(meshLayout.x+id-1);
+    if (!id || index>=shape.y) return hidden;
+    float k=shape.x+index;
+    float4 tri=fetch(floor(k/4));
+    k=fmod(k,4);
+    float address=shape.z+2*dot(tri,float4(k==0,k==1,k==2,k==3));
+    float4 v=fetch(address),extra=fetch(address+1);
+    return treeVS(v,extra.zw,float4(site.xy,q.w,15),extra.xy);
+}
+
 float3 posed(float4 v,float frame,float row) {
     float2 p=float2((frame*3+.5)/192,row);
     float4 a=tex2Dlod(poses,float4(p,0,0));
@@ -106,7 +126,22 @@ Varying resource(float4 v,float2 uv,float4 placement,bool rigid) {
     return o;
 }
 
+void bonusPlacement(inout float4 site,out float worked) {
+    // Negative scale denotes a dynamic resource. Use the map for the
+    // worked clip, phase and city offset, independently of the camera.
+    float4 a=tex2Dlod(footprints,float4(site.xy/grid.xy,0,0));
+    float city=fmod(floor(a.y/1024),2);
+    float improved=fmod(floor(a.y/256),2);
+    worked=improved*fmod(floor(a.y/512),2);
+    float2 cell=floor(site.xy);
+    site.xy+=city*float2(.31,-.3);
+    site.z=1-.65*city;
+    site.w=frac(dot(cell,float2(37,71))/128);
+}
+
 Varying resourceVS(float4 v : POSITION,float2 uv : TEXCOORD0,float4 placement : TEXCOORD1) {
+    float worked;
+    if (placement.z<0) bonusPlacement(placement,worked);
     return resource(v,uv,placement,false);
 }
 
@@ -115,6 +150,7 @@ Varying resourceVS(float4 v : POSITION,float2 uv : TEXCOORD0,float4 placement : 
 Varying animalVS(float4 v : POSITION,float2 uv : TEXCOORD0,float4 placement : TEXCOORD1,
                  float worked : TEXCOORD2,float4 bones : TEXCOORD3,
                  float4 weights : TEXCOORD4,float4 rates : TEXCOORD5) {
+    if (placement.z<0) bonusPlacement(placement,worked);
     float frame=frac(poseTime.y*lerp(rates.x,rates.y,worked)/64+placement.w)*64;
     float next=floor(frame)==63 ? 0 : floor(frame)+1;
     if (weights.x>0) {

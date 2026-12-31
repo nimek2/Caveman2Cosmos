@@ -24,7 +24,9 @@ struct ObjectArt {
     IDirect3DTexture9 *cuts=nullptr,*network=nullptr;
     bool active=false,attempted=false;
 
+#include "MapGrove.h"
     void lost() {
+        grove.lost();
         active=false;
         for (UINT i=0;i<3;++i) { release(vb[i]); release(decl[i]); release(vertex[i]); }
         release(pixel); release(ib); release(poses); release(cuts); release(network);
@@ -97,6 +99,7 @@ struct ObjectArt {
         };
         const D3DVERTEXELEMENT9* layouts[]={tree,resource,animal};
         const BYTE* shaders[]={treeVS,resourceVS,animalVS};
+        const DWORD start=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
         for (UINT i=0;i<3;++i) {
             if (!h.points[i] || h.points[i]>1048576) return false;
             const UINT bytes=h.points[i]*stride[i];
@@ -105,6 +108,7 @@ struct ObjectArt {
                 FAILED(d->CreateVertexBuffer(bytes,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vb[i],nullptr)) ||
                 !file.upload(vb[i],bytes)) return false;
         }
+        const DWORD indices=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
         if (FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(objectPS),&pixel)) ||
             FAILED(d->CreateIndexBuffer(h.indices*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr)) ||
             !file.upload(ib,h.indices*2)) return false;
@@ -123,6 +127,9 @@ struct ObjectArt {
             bonusCuts[2*id].add(markers,id);
             bonusCuts[2*id+1].add(markers,id,.31f,-.30f,0,.35f);
         }
+        if (SetFilePointer(file.h,start,nullptr,FILE_BEGIN)==start)
+            grove.active=grove.open(d,*this,file,h.points[0],h.indices,indices);
+        if (!grove.active) grove.lost();
         return true;
     }
 
@@ -143,8 +150,23 @@ struct ObjectArt {
         if (id && id<=bonuses) {
             const UINT state=(q[0]&65536) ? ((q[0]&131072) ? 2 : 1) : 0;
             const bool city=(q[0]&262144)!=0;
-            build.add(offset+groups*15+3*(id-1)+state,{x+(city?.81f:.5f),y+(city?.20f:.5f),city?.35f:1.f,
+            if (grove.active)
+                build.add(offset+groups*15+3*(id-1)+state,{x+.5f,y+.5f,-1,0,0});
+            else
+                build.add(offset+groups*15+3*(id-1)+state,{x+(city?.81f:.5f),y+(city?.20f:.5f),city?.35f:1.f,
                             float((UINT(x)*37+UINT(y)*71)&127)/128,state==2?1.f:0.f});
+        }
+        // Each distinct species needs one material stream. The shader
+        // decides which of the connected meshes that stream will fetch.
+        if (grove.active) {
+            for (UINT i=0;i<4;++i) {
+                const UINT type=q[i]&255;
+                if (!type || type>groups) continue;
+                UINT j=0;
+                while (j<i && (q[j]&255)!=type) ++j;
+                if (j==i) build.add(offset+type-1,{x+1.f,float(y),float(i),0,0});
+            }
+            return;
         }
         // A shared corner may contain up to four different tree varieties.
         // Each gets exactly the NIF matching its NW, NE, SE, SW quadrants.
@@ -195,11 +217,11 @@ struct ObjectArt {
     }
 
     bool draw(IDirect3DDevice9* d,const std::vector<Bucket>& buckets,int wrap) {
-        if (visible.empty()) return true;
+        if (visible.empty() && grove.visible.empty()) return true;
         const DWORD sampler=D3DVERTEXTEXTURESAMPLER1;
         const float poseTime[]={1.f/rows,(GetTickCount()%64000)*.001f,1.f/(64*((networkModels+16)/16)),sea};
         if (FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER2,cuts)) ||
-            FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER3,network)) ||
+            FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER3,grove.active ? grove.resolved : network)) ||
             FAILED(d->SetTexture(sampler,poses)) || FAILED(d->SetVertexShaderConstantF(10,poseTime,1)) ||
             FAILED(d->SetIndices(ib)) || FAILED(d->SetPixelShader(pixel))) return false;
         for (DWORD s=sampler;s<=D3DVERTEXTEXTURESAMPLER3;++s) {
@@ -212,6 +234,10 @@ struct ObjectArt {
             d->SetSamplerState(s,D3DSAMP_BORDERCOLOR,0);
         }
         d->SetRenderState(D3DRS_DEPTHBIAS,0);
+        if (grove.active) {
+            if (!grove.draw(d,*this,buckets) || FAILED(d->SetTexture(sampler,poses)) ||
+                FAILED(d->SetIndices(ib)) || !MapPass::bind(d,D3DVERTEXTEXTURESAMPLER2,grove.input,wrap)) return false;
+        }
         UINT stream=~0u,tex=~0u,material=~0u;
         for (UINT i:visible) {
             const Draw& part=draws[i];

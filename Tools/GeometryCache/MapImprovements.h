@@ -184,12 +184,17 @@ struct Improvements {
     }
 
     UINT feature(const char* tag,int variety) const {
-        if (!active) return 0;
-        char name[96];
-        if (_snprintf_s(name,sizeof(name),_TRUNCATE,"@feature:%d:%s",variety,tag)<0) return 0;
+        if (!active || unsigned(variety)>=16) return 0;
+        // The DLL publishes 16 XML varieties. Avoid the x86 variadic CRT here.
+        char prefix[]="@feature:00:";
+        size_t length=sizeof("@feature:")-1;
+        if (variety>=10) prefix[length++]='1';
+        prefix[length++]=char('0'+variety%10);
+        prefix[length++]=':';
         for (UINT i=0;i<features.size();++i) {
             const char* entry=models[features[i]].tag;
-            if (!strcmp(name,entry) || (!variety && !strncmp(entry,"@wonder:",8) && !strcmp(entry+8,tag))) return i+1;
+            if ((!strncmp(entry,prefix,length) && !strcmp(entry+length,tag))
+                || (!variety && !strncmp(entry,"@wonder:",8) && !strcmp(entry+8,tag))) return i+1;
         }
         return 0;
     }

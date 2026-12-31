@@ -9290,7 +9290,7 @@ bool CvUnit::bombard()
 			return false;
 		}
 
-		MapUnits::Results results(*this);
+		MapUnits::Results results(*this, MISSION_BOMBARD);
 		int iBombardModifier = 0;
 		// Super Forts begin *bombard* *text*
 		if(pBombardCity != NULL)
@@ -28767,7 +28767,7 @@ bool CvUnit::bombardRanged(int iX, int iY, bool sAttack)
 	{
 		return false;
 	}
-	MapUnits::Results results(*this);
+	MapUnits::Results results(*this, MISSION_BOMBARD);
 	CvWString szBuffer;
 
 	CvUnit* pLoopUnit = NULL;
@@ -28952,7 +28952,6 @@ void CvUnit::doOpportunityFire()
 	int ipDefenderStr = 0;
 	CvPlot* pAttackPlot = NULL;
 	CvUnit* pDefender = NULL;
-	CvWString szBuffer;
 	CvUnit* pBestUnit;
 
 	if (!GC.isDCM_OPP_FIRE() || getBombardRate() <= 0 || getDCMBombRange() <= 0)
@@ -28992,7 +28991,7 @@ void CvUnit::doOpportunityFire()
 		}
 		if (pDefender != NULL)
 		{
-			MapUnits::Results results(*this);
+			MapUnits::Results results(*this, MISSION_BOMBARD);
 			iUnitDamage = (GC.getGame().getSorenRandNum(getBombardRate(), "Bombard damage") * 5);
 			pDefender->changeDamage(iUnitDamage, getOwner());
 			//TB Combat Mod begin
@@ -29002,11 +29001,10 @@ void CvUnit::doOpportunityFire()
 			}
 			//TB Combat Mod end
 
+			if (!results.deferFire())
 			{
-				szBuffer = worldTurnText("TXT_KEY_MISC_YOU_OPP_FIRE", getNameKey(), pDefender->getNameKey());
-				AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_OUR_WITHDRAWL", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), pAttackPlot->getX(), pAttackPlot->getY(), true, true);
-				szBuffer = worldTurnText("TXT_KEY_MISC_ENEMY_OPP_FIRE", getNameKey(), pDefender->getNameKey());
-				AddDLLMessage(pDefender->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_THEIR_WITHDRAWL", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pAttackPlot->getX(), pAttackPlot->getY(), true, true);
+				MapUnits::reportFire(getOwner(), pDefender->getOwner(), getNameKey(), pDefender->getNameKey(),
+					getButton(), pAttackPlot->getX(), pAttackPlot->getY());
 			}
 
 			// Bombard entity mission
@@ -31366,6 +31364,7 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 	CvUnit* const attacker = mission.getUnit(BATTLE_UNIT_ATTACKER);
 	const MissionTypes type = mission.getMissionType();
 	const bool show = mission.isValid() && !CvPlotPaging::landmarksOnly();
+	if (type == MISSION_BOMBARD && MapUnits::deferBombard(mission, show)) return;
 	if (show)
 	{
 		if (!MapUnits::active())

@@ -91,13 +91,17 @@ namespace MapUnits
     }
     Order::~Order() { if (group) order=parent; }
 
-    static bool runAhead()
+    static bool fastScene()
     {
         // The flag bridge reports whether the live device uses native ground.
         // Local graphics choices must never change a multiplayer simulation.
-        return active() && motion && (owner || CvPlotPaging::landmarksOnly()) && DynamicViewportOptions::get().fastTerrainRedraw
-            && MapFlags::active() && !MapFlags::needsHeight() && !GC.getGame().isGameMultiPlayer()
-            && !WorldTurn::pending() && !WorldTurn::inSimulation();
+        return motion && (owner || CvPlotPaging::landmarksOnly()) && DynamicViewportOptions::get().fastTerrainRedraw
+            && MapFlags::active() && !MapFlags::needsHeight() && !GC.getGame().isGameMultiPlayer();
+    }
+
+    static bool runAhead()
+    {
+        return active() && fastScene() && !WorldTurn::pending() && !WorldTurn::inSimulation();
     }
 
     static void recordOrder(const CvSelectionGroup* group,bool native)
@@ -185,13 +189,16 @@ namespace MapUnits
     // the clip. No simulation command, event or unit is held until delivery.
     struct Results;
     static Results* collecting;
+    // The simulation and the graphics thread have independent nested scopes.
+    static Results* workerResults;
     static void deliver(Notices& notices)
     {
         if (notices.empty()) return;
         Notices ready;
         notices.swap(ready);
-        Results* previous=collecting;
-        collecting=NULL;
+        Results*& slot=WorldTurn::onWorker() ? workerResults : collecting;
+        Results* previous=slot;
+        slot=NULL;
         for (const auto& n:ready)
         {
             const CvTalkingHeadMessage& msg=n.message;
@@ -199,7 +206,7 @@ namespace MapUnits
                 msg.getMessageType(),msg.getIcon().c_str(),msg.getFlashColor(),msg.getX(),msg.getY(),
                 msg.getOffScreenArrows(),msg.getOnScreenArrows());
         }
-        collecting=previous;
+        slot=previous;
     }
 
     struct Results
@@ -209,10 +216,26 @@ namespace MapUnits
         const Presentation* clip;
         PlayerTypes player;
         int id;
+        bool opportunity=false;
+        // Localization is a synchronous engine call too. Send the two name
+        // keys with the shot and format the notices on the graphics thread.
+        bool deferFire()
+        {
+            opportunity=WorldTurn::onWorker() && workerResults==this;
+            return opportunity;
+        }
         // A battle already has a clip at resolution. Other actions emit
         // their results before we know whether the renderer can play them.
-        explicit Results(const CvUnit& u) : previous(NULL),clip(NULL),player(NO_PLAYER),id(-1)
+        explicit Results(const CvUnit& u,MissionTypes type=NO_MISSION)
+            : previous(NULL),clip(NULL),player(NO_PLAYER),id(-1)
         {
+            if (WorldTurn::onWorker())
+            {
+                previous=workerResults;
+                workerResults=type==MISSION_BOMBARD && WorldTurn::continuous() && bombard && fastScene() ? this : NULL;
+                if (workerResults) { player=u.getOwner(); id=u.getID(); }
+                return;
+            }
             if (!active()) return;
             previous=collecting;
             collecting=NULL;
@@ -239,6 +262,12 @@ namespace MapUnits
         }
         ~Results()
         {
+            if (WorldTurn::onWorker())
+            {
+                workerResults=previous;
+                deliver(pending);
+                return;
+            }
             if (!active()) return;
             collecting=previous;
             if (pending.empty()) return;
@@ -257,13 +286,96 @@ namespace MapUnits
     bool deferResult(PlayerTypes player,bool force,int length,const CvWString& text,const char* sound,
                      InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on)
     {
-        if (!active() || !collecting || player!=GC.getGame().getActivePlayer()
+        Results* scope=active() ? collecting : (WorldTurn::onWorker() ? workerResults : NULL);
+        if (!scope || player!=GC.getGame().getActivePlayer()
             || (type!=MESSAGE_TYPE_INFO && type!=MESSAGE_TYPE_DISPLAY_ONLY && type!=MESSAGE_TYPE_MINOR_EVENT))
             return false;
         Notice n={player,force,CvTalkingHeadMessage(GC.getGame().getGameTurn(),length,text.c_str(),
             sound ? sound : "",type,icon ? icon : "",color,x,y,off,on)};
-        collecting->pending.push_back(n);
+        scope->pending.push_back(n);
         return true;
+    }
+
+    static void reportFire(PlayerTypes player,PlayerTypes defender,const wchar_t* gun,const wchar_t* victim,
+                           const char* button,int x,int y)
+    {
+        CvWString text=worldTurnText("TXT_KEY_MISC_YOU_OPP_FIRE",gun,victim);
+        AddDLLMessage(player,true,GC.getEVENT_MESSAGE_TIME(),text,"AS2D_OUR_WITHDRAWL",
+            MESSAGE_TYPE_INFO,button,GC.getCOLOR_GREEN(),x,y,true,true);
+        text=worldTurnText("TXT_KEY_MISC_ENEMY_OPP_FIRE",gun,victim);
+        AddDLLMessage(defender,true,GC.getEVENT_MESSAGE_TIME(),text,"AS2D_THEIR_WITHDRAWL",
+            MESSAGE_TYPE_INFO,button,GC.getCOLOR_RED(),x,y,true,true);
+    }
+
+    // WorldTurn owns and discards these calls on cancellation. Never retain
+    // game pointers across publication, including pointers to a dead defender.
+    struct WorldBombard : WorldTurn::Call
+    {
+        PlayerTypes viewer,player;
+        MapTypes map;
+        UnitTypes type;
+        int id,source,target;
+        float seconds;
+        Notices notices;
+        PlayerTypes defender=NO_PLAYER;
+        CvWString gun,victim;
+        CvString icon;
+        int x,y;
+
+        void report()
+        {
+            if (defender!=NO_PLAYER) reportFire(player,defender,gun.c_str(),victim.c_str(),icon.c_str(),x,y);
+        }
+
+        void execute()
+        {
+            if (viewer!=GC.getGame().getActivePlayer()) return;
+            const CvMap& current=GC.getMap();
+            CvUnit* u=GET_PLAYER(player).getUnit(id);
+            CvPlot* dest=target>=0 && map==current.getType() ? current.plotByIndex(target) : NULL;
+            if (runAhead() && source>=0 && u && dest && u->getUnitType()==type
+                && u->plot() && u->plot()==current.plotByIndex(source) && !u->isDelayedDeath()
+                && !u->isDead() && u->getGroup() && u->plot()->isActiveVisible(false)
+                && !u->isInvisible(GC.getGame().getActiveTeam(),false))
+            {
+                Results results(*u);
+                results.pending.swap(notices);
+                report();
+                u->addMission(CvMissionDefinition(MISSION_BOMBARD,dest,u,NULL,seconds));
+            }
+            else { report(); deliver(notices); }
+        }
+    };
+
+    static bool deferBombard(const CvMissionDefinition& mission,bool show)
+    {
+        if (!WorldTurn::onWorker() || !workerResults) return false;
+        const CvUnit* u=mission.getUnit(BATTLE_UNIT_ATTACKER);
+        if (!u || workerResults->player!=u->getOwner() || workerResults->id!=u->getID()) return false;
+        const CvUnit* defender=workerResults->opportunity ? mission.getUnit(BATTLE_UNIT_DEFENDER) : NULL;
+        if (!show && !defender && workerResults->pending.empty()) return true;
+        const CvMap& map=GC.getMap();
+        WorldBombard* call=new WorldBombard;
+        call->afterWorldPublication=true;
+        call->viewer=GC.getGame().getActivePlayer();
+        call->player=u->getOwner();
+        call->id=u->getID();
+        call->type=u->getUnitType();
+        call->map=map.getType();
+        call->source=show ? map.plotIndexIfOwned(u->plot()) : -1;
+        call->target=show ? map.plotIndexIfOwned(mission.getPlot()) : -1;
+        call->seconds=mission.getMissionTime();
+        if (defender)
+        {
+            call->defender=defender->getOwner();
+            call->gun=u->getNameKey();
+            call->victim=defender->getNameKey();
+            call->icon=u->getButton();
+            call->x=mission.getPlot()->getX();
+            call->y=mission.getPlot()->getY();
+        }
+        call->notices.swap(workerResults->pending);
+        return WorldTurn::deferCompletion(call,"FastGPU bombardment");
     }
 
     // Reserve stable render keys before submission. A defeated actor may be

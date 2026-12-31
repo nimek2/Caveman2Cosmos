@@ -1,13 +1,17 @@
 // Material constants come from NiTextureTransformController and NiTexturingProperty.
 #ifdef SURFACE_VERTEX
 #include "MapHeight.hlsl"
+#include "MapPatch.hlsl"
 sampler2D triangles : register(s1);
 sampler2D networkMap : register(s2);
 sampler2D meshTable : register(s3);
 void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
-          float4 placement : TEXCOORD1, float direction : TEXCOORD2,
+          float4 placement : TEXCOORD1, float direction : TEXCOORD2, float patchId : TEXCOORD6,
           out float4 position : POSITION, out float4 tex : TEXCOORD0,
           out float2 fog : TEXCOORD1, out float4 color : TEXCOORD2, out float3 bank : TEXCOORD3) {
+    [branch] if (!patchVisible(patchId)) {
+        position=float4(0,0,-1,1); tex=0; fog=0; color=0; bank=0; return;
+    }
     // Negative addresses designate material streams resolved from the map.
     // The same packed references are also sampled by borders and tree trunks.
     [branch] if (material.w>0 && placement.z<0) {

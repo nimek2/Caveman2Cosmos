@@ -103,16 +103,16 @@ struct MapModels {
         int x,y;
         bool operator==(const Block& b) const { return x==b.x && y==b.y; }
     };
-    struct Instance { float x,y,c,s,flow; };
+    struct Instance { float x,y,c,s,flow,patch; };
     // The CPU keeps block ranges, never a second copy of world placements.
     struct Slice { IDirect3DVertexBuffer9* vb; UINT first,count; };
     struct Bucket {
         std::vector<Slice> slices;
         bool empty() const { return slices.empty(); }
-        void append(IDirect3DVertexBuffer9* vb,UINT first,UINT count) {
-            // A small gap in the same model consists entirely of instances
-            // rejected by the patch frustum. Let hardware clipping handle it.
-            if (!empty() && slices.back().vb==vb && first-slices.back().first-slices.back().count<=8)
+        void append(IDirect3DVertexBuffer9* vb,UINT first,UINT count,UINT gap=8) {
+            // The vertex shader discards skipped patches before sampling art.
+            // Bound the excess vertices for sparse or very large models.
+            if (!empty() && slices.back().vb==vb && first-slices.back().first-slices.back().count<=gap)
                 slices.back().count=first+count-slices.back().first;
             else slices.push_back({vb,first,count});
         }
@@ -131,16 +131,27 @@ struct MapModels {
         WORD block=0;
         void add(UINT model,Instance point) { items.push_back({WORD(model),block,point}); }
     };
-    // Up to 64 terrain patches per buffer. Sorting by model, then by patch
-    // lets neighbouring visible patches share a single instanced draw.
-    static constexpr int pageSide=32, patchesPerSide=pageSide/4;
+    // One register covers 64 patches in four exact 16-bit words. Register
+    // zero is the unmasked path for the globe scratch buffer and large maps.
+    static constexpr int maskPages=32;
+    struct PatchMask {
+        UINT64 bits[4]={};
+        void set(UINT i) { bits[i/64]|=1ull<<(i%64); }
+        bool test(UINT i) const { return (bits[i/64]>>(i%64))&1; }
+        explicit operator bool() const { return bits[0]|bits[1]|bits[2]|bits[3]; }
+    };
+    int pageSide=32;
+    std::vector<float> visibility;
+    UINT maskRow(int left,int top) const {
+        return pageSide==64 ? 1+4*((left+1)/64+(h-top)/64*(w/64+1)) : 0;
+    }
     struct Page {
         // Four bytes per nonempty model/patch. The running sum of counts
         // gives the stream offset, including for skipped patches.
         struct Run { WORD model; BYTE block,count; };
         IDirect3DVertexBuffer9* vb=nullptr;
         std::vector<Run> runs;
-        UINT64 wet=0,visible=0;
+        PatchMask wet,visible;
         UINT bytes=0,lastUse=0;
         bool dirty=true;
     };
@@ -322,6 +333,7 @@ struct MapModels {
         std::vector<Block> blocks;
         std::vector<Bucket> buckets;
         std::vector<UINT> objects,grove,improvements;
+        std::vector<float> visibility;
         bool wet=false;
     } other;
     void invalidateViews() {
@@ -330,6 +342,7 @@ struct MapModels {
     }
     void swapView() {
         previous.swap(other.blocks);
+        visibility.swap(other.visibility);
         buckets.swap(other.buckets);
         objects.visible.swap(other.objects);
         objects.grove.visible.swap(other.grove);
@@ -465,7 +478,8 @@ struct MapModels {
             {0,12,D3DDECLTYPE_FLOAT2,0,D3DDECLUSAGE_TEXCOORD,0},
             {0,20,D3DDECLTYPE_D3DCOLOR,0,D3DDECLUSAGE_COLOR,0},
             {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,1},
-            {1,16,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_TEXCOORD,2}, D3DDECL_END()
+            {1,16,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_TEXCOORD,2},
+            {1,20,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_TEXCOORD,6}, D3DDECL_END()
         };
         if (FAILED(d->CreateVertexDeclaration(decl,&layout)) ||
             FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(modelsVS),&vs)) ||
@@ -515,6 +529,9 @@ struct MapModels {
         if (map.empty()) {
             active=true;
             map.resize(w*h);
+            // Keep the smaller streaming granularity when the full map mask
+            // would not fit Shader Model 3 constants.
+            pageSide=(w/64+1)*(h/64+1)<=maskPages && !pressure ? 64 : 32;
         }
         if (!active) return;
         if (flags&4) improvements.fieldsGPU.dirty=true;
@@ -721,16 +738,19 @@ struct MapModels {
     }
 
     bool buildPage(IDirect3DDevice9* d,Page& page,int left,int top,Builder& build,
-                   const Block* batch=nullptr,UINT count=patchesPerSide*patchesPerSide) {
+                   const Block* batch=nullptr,UINT count=0) {
+        const int patchesPerSide=pageSide/4;
+        if (!batch) count=patchesPerSide*patchesPerSide;
+        const UINT row=batch ? 0 : maskRow(left,top);
         build.items.clear();
-        page.wet=0;
+        page.wet={};
         for (WORD patch=0;patch<count;++patch) {
             const int bx=batch ? batch[patch].x : left+4*(patch%patchesPerSide);
             const int by=batch ? batch[patch].y : top-4*(patch/patchesPerSide);
             if (bx>w-1 || by<0) continue;
             build.block=batch ? 0 : patch;
             for (int j=0;j<4;++j) for (int i=0;i<4;++i) {
-                if (cell(bx+i,by-j)&0x1000) page.wet|=1ull<<patch;
+                if (cell(bx+i,by-j)&0x1000) page.wet.set(patch);
                 select(bx+i,by-j,&build);
             }
         }
@@ -755,7 +775,9 @@ struct MapModels {
             if (FAILED(page.vb->Lock(0,needed,&dst,batch ? D3DLOCK_DISCARD : 0))) return false;
             for (UINT i=0;i<items.size();++i) {
                 const auto& item=items[i];
-                static_cast<Instance*>(dst)[i]=item.point;
+                Instance& out=static_cast<Instance*>(dst)[i];
+                out=item.point;
+                out.patch=row ? float(64*row+item.block) : 0.f;
                 if (!i || items[i-1].model!=item.model || items[i-1].block!=item.block || page.runs.back().count==255)
                     page.runs.push_back({item.model,BYTE(item.block),0});
                 ++page.runs.back().count;
@@ -799,10 +821,11 @@ struct MapModels {
         }
         previous.clear();
         for (auto& b:buckets) b.slices.clear();
-        for (auto& e:pages) e.second.visible=0;
+        visibility.assign(4,65535.f);
+        for (auto& e:pages) e.second.visible={};
         for (Block p:blocks) {
             const int dx=(p.x+1)&(pageSide-4),dy=(h-p.y)&(pageSide-4);
-            pages[{p.x-dx,p.y+dy}].visible|=1ull<<(dy/4*patchesPerSide+dx/4);
+            pages[{p.x-dx,p.y+dy}].visible.set(dy/4*(pageSide/4)+dx/4);
         }
         if (!resident) recyclePages();
         wet=false;
@@ -811,10 +834,16 @@ struct MapModels {
             Page& page=e.second;
             if (!page.visible) continue;
             if (page.dirty && !buildPage(d,page,e.first.first,e.first.second,build)) return false;
-            if (page.wet&page.visible) wet=true;
+            const UINT row=maskRow(e.first.first,e.first.second);
+            for (int i=0;i<4;++i) wet|=(page.wet.bits[i]&page.visible.bits[i])!=0;
+            if (row) {
+                if (visibility.size()<4*(row+4)) visibility.resize(4*(row+4));
+                for (UINT i=0;i<16;++i)
+                    visibility[4*row+i]=float(WORD(page.visible.bits[i/4]>>(16*(i%4))));
+            }
             UINT first=0;
             for (const Page::Run& r:page.runs) {
-                if (page.visible&(1ull<<r.block)) buckets[r.model].append(page.vb,first,r.count);
+                if (page.visible.test(r.block)) buckets[r.model].append(page.vb,first,r.count,row ? 96 : 8);
                 first+=r.count;
             }
         }
@@ -920,6 +949,7 @@ struct MapModels {
         // BtS renders the entire globe texture even before the first turn.
         // Stream at most 64 patches (1024 plots) at once without replacing
         // the local camera's pages or changing the native map dimensions.
+        visibility.assign(4,65535.f);
         const UINT limit=64;
         invalidateViews();
         Builder build;
@@ -944,6 +974,7 @@ struct MapModels {
     }
 
     bool drawBatch(IDirect3DDevice9* d,const MapHeights& field) {
+        if (visibility.empty() || FAILED(d->SetVertexShaderConstantF(48,visibility.data(),UINT(visibility.size()/4)))) return false;
         const float grid[]={float(w),float(h),scale,(GetTickCount()%60000)*0.001f};
         const float inv[]={1.f/field.tw,1.f/field.th,(wrap&1)?1.f:0.f,(wrap&2)?1.f:0.f};
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;

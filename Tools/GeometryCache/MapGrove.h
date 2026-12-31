@@ -84,7 +84,8 @@ struct Grove {
         })) return false;
         const D3DVERTEXELEMENT9 layout[]={
             {0,0,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_POSITION,0},
-            {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,1}, D3DDECL_END()
+            {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,1},
+            {1,20,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_TEXCOORD,6}, D3DDECL_END()
         };
         if (FAILED(d->CreateVertexDeclaration(layout,&decl)) ||
             FAILED(d->CreateVertexBuffer(4*longest,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&ids,nullptr)) ||

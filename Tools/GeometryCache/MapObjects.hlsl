@@ -1,5 +1,6 @@
 #ifdef SURFACE_VERTEX
 #include "MapHeight.hlsl"
+#include "MapPatch.hlsl"
 float4 poseTime : register(c10);
 sampler2D poses : register(s1);
 sampler2D footprints : register(s2);
@@ -32,8 +33,7 @@ float covered(float ref,float2 local) {
     return frac(floor(bits*exp2(16*word-p.x))*.5)*2;
 }
 
-Varying treeVS(float4 v : POSITION, float2 uv : TEXCOORD0, float4 placement : TEXCOORD1,
-               float2 root : TEXCOORD3) {
+Varying tree(float4 v,float2 uv,float4 placement,float2 root) {
     Varying o;
     [branch] if (v.w<0) {
         // IcePack is half-tiled at sea level, with submerged edges.
@@ -72,11 +72,18 @@ Varying treeVS(float4 v : POSITION, float2 uv : TEXCOORD0, float4 placement : TE
     return o;
 }
 
+Varying treeVS(float4 v : POSITION, float2 uv : TEXCOORD0, float4 placement : TEXCOORD1,
+               float2 root : TEXCOORD3,float patchId:TEXCOORD6) {
+    [branch] if (!patchVisible(patchId)) { Varying skip=(Varying)0; skip.position=float4(0,0,-1,1); return skip; }
+    return tree(v,uv,placement,root);
+}
+
 float4 meshLayout : register(c11);
 float4 fetch(float i) {
     return tex2Dlod(poses,float4((float2(fmod(i,1024),floor(i/1024))+.5)*float2(1./1024,meshLayout.y),0,0));
 }
-Varying groveVS(float index:POSITION,float4 site:TEXCOORD1) {
+Varying groveVS(float index:POSITION,float4 site:TEXCOORD1,float patchId:TEXCOORD6) {
+    [branch] if (!patchVisible(patchId)) { Varying skip=(Varying)0; skip.position=float4(0,0,-1,1); return skip; }
     Varying hidden=(Varying)0;
     hidden.position=float4(0,0,-1,1);
     float4 q=tex2Dlod(network,float4((site.xy+float2(-.5,.5))/grid.xy,0,0));
@@ -89,7 +96,7 @@ Varying groveVS(float index:POSITION,float4 site:TEXCOORD1) {
     k=fmod(k,4);
     float address=shape.z+2*dot(tri,float4(k==0,k==1,k==2,k==3));
     float4 v=fetch(address),extra=fetch(address+1);
-    return treeVS(v,extra.zw,float4(site.xy,q.w,15),extra.xy);
+    return tree(v,extra.zw,float4(site.xy,q.w,15),extra.xy);
 }
 
 float3 posed(float4 v,float frame,float row) {
@@ -139,7 +146,8 @@ void bonusPlacement(inout float4 site,out float worked) {
     site.w=frac(dot(cell,float2(37,71))/128);
 }
 
-Varying resourceVS(float4 v : POSITION,float2 uv : TEXCOORD0,float4 placement : TEXCOORD1) {
+Varying resourceVS(float4 v : POSITION,float2 uv : TEXCOORD0,float4 placement : TEXCOORD1,float patchId:TEXCOORD6) {
+    [branch] if (!patchVisible(patchId)) { Varying skip=(Varying)0; skip.position=float4(0,0,-1,1); return skip; }
     float worked;
     if (placement.z<0) bonusPlacement(placement,worked);
     return resource(v,uv,placement,false);
@@ -149,7 +157,8 @@ Varying resourceVS(float4 v : POSITION,float2 uv : TEXCOORD0,float4 placement : 
 // up to four bone influences. Idle and worked clips occupy consecutive rows.
 Varying animalVS(float4 v : POSITION,float2 uv : TEXCOORD0,float4 placement : TEXCOORD1,
                  float worked : TEXCOORD2,float4 bones : TEXCOORD3,
-                 float4 weights : TEXCOORD4,float4 rates : TEXCOORD5) {
+                 float4 weights : TEXCOORD4,float4 rates : TEXCOORD5,float patchId:TEXCOORD6) {
+    [branch] if (!patchVisible(patchId)) { Varying skip=(Varying)0; skip.position=float4(0,0,-1,1); return skip; }
     if (placement.z<0) bonusPlacement(placement,worked);
     float frame=frac(poseTime.y*lerp(rates.x,rates.y,worked)/64+placement.w)*64;
     float next=floor(frame)==63 ? 0 : floor(frame)+1;

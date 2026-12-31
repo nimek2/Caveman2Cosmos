@@ -1,5 +1,6 @@
 #ifdef SURFACE_VERTEX
 #include "MapHeight.hlsl"
+#include "MapPatch.hlsl"
 float4 poseTime : register(c10);
 float4 pivots[32] : register(c11);
 sampler2D poses : register(s1);
@@ -100,7 +101,8 @@ Output place(float4 v,float2 uv,float4 site,bool field,bool skinned) {
     return o;
 }
 
-Output improvementVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float field:TEXCOORD2) {
+Output improvementVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float field:TEXCOORD2,float patchId:TEXCOORD6) {
+    [branch] if (!patchVisible(patchId)) { Output skip=(Output)0; skip.pos=float4(0,0,-1,1); return skip; }
     placePiece(site,field);
     return place(v,uv,site,field>0,false);
 }
@@ -116,7 +118,8 @@ float2 turnWonder(float2 xy,float row) {
 // NIF child and parent rotations are applied about their original world
 // pivots. The two UV rates count signed wraps per 4096-second cycle.
 Output wonderVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float sea:TEXCOORD2,
-                float4 motion:TEXCOORD3,float4 options:TEXCOORD5) {
+                float4 motion:TEXCOORD3,float4 options:TEXCOORD5,float patchId:TEXCOORD6) {
+    [branch] if (!patchVisible(patchId)) { Output skip=(Output)0; skip.pos=float4(0,0,-1,1); return skip; }
     Output o;
     float base=sea>=0 ? sea : ground(site.xy);
     float3 tint;
@@ -178,7 +181,8 @@ float3 poseAtFrame(float3 xyz, float4 bones, float4 weights, float worked, float
 
 
 Output machineVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float field:TEXCOORD2,
-                 float4 bones:TEXCOORD3,float4 weights:TEXCOORD4,float4 rates:TEXCOORD5) {
+                 float4 bones:TEXCOORD3,float4 weights:TEXCOORD4,float4 rates:TEXCOORD5,float patchId:TEXCOORD6) {
+    [branch] if (!patchVisible(patchId)) { Output skip=(Output)0; skip.pos=float4(0,0,-1,1); return skip; }
     placePiece(site,field);
     float worked=frac(site.w/2)>=.5;
     float variant=floor(frac(site.w/64)*8);
@@ -212,7 +216,8 @@ float4 lookupLeaf(float address) {
 // Positive masks are the CPU fallback. Negative values address the
 // active field row for this plot, shared across every camera position.
 sampler2D fields : register(s3);
-Output cropVS(float index:POSITION,float4 site:TEXCOORD1,float mask:TEXCOORD2) {
+Output cropVS(float index:POSITION,float4 site:TEXCOORD1,float mask:TEXCOORD2,float patchId:TEXCOORD6) {
+    [branch] if (!patchVisible(patchId)) { Output skip=(Output)0; skip.pos=float4(0,0,-1,1); return skip; }
     Output hidden=(Output)0;
     hidden.pos=float4(2,2,2,1);
     float slot=floor(index/material.x+.0001);
@@ -246,7 +251,8 @@ Output cropVS(float index:POSITION,float4 site:TEXCOORD1,float mask:TEXCOORD2) {
 #define EMITTER_WIDTH 192
 #include "MapParticles.hlsl"
 
-Output emitterVS(float4 slot:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float field:TEXCOORD2) {
+Output emitterVS(float4 slot:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float field:TEXCOORD2,float patchId:TEXCOORD6) {
+    [branch] if (!patchVisible(patchId)) { Output skip=(Output)0; skip.pos=float4(0,0,-1,1); return skip; }
     placePiece(site,field);
     return particle(slot,uv,site,field,rotateXY(float2(1,0),site.z*.01745329252));
 }

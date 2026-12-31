@@ -96,7 +96,8 @@ struct Improvements {
         const D3DVERTEXELEMENT9 layout[]={
             {0,0,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_POSITION,0},
             {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,1},
-            {1,16,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_TEXCOORD,2},D3DDECL_END()};
+            {1,16,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_TEXCOORD,2},
+            {1,20,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_TEXCOORD,6},D3DDECL_END()};
         if (FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(improvementPS),&pixel))
             || FAILED(d->CreateVertexDeclaration(layout,&cropDecl))
             || FAILED(d->CreateVertexBuffer(count*4,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&slots,nullptr))

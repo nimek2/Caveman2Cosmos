@@ -13,6 +13,7 @@ namespace MapUnits
     {
         const CvEntity* entity;
         int owner, id, turn, team, x, y, type, era, facing, damage, figures, activity;
+        bool promotionReady;
 
         bool matches(const CvUnit& u) const
         {
@@ -21,7 +22,7 @@ namespace MapUnits
                 && x == u.getX() && y == u.getY() && type == u.getUnitType()
                 && era == GET_PLAYER(u.getOwner()).getCurrentEra() && facing == u.getFacingDirection(false)
                 && damage == u.getDamage() && figures == u.getGroupSize()
-                && activity == u.getGroup()->getActivityType();
+                && activity == u.getGroup()->getActivityType() && promotionReady == u.isPromotionReady();
         }
     };
     struct Resident
@@ -981,6 +982,7 @@ namespace MapUnits
                 actor.style[k].exchange=art->getExchangeAngle()*.017453293f;
                 actor.style[k].exempt=art->getCombatExempt();
                 actor.style[k].mechanical=unit.isMechUnit() ? UnitMotion::Mechanical : 0;
+                if (!k && unit.isPromotionReady()) actor.style[k].mechanical|=UnitMotion::PromotionReady;
                 if (siegeCombat>=0 && unit.getUnitCombatType()==siegeCombat)
                     actor.style[k].mechanical|=UnitMotion::Siege;
                 const unsigned states=std::max(0,art->getDamageStates());
@@ -1098,7 +1100,7 @@ namespace MapUnits
         Resident r={{u->getEntity(),u->getOwner(),u->getID(),GC.getGame().getGameTurn(),
             GC.getGame().getActiveTeam(),u->getX(),u->getY(),u->getUnitType(),
             GET_PLAYER(u->getOwner()).getCurrentEra(),u->getFacingDirection(false),u->getDamage(),
-            u->getGroupSize(),u->getGroup()->getActivityType()},p,x,y,n,visual,index,planes,fort,false,build};
+            u->getGroupSize(),u->getGroup()->getActivityType(),u->isPromotionReady()},p,x,y,n,visual,index,planes,fort,false,build};
         r.layoutEvent=formationEvent(*u,r);
         if (r.layoutEvent>=0 && !GC.getEntityEventInfo(r.layoutEvent).getUpdateFormation())
             r.layoutEvent=it!=instances.end() && it->second.plot==p ? it->second.layoutEvent :

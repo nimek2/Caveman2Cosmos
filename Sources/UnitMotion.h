@@ -35,7 +35,7 @@ namespace UnitMotion
     };
     // Extra style bits are used only after the projectile export accepts
     // the current XML. Existing bridges still see the original boolean.
-    enum { Mechanical=1, Siege=2 };
+    enum { Mechanical=1, Siege=2, PromotionReady=4 };
     struct Projectile {
         const char* tag;
         const char* path;

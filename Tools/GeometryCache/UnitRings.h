@@ -3,7 +3,7 @@
 #include "unitRingPS.h"
 
 // Only the ground selection and the red enemy effect belong to this pass.
-// Waypoints, promotion effects and the interface's off-screen warnings stay native.
+// FormationMesh draws promotion effects. Waypoints and off-screen warnings stay native.
 namespace RingHooks {
     static volatile LONG enabled;
     // The BtS update takes its owner in EAX. While we draw, keep the old

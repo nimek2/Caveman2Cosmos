@@ -19880,6 +19880,7 @@ void CvUnit::setPromotionReady(bool bNewValue)
 /*                                                                                              */
 /* Advanced Automations                                                                         */
 /************************************************************************************************/
+		MapUnits::mark(plot());
 		if ( !isUsingDummyEntities() && isInViewport())
 		{
 			gDLL->getEntityIFace()->showPromotionGlow(getUnitEntity(), bNewValue);

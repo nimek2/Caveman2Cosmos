@@ -6,6 +6,7 @@
 #include "unitMarkPS.h"
 #include "UnitKfm.h"
 #include "UnitRequests.h"
+#include "UnitEffects.h"
 #include "../../Sources/UnitMotion.h"
 
 namespace UnitBuffers {
@@ -271,6 +272,7 @@ struct FormationMesh {
     };
     UnitMarks marks;
     UnitRequests requests;
+    UnitEffects fx;
     struct Figure {
         Model* model;
         UINT slot=~0u;
@@ -364,6 +366,7 @@ struct FormationMesh {
     }
     void reset() {
         marks.reset();
+        fx.reset();
         MapModels::release(markVS); MapModels::release(markPS); MapModels::release(markDecl);
         MapModels::release(routes);
         MapModels::release(decl); MapModels::release(vs);
@@ -710,6 +713,8 @@ struct FormationMesh {
         }
     }
     void drop(Stack& s) {
+        if (!s.figures.empty() && s.figures.front().slot!=~0u && !fx.items.empty())
+            fx.cancel(s.owner);
         if (s.working) {
             for (auto it=workSounds.begin();it!=workSounds.end();)
                 if (it->second.actor==s.owner) it=workSounds.erase(it);
@@ -745,6 +750,8 @@ struct FormationMesh {
         if (failed || !count || count>32 || count+used>maximum) return false;
         if (!decl && !create(d)) { failed=true; return false; }
         s.owner=owner;
+        if (actor && (actor->style[0].mechanical&UnitMotion::PromotionReady))
+            fx.open(d,requests.root);
         if (actor) s.flyby=actor->flyby;
         s.regular=actor ? actor->regular : count;
         s.figures.reserve(count);
@@ -837,6 +844,15 @@ struct FormationMesh {
     // A fixed slot per soldier. A departure dirties only the soldier moved
     // into the gap. Camera motion and idle loops never touch this stream.
     void publish(Stack& stack) {
+        if (!stack.figures.empty() && stack.rounds.empty() && !stack.flyby.action) {
+            const auto& lead=stack.figures.front();
+            if (lead.style.mechanical&UnitMotion::PromotionReady) {
+                const Instance& v=lead.data;
+                const float route[]={v.start,v.rate,v.track,v.segments};
+                fx.emit(stack.owner,"EFFECT_PROMOTION_UNIT",v.rate>0 ? stack.start : GetTickCount(),
+                        v.x,v.y,v.slot,0,v.rate>0 ? route : nullptr);
+            }
+        }
         for (Figure& f:stack.figures) {
             if (f.role!=3 && stack.sequence.count && stack.rounds.empty()) {
                 f.owner=stack.owner;
@@ -860,6 +876,7 @@ struct FormationMesh {
             if (!key) {
                 exits[0]=exits[1]=BattleExit{};
                 while (!active.empty()) erase(active.begin()->first);
+                fx.items.clear();
             }
             else erase(key);
             return true;
@@ -1672,7 +1689,9 @@ struct FormationMesh {
             }
         }
         if (cull) d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
+        fx.draw(d,requests.root,now);
         if (marks.marks.empty()) return;
+        d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1);
         d->SetVertexDeclaration(markDecl);
         d->SetVertexShader(markVS);
         d->SetPixelShader(markPS);

@@ -104,6 +104,11 @@ def main():
         publish(root/'selection.rng', selection_art(assets))
     except Exception as exc:
         print('Native unit markers:', exc, file=sys.stderr, flush=True)
+    try:
+        from UnitEffects import unit_effects
+        publish(root/'effects.ufx', unit_effects(assets))
+    except Exception as exc:
+        print('Unit effect assets unavailable:', exc, file=sys.stderr, flush=True)
     serve(assets, root, args.once)
 
 

@@ -78,7 +78,7 @@ def main():
         subprocess.run([str(fxc),'/nologo','/O3','/T',target,'/E','main','/Vn',name,
                         '/Fh',str(out/(name+'.h'))]+defines+[str(kit/shader)],check=True)
     objects=('treeVS','resourceVS','animalVS','objectPS')
-    for name in objects+('unitVS','unitPS','unitMarkVS','unitMarkPS','unitRingVS','unitRingPS','cityFxVS','improvementVS','wonderVS','machineVS','cropVS','emitterVS','improvementPS'):
+    for name in objects+('unitVS','unitPS','unitMarkVS','unitMarkPS','unitRingVS','unitRingPS','unitFxVS','unitFxPS','cityFxVS','improvementVS','wonderVS','machineVS','cropVS','emitterVS','improvementPS'):
         shader='MapUnits.hlsl' if name.startswith('unit') else 'MapCities.hlsl' if name == 'cityFxVS' else 'MapObjects.hlsl' if name in objects else 'MapImprovements.hlsl'
         vertex=name.endswith('VS')
         defines=['/D','SURFACE_VERTEX=1'] if vertex else []

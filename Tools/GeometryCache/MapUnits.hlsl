@@ -275,6 +275,58 @@ void unitRingVS(float4 v : POSITION, float4 layer : TEXCOORD0, float3 anchor : T
     uv=v.zw;
 }
 
+void unitFxVS(float4 v:POSITION,float4 anchor:TEXCOORD0,float4 shape:TEXCOORD1,
+              float4 timing:TEXCOORD2,float4 tint:TEXCOORD3,float4 route:TEXCOORD4,
+              out float4 pos:POSITION,out float2 uv:TEXCOORD0,out float4 color:COLOR0,
+              out float3 contact:TEXCOORD1) {
+    contact=0;
+    uv=(float2(fmod(v.z,4),floor(v.z/4))+(v.xy*127+.5)/128)*.25;
+    color=tint;
+    float elapsed=frac((mode.y-timing.x)/65.536)*65.536;
+    float2 tile=anchor.xy;
+    bool glow=shape.w==1;
+    if (glow && route.y>0) {
+        float t=saturate(elapsed*route.y);
+        float p=(route.w<0 ? smoothstep(0,1,t) : t)*abs(route.w);
+        float i=min(floor(p),abs(route.w)-1);
+        float3 a=tex2Dlod(routes,float4((i+.5)/128,route.z,0,0)).xyz;
+        float3 b=tex2Dlod(routes,float4((i+1.5)/128,route.z,0,0)).xyz;
+        anchor.xyz=lerp(a,b,p-i);
+        tile=anchor.xy;
+    }
+    float2 r=clipMatrix[0].xy,u=clipMatrix[1].xy;
+    float2 center=(clipMatrix[1].w*float2(r.y,-r.x)-clipMatrix[0].w*float2(u.y,-u.x))/(r.x*u.y-r.y*u.x);
+    tile+=floor((center/grid.z-tile)/grid.xy+1)*grid.xy*layout.zw;
+    float2 corner=(v.xy-.5)*shape.xy;
+    float z=anchor.z;
+    float3 offset=0;
+    if (glow || shape.w==2) {
+        float cycle=elapsed/shape.z+v.w;
+        float age=glow ? frac(cycle) : elapsed/shape.z;
+        float seed=frac(floor(cycle)*.618034+v.w*7+dot(tile,float2(.39,.57)));
+        // Centre the broad radial layers on the formation. The small
+        // sparkles use the full emitter radius as they rise.
+        bool aura=glow && shape.x>100;
+        tile+=rotateBy(float2(timing.z*(aura ? .28 : 1),0),seed*6.2831853)/grid.z;
+        if (glow) {
+            corner*=aura ? 1.26 : 1.1;
+            color.g=min(color.b,color.g*1.28);
+        }
+        color.a*=glow ? (aura ? .42 : .85)*min(age*4,(1-age)/.75) : .16*saturate((1-age)*1.5);
+        float3 right=normalize(clipMatrix[0].xyz);
+        float3 up=normalize(clipMatrix[1].xyz);
+        offset=right*corner.x-up*corner.y;
+        offset.z+=timing.y*shape.z*age+(glow ? 45 : 4);
+    } else {
+        // Interpolate time of contact, not endpoint opacity. Pixels behind
+        // the rear axle become visible on the very first moving frame.
+        contact=float3(elapsed-(shape.w==3 ? v.y*timing.y : 0),timing.w,1/shape.z);
+        tile+=rotateBy(float2(corner.x,-corner.y),anchor.w)/grid.z;
+    }
+    if (mode.x>0) z=max(grid.w,ground(tile));
+    pos=mul(clipMatrix,float4(float3((tile-.5*grid.xy)*grid.z,z+grid.z*.009)+offset,1));
+}
+
 void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : TEXCOORD5,
                 float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
                 float4 transition : TEXCOORD12, float4 event : TEXCOORD13, float4 timing : TEXCOORD14,
@@ -327,6 +379,11 @@ void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : T
 
 #else
 sampler2D atlas : register(s1);
+float4 unitFxPS(float2 uv:TEXCOORD0,float4 color:COLOR0,float3 contact:TEXCOORD1) : COLOR0 {
+    clip(contact.x);
+    color.a*=saturate(1-max(0,contact.x-contact.y)*contact.z);
+    return tex2D(atlas,uv)*color;
+}
 float4 unitRingPS(float2 uv : TEXCOORD0,float4 color : COLOR0) : COLOR0
 {
     float4 c=tex2D(atlas,uv)*color;

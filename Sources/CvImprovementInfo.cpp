@@ -63,8 +63,7 @@ CvImprovementInfo::CvImprovementInfo() :
 	m_pbTerrainMakesValid(NULL),
 	m_pbFeatureMakesValid(NULL),
 	m_ppiTechYieldChanges(NULL),
-	m_ppiRouteYieldChanges(NULL),
-	m_paImprovementBonus(NULL)
+	m_ppiRouteYieldChanges(NULL)
 
 	, m_bPeakMakesValid(false)
 	, m_iHealthPercent(0)
@@ -102,7 +101,8 @@ CvImprovementInfo::~CvImprovementInfo()
 	SAFE_DELETE_ARRAY(m_piIrrigatedChange);
 	SAFE_DELETE_ARRAY(m_pbTerrainMakesValid);
 	SAFE_DELETE_ARRAY(m_pbFeatureMakesValid);
-	SAFE_DELETE_ARRAY(m_paImprovementBonus); // XXX make sure this isn't leaking memory...
+	for (size_t i = 0; i < m_apImprovementBonus.size(); ++i)
+		delete m_apImprovementBonus[i];
 	SAFE_DELETE_ARRAY2(m_ppiTechYieldChanges, GC.getNumTechInfos());
 	SAFE_DELETE_ARRAY2(m_ppiRouteYieldChanges, GC.getNumRouteInfos());
 	//	SAFE_DELETE_ARRAY2(m_ppiTraitYieldChanges, GC.getNumTraitInfos());
@@ -356,23 +356,41 @@ int* CvImprovementInfo::getRouteYieldChangesArray(int i) const
 	return m_ppiRouteYieldChanges ? m_ppiRouteYieldChanges[i] : NULL;
 }
 
+const CvImprovementBonusInfo& CvImprovementInfo::bonusInfo(int i) const
+{
+	if (!m_apImprovementBonus.empty() && m_apImprovementBonus[i])
+		return *m_apImprovementBonus[i];
+	static const CvImprovementBonusInfo empty;
+	return empty;
+}
+
+CvImprovementBonusInfo& CvImprovementInfo::ensureBonusInfo(int i)
+{
+	if (m_apImprovementBonus.empty())
+		m_apImprovementBonus.resize(GC.getNumBonusInfos(), NULL);
+	CvImprovementBonusInfo*& entry = m_apImprovementBonus[i];
+	if (!entry)
+		entry = new CvImprovementBonusInfo;
+	return *entry;
+}
+
 int CvImprovementInfo::getImprovementBonusYield(int i, int j) const
 {
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), i);
 	FASSERT_BOUNDS(0, NUM_YIELD_TYPES, j);
-	return m_paImprovementBonus[i].m_piYieldChange ? m_paImprovementBonus[i].getYieldChange(j) : 0;
+	return bonusInfo(i).getYieldChange(j);
 }
 
 bool CvImprovementInfo::isImprovementBonusMakesValid(int i) const
 {
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), i);
-	return m_paImprovementBonus[i].m_bBonusMakesValid;
+	return bonusInfo(i).m_bBonusMakesValid;
 }
 
 bool CvImprovementInfo::isImprovementObsoleteBonusMakesValid(int i) const
 {
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), i);
-	return m_paImprovementBonus[i].m_bObsoleteBonusMakesValid;
+	return bonusInfo(i).m_bObsoleteBonusMakesValid;
 }
 
 bool CvImprovementInfo::isImprovementBonusTrade(int iBonus) const
@@ -381,13 +399,13 @@ bool CvImprovementInfo::isImprovementBonusTrade(int iBonus) const
 	{
 		return m_bIsUniversalTradeBonusProvider;
 	}
-	return m_bIsUniversalTradeBonusProvider || m_paImprovementBonus[iBonus].m_bBonusTrade;
+	return m_bIsUniversalTradeBonusProvider || bonusInfo(iBonus).m_bBonusTrade;
 }
 
 int CvImprovementInfo::getImprovementBonusDiscoverRand(int i) const
 {
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), i);
-	return m_paImprovementBonus[i].m_iDiscoverRand;
+	return bonusInfo(i).m_iDiscoverRand;
 }
 
 const char* CvImprovementInfo::getButton() const
@@ -425,7 +443,7 @@ int CvImprovementInfo::getHealthPercent() const
 int CvImprovementInfo::getImprovementBonusDepletionRand(int i) const
 {
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), i);
-	return m_paImprovementBonus[i].m_iDepletionRand;
+	return bonusInfo(i).m_iDepletionRand;
 }
 
 //int CvImprovementInfo::getTraitYieldChanges(int i, int j) const
@@ -610,11 +628,11 @@ void CvImprovementInfo::getCheckSum(uint32_t& iSum) const
 	CheckSumI(iSum, GC.getNumFeatureInfos(), m_pbFeatureMakesValid);
 
 	 int i;
-	if (m_paImprovementBonus)
-		for (i = 0; i < GC.getNumBonusInfos(); i++)
-		{
-			m_paImprovementBonus[i].getCheckSum(iSum);
-		}
+	// Missing rules still contribute all default values in bonus ID order.
+	for (i = 0; i < GC.getNumBonusInfos(); i++)
+	{
+		bonusInfo(i).getCheckSum(iSum);
+	}
 
 	if (m_ppiTechYieldChanges)
 		for (i = 0; i < GC.getNumTechInfos(); i++)
@@ -762,14 +780,8 @@ bool CvImprovementInfo::read(CvXMLLoadUtility* pXML)
 	pXML->SetOptionalVector(&m_aeMapCategoryTypes, L"MapCategoryTypes");
 	if (pXML->TryMoveToXmlFirstChild(L"BonusTypeStructs"))
 	{
-		// call the function that sets the bonus booleans
-		pXML->SetImprovementBonuses(&m_paImprovementBonus);
+		pXML->SetImprovementBonuses(*this);
 		pXML->MoveToXmlParent();
-	}
-	else
-	{
-		// initialize the boolean list to the correct size and all the booleans to false
-		pXML->InitImprovementBonusList(&m_paImprovementBonus, GC.getNumBonusInfos());
 	}
 
 	// initialize the boolean list to the correct size and all the booleans to false
@@ -1045,32 +1057,40 @@ void CvImprovementInfo::copyNonDefaults(const CvImprovementInfo* pClassInfo)
 	}
 	for (int i = 0; i < GC.getNumBonusInfos(); i++)
 	{
-		if (m_paImprovementBonus[i].m_bBonusMakesValid == bDefault)
+		// A universal provider passes trade to every bonus, including implicit entries.
+		if (!pClassInfo->m_bIsUniversalTradeBonusProvider
+			&& (pClassInfo->m_apImprovementBonus.empty() || !pClassInfo->m_apImprovementBonus[i]))
+			continue;
+
+		CvImprovementBonusInfo& bonus = ensureBonusInfo(i);
+		if (!bonus.m_piYieldChange)
+			CvXMLLoadUtility::InitList(&bonus.m_piYieldChange, NUM_YIELD_TYPES);
+		if (bonus.m_bBonusMakesValid == bDefault)
 		{
-			m_paImprovementBonus[i].m_bBonusMakesValid = pClassInfo->isImprovementBonusMakesValid(i);
+			bonus.m_bBonusMakesValid = pClassInfo->isImprovementBonusMakesValid(i);
 		}
-		if (m_paImprovementBonus[i].m_bObsoleteBonusMakesValid == bDefault)
+		if (bonus.m_bObsoleteBonusMakesValid == bDefault)
 		{
-			m_paImprovementBonus[i].m_bObsoleteBonusMakesValid = pClassInfo->isImprovementObsoleteBonusMakesValid(i);
+			bonus.m_bObsoleteBonusMakesValid = pClassInfo->isImprovementObsoleteBonusMakesValid(i);
 		}
-		if (m_paImprovementBonus[i].m_bBonusTrade == bDefault)
+		if (bonus.m_bBonusTrade == bDefault)
 		{
-			m_paImprovementBonus[i].m_bBonusTrade = pClassInfo->isImprovementBonusTrade(i);
+			bonus.m_bBonusTrade = pClassInfo->isImprovementBonusTrade(i);
 		}
-		if (m_paImprovementBonus[i].m_iDiscoverRand == iDefault)
+		if (bonus.m_iDiscoverRand == iDefault)
 		{
-			m_paImprovementBonus[i].m_iDiscoverRand = pClassInfo->getImprovementBonusDiscoverRand(i);
+			bonus.m_iDiscoverRand = pClassInfo->getImprovementBonusDiscoverRand(i);
 		}
-		if (m_paImprovementBonus[i].m_iDepletionRand == 0)
+		if (bonus.m_iDepletionRand == 0)
 		{
-			m_paImprovementBonus[i].m_iDepletionRand = pClassInfo->getImprovementBonusDepletionRand(i);
+			bonus.m_iDepletionRand = pClassInfo->getImprovementBonusDepletionRand(i);
 		}
 
 		for (int j = 0; j < NUM_YIELD_TYPES; j++)
 		{
-			if (m_paImprovementBonus[i].m_piYieldChange[j] == iDefault)
+			if (bonus.m_piYieldChange[j] == iDefault)
 			{
-				m_paImprovementBonus[i].m_piYieldChange[j] = pClassInfo->getImprovementBonusYield(i, j);
+				bonus.m_piYieldChange[j] = pClassInfo->getImprovementBonusYield(i, j);
 			}
 		}
 	}

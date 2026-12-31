@@ -197,7 +197,11 @@ private:
 	int** m_ppiRouteYieldChanges;
 	//int** m_ppiTraitYieldChanges;
 
-	CvImprovementBonusInfo* m_paImprovementBonus;
+	friend class CvXMLLoadUtility;
+	// Index only improvements with explicit or inherited bonus rules.
+	std::vector<CvImprovementBonusInfo*> m_apImprovementBonus;
+	const CvImprovementBonusInfo& bonusInfo(int i) const;
+	CvImprovementBonusInfo& ensureBonusInfo(int i);
 
 	std::vector<MapCategoryTypes> m_aeMapCategoryTypes;
 	std::vector<int> m_aiAlternativeImprovementUpgradeTypes;

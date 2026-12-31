@@ -2085,17 +2085,10 @@ void CvXMLLoadUtility::SetFeatureStruct(int** ppiFeatureTech, int** ppiFeatureTi
 }
 
 
-// Allocate memory for the improvement bonus pointer and fill it based on the values in the xml.
-void CvXMLLoadUtility::SetImprovementBonuses(CvImprovementBonusInfo** ppImprovementBonus)
+void CvXMLLoadUtility::SetImprovementBonuses(CvImprovementInfo& improvement)
 {
 	PROFILE_EXTRA_FUNC();
-	char szNodeVal[256];	// temporarily holds the string value of the current xml node
-	CvImprovementBonusInfo* paImprovementBonus;	// local pointer to the bonus type struct in memory
-
-	// initialize the boolean list to the correct size and all the booleans to false
-	InitImprovementBonusList(ppImprovementBonus, GC.getNumBonusInfos());
-	// set the local pointer to the memory we just allocated
-	paImprovementBonus = *ppImprovementBonus;
+	char szNodeVal[256];
 
 	// get the total number of children the current xml node has
 	const int iNumChildren = GetXmlChildrenNumber();
@@ -2122,19 +2115,20 @@ void CvXMLLoadUtility::SetImprovementBonuses(CvImprovementBonusInfo** ppImprovem
 				// if we found a match we will get the next sibling's boolean value at that match's index
 				if (iBonusIndex >= 0)
 				{
-					GetOptionalChildXmlValByName(&paImprovementBonus[iBonusIndex].m_bObsoleteBonusMakesValid, L"bObsoleteBonusMakesValid");
-					GetOptionalChildXmlValByName(&paImprovementBonus[iBonusIndex].m_bBonusMakesValid, L"bBonusMakesValid");
-					GetOptionalChildXmlValByName(&paImprovementBonus[iBonusIndex].m_bBonusTrade, L"bBonusTrade");
-					GetOptionalChildXmlValByName(&paImprovementBonus[iBonusIndex].m_iDiscoverRand, L"iDiscoverRand");
-					GetOptionalChildXmlValByName(&paImprovementBonus[iBonusIndex].m_iDepletionRand, L"iDepletionRand");
+					CvImprovementBonusInfo& bonus = improvement.ensureBonusInfo(iBonusIndex);
+					GetOptionalChildXmlValByName(&bonus.m_bObsoleteBonusMakesValid, L"bObsoleteBonusMakesValid");
+					GetOptionalChildXmlValByName(&bonus.m_bBonusMakesValid, L"bBonusMakesValid");
+					GetOptionalChildXmlValByName(&bonus.m_bBonusTrade, L"bBonusTrade");
+					GetOptionalChildXmlValByName(&bonus.m_iDiscoverRand, L"iDiscoverRand");
+					GetOptionalChildXmlValByName(&bonus.m_iDepletionRand, L"iDepletionRand");
 
-					SAFE_DELETE_ARRAY(paImprovementBonus[iBonusIndex].m_piYieldChange);	// free memory - MT, since we are about to reallocate
+					SAFE_DELETE_ARRAY(bonus.m_piYieldChange);	// free memory - MT, since we are about to reallocate
 					if (TryMoveToXmlFirstChild(L"YieldChanges"))
 					{
-						SetYields(&paImprovementBonus[iBonusIndex].m_piYieldChange);
+						SetYields(&bonus.m_piYieldChange);
 						MoveToXmlParent();
 					}
-					else InitList(&paImprovementBonus[iBonusIndex].m_piYieldChange, NUM_YIELD_TYPES);
+					else InitList(&bonus.m_piYieldChange, NUM_YIELD_TYPES);
 				}
 				else MoveToXmlParent(); // set the current xml node to its parent node
 			}

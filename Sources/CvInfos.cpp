@@ -13100,9 +13100,9 @@ void CvImprovementBonusInfo::getCheckSum(uint32_t &iSum) const
 
 	CheckSum(iSum, m_iDepletionRand);
 
-	// Arrays
-
-	CheckSumI(iSum, NUM_YIELD_TYPES, m_piYieldChange);
+	// The shared default rule has no yield array. Hash its three zeros too.
+	for (int i = 0; i < NUM_YIELD_TYPES; ++i)
+		CheckSum(iSum, getYieldChange(i));
 }
 
 //======================================================================================================

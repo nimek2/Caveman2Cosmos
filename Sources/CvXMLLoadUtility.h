@@ -24,7 +24,7 @@
 
 class CvGameText;
 class CvCacheObject;
-class CvImprovementBonusInfo;
+class CvImprovementInfo;
 //class FXmlSchemaCache;
 //class FXml;
 
@@ -547,7 +547,7 @@ public:
 	void SetFeatureStruct(int** ppiFeatureTech, int** ppiFeatureTime, int** ppiFeatureProduction, bool** ppbFeatureRemove);
 
 	// loads the improvement bonuses from the xml file
-	void SetImprovementBonuses(CvImprovementBonusInfo** ppImprovementBonus);
+	void SetImprovementBonuses(CvImprovementInfo& improvement);
 
 	// Searches the InfoClass for the pszVal and returns the location if a match is found.
 	static int GetInfoClass(const char* pszVal);
@@ -560,8 +560,6 @@ public:
 
 	template <class T>
 	static void InitPointerList(T*** pppList, int size);
-
-	void InitImprovementBonusList(CvImprovementBonusInfo** ppImprovementBonus, int iListLen);
 
 	template <typename T, size_t Size>
 	void set(bst::array<T, Size>& array, const wchar_t* tag);

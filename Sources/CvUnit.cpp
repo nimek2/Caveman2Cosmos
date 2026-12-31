@@ -2934,9 +2934,9 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 		}
 		bool bNeitherRanged = (!pDefender->isRanged() && !isRanged());
 		bool bDefenderRangedbutOutofFS = (pDefender->isRanged() && pDefender->getCombatFirstStrikes() < 1);
-		bool bDefenderNotRanged = (pDefender->isRanged());
-		bool bAttackerRangedbutOutofFS = (pDefender->isRanged() && pDefender->getCombatFirstStrikes() < 1);
-		bool bAttackerNotRanged = (isRanged());
+		bool bDefenderNotRanged = (!pDefender->isRanged());
+		bool bAttackerRangedbutOutofFS = (isRanged() && getCombatFirstStrikes() < 1);
+		bool bAttackerNotRanged = (!isRanged());
 		if (bNeitherRanged ||
 			((bDefenderRangedbutOutofFS || bDefenderNotRanged) &&
 			(bAttackerRangedbutOutofFS || bAttackerNotRanged)))
@@ -3248,7 +3248,7 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 							}
 							else if ((KnockbackRollResult < iAttackerKnockback) && (KnockbackRollResult > AdjustedKnockback))
 							{
-								if ((pDefender->getDamage() + iDefenderDamage) < getMaxHP())
+								if ((pDefender->getDamage() + iDefenderDamage) < pDefender->getMaxHP())
 								{
 									m_combatResult.bDefenderRefusedtoYieldSustain = true;
 								}
@@ -4500,7 +4500,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				//TB Combat Mod end
 			}
 
-			if (m_combatResult.pPlot && !bSamePlot)
+			else if (m_combatResult.pPlot && !bSamePlot)
 			{
 				FAssertMsg(m_combatResult.pPlot != plot(), "Can't escape back to attacker plot");
 				FAssertMsg(m_combatResult.pPlot != pDefender->plot(), "Can't escape back to own plot");
@@ -4535,7 +4535,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 					changeMoves(std::max(GC.getMOVE_DENOMINATOR(), pPlot->movementCost(this, plot())));
 				}
 			}
-			else if (!bStealthDefense)
+			else if (!bStealthDefense && !m_combatResult.bAttackerStampedes && !m_combatResult.bAttackerOnslaught)
 			{
 				changeMoves(std::max(GC.getMOVE_DENOMINATOR(), pPlot->movementCost(this, plot())));
 			}
@@ -5681,13 +5681,13 @@ bool CvUnit::isBetterDefenderThan(const CvUnit* pDefender, const CvUnit* pAttack
 	}
 
 	{
-		const int iAssetValue = assetValueTotal() / 100;
+		const int iAssetValue = std::max(1, assetValueTotal() / 100);
 		int iCargoAssetValue = 0;
 		std::vector<CvUnit*> aCargoUnits;
 		getCargoUnits(aCargoUnits);
 		foreach_(const CvUnit* pCargoUnit, aCargoUnits)
 		{
-			iCargoAssetValue += pCargoUnit->assetValueTotal() / 100;
+			iCargoAssetValue += std::max(1, pCargoUnit->assetValueTotal() / 100);
 		}
 		iOurDefense = iOurDefense * iAssetValue / std::max(1, iAssetValue + iCargoAssetValue);
 	}
@@ -7623,12 +7623,18 @@ bool CvUnit::canUnload() const
 		const TerrainTypes eTerrain = kPlot.getTerrainType();
 		if (eTerrain != NO_TERRAIN)
 		{
-			return false;
+			if (m_pUnitInfo->isTerrainImpassableType(eTerrain))
+			{
+				return false;
+			}
 		}
 		const FeatureTypes eFeature = kPlot.getFeatureType();
 		if (eFeature != NO_FEATURE)
 		{
-			return false;
+			if (m_pUnitInfo->isFeatureImpassableType(eFeature))
+			{
+				return false;
+			}
 		}
 	}
 
@@ -7832,7 +7838,12 @@ void CvUnit::airCircle(bool bStart)
 
 bool CvUnit::canHeal(const CvPlot* pPlot) const
 {
-	if (!isHurt() || isWaiting() || healTurns(pPlot) == 0)
+	if (!isHurt() || isWaiting())
+	{
+		return false;
+	}
+	const int iHealTurns = healTurns(pPlot);
+	if (iHealTurns == 0 || iHealTurns == MAX_INT)
 	{
 		return false;
 	}
@@ -9077,21 +9088,21 @@ bool CvUnit::airBomb(int iX, int iY)
 			if (iMis2 > iMis1)
 			{
 				iMis1 = iMis2;
-				iMis0++;
+				iMis0 = 2;
 			}
 			if (iMis3 > iMis1)
 			{
 				iMis1 = iMis3;
-				iMis0++;
+				iMis0 = 3;
 			}
 			if (iMis4 > iMis1)
 			{
 				iMis1 = iMis4;
-				iMis0++;
+				iMis0 = 4;
 			}
 			if (iMis5 > iMis1)
 			{
-				iMis0++;
+				iMis0 = 5;
 			}
 			bool bNoTarget = true;
 			switch(iMis0)
@@ -9490,8 +9501,6 @@ bool CvUnit::pillage(const bool bAutoPillage)
 						{
 							if (isPillageMarauder())
 							{
-								player.changeGold(iPillageGold);
-								pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
 								if (isHuman())
 								{
 									AddDLLMessage(
@@ -9774,11 +9783,11 @@ void CvUnit::updatePlunder(int iChange, bool bUpdatePlotGroups)
 	if (bChanged)
 	{
 		gDLL->getInterfaceIFace()->setDirty(BlockadedPlots_DIRTY_BIT, true);
+	}
 
-		if (bUpdatePlotGroups)
-		{
-			CvPlot::setDeferredPlotGroupRecalculationMode(false);
-		}
+	if (bUpdatePlotGroups)
+	{
+		CvPlot::setDeferredPlotGroupRecalculationMode(false);
 	}
 }
 
@@ -11478,12 +11487,13 @@ bool CvUnit::canBribe(const CvPlot* pPlot, bool bTestVisible) const
 		return false;
 	}
 
-	if (pPlot->plotCount(PUF_isUnitAIType, UNITAI_WORKER, -1) < 1)
+	const CvUnit* pTargetUnit = pPlot->plotCheck(PUF_isOtherTeam, getOwner(), -1, NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, getOwner());
+
+	if (pTargetUnit->AI_getUnitAIType() != UNITAI_WORKER)
 	{
 		return false;
 	}
 
-	const CvUnit* pTargetUnit = pPlot->plotCheck(PUF_isOtherTeam, getOwner(), -1, NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, getOwner());
 	const CvPlayer& kTarget = GET_PLAYER(pTargetUnit->getOwner());
 
 	if (kTarget.getTeam() == getTeam())
@@ -12043,6 +12053,13 @@ bool CvUnit::promote(PromotionTypes ePromotion, int iLeaderUnitId)
 		}
 	}
 
+	if (ePromotion == NO_PROMOTION)
+	{
+		// Experience-only Warlord: the XP/naming/graphics side effects above are
+		// all this path grants - there's no actual promotion to apply or look up.
+		return true;
+	}
+
 	if (!GC.getPromotionInfo(ePromotion).isLeader())
 	{
 		if (getRetrainsAvailable() > 0)
@@ -12052,11 +12069,11 @@ bool CvUnit::promote(PromotionTypes ePromotion, int iLeaderUnitId)
 		else
 		{
 			changeLevel(1);
-			changeDamage(-(getDamage() / 2));
-			int iDmgChange = (-(getDamage() / 2));
+			const int iDmgChange = -(getDamage() / 2);
+			changeDamage(iDmgChange);
 			if (getColdDamage() > 0)
 			{
-				if (iDmgChange > getColdDamage())
+				if (-iDmgChange > getColdDamage())
 				{
 					setColdDamage(0);
 				}
@@ -12209,6 +12226,8 @@ int CvUnit::canGiveExperience(const CvPlot* pPlot) const
 			&& pUnit->getOwner() == getOwner()
 			&& pUnit->canAcquirePromotionAny()
 			&& !pUnit->getUnitInfo().isGreatGeneral()
+			&& !pUnit->isCommander()
+			&& !pUnit->isCommodore()
 			&& !pUnit->isTrap())
 			{
 				++iNumUnits;
@@ -12235,11 +12254,12 @@ bool CvUnit::giveExperience()
 			foreach_(CvUnit* pUnit, pPlot->units())
 			{
 				if (pUnit != this && pUnit->getOwner() == getOwner() && !pUnit->isTrap()
-				&& !pUnit->isCommander() && !pUnit->isCommodore() && pUnit->canAcquirePromotionAny())
+				&& !pUnit->isCommander() && !pUnit->isCommodore() && !pUnit->getUnitInfo().isGreatGeneral()
+				&& pUnit->canAcquirePromotionAny())
 				{
 					pUnit->changeExperience(i < (iTotalExperience % iNumUnits) ? iMinExperiencePerUnit + 1 : iMinExperiencePerUnit);
+					i++;
 				}
-				i++;
 			}
 			return true;
 		}
@@ -13568,7 +13588,7 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 				//TB overflow fix
 				if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 				{
-					return pEntry->iResult / 100;
+					return std::max(1, pEntry->iResult / 100);
 				}
 				return pEntry->iResult;
 			}
@@ -13724,6 +13744,7 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 
 		if (pPlot->isCity(true, getTeam()))
 		{
+			iExtraModifier = 0;
 			if (pAttacker && pAttacker->plot() != pPlot)
 			{
 				iExtraModifier = cityDefenseModifier() + cityDefenseVSOpponent(pAttacker);
@@ -14937,7 +14958,8 @@ bool CvUnit::ignoreTerrainCost() const
 
 bool CvUnit::isNeverInvisible() const
 {
-	return !alwaysInvisible() && getInvisibleType() == NO_INVISIBLE && !hasAnyInvisibilityType();
+	return !alwaysInvisible() && getInvisibleType() == NO_INVISIBLE
+		&& (!GC.getGame().isOption(GAMEOPTION_COMBAT_HIDE_SEEK) || !hasAnyInvisibilityType());
 }
 
 int CvUnit::getNoInvisibilityCount() const
@@ -14948,7 +14970,10 @@ int CvUnit::getNoInvisibilityCount() const
 void CvUnit::changeNoInvisibilityCount(int iChange)
 {
 	m_iNoInvisibilityCount += iChange;
-	setHasAnyInvisibility();
+	if (GC.getGame().isOption(GAMEOPTION_COMBAT_HIDE_SEEK))
+	{
+		setHasAnyInvisibility();
+	}
 }
 
 
@@ -14975,11 +15000,6 @@ bool CvUnit::isInvisible(TeamTypes eTeam, bool bDebug, bool bCheckCargo) const
 		return true;
 	}
 
-	if (isNeverInvisible())
-	{
-		return false;
-	}
-
 	if (isRevealed())
 	{
 		return false;
@@ -14987,7 +15007,8 @@ bool CvUnit::isInvisible(TeamTypes eTeam, bool bDebug, bool bCheckCargo) const
 
 	if (!GC.getGame().isOption(GAMEOPTION_COMBAT_HIDE_SEEK))
 	{
-		return getInvisibleType() != NO_INVISIBLE && !plot()->isSpotterInSight(eTeam, getInvisibleType());
+		const InvisibleTypes type = getInvisibleType();
+		return type != NO_INVISIBLE && !plot()->isSpotterInSight(eTeam, type);
 	}
 
 	if (hasAnyInvisibilityType())
@@ -16725,7 +16746,10 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 
 	if (pNewPlot)
 	{
-		setHasAnyInvisibility();
+		if (GC.getGame().isOption(GAMEOPTION_COMBAT_HIDE_SEEK))
+		{
+			setHasAnyInvisibility();
+		}
 
 		if ((pOldPlot && pOldPlot->isInViewport()) != pNewPlot->isInViewport()
 		|| g_bUseDummyEntities
@@ -18476,19 +18500,16 @@ void CvUnit::calcUpkeep100()
 	}
 	int iCalc = 100 * m_pUnitInfo->getBaseUpkeep() + m_iExtraUpkeep100;
 
-	if (iCalc > 0)
+	iCalc = getModifiedIntValue(iCalc, m_iUpkeepModifier);
+	iCalc = getModifiedIntValue(iCalc, m_iUpkeepMultiplierSM);
+
+	const int iOldUpkeep = m_iUpkeep100;
+	m_iUpkeep100 = std::max(0,  iCalc);
+
+	// Update player total
+	if (m_iUpkeep100 != iOldUpkeep)
 	{
-		iCalc = getModifiedIntValue(iCalc, m_iUpkeepModifier);
-		iCalc = getModifiedIntValue(iCalc, m_iUpkeepMultiplierSM);
-
-		const int iOldUpkeep = m_iUpkeep100;
-		m_iUpkeep100 = std::max(0,  iCalc);
-
-		// Update player total
-		if (m_iUpkeep100 != iOldUpkeep)
-		{
-			GET_PLAYER(getOwner()).changeUnitUpkeep(m_iUpkeep100 - iOldUpkeep, isMilitaryBranch());
-		}
+		GET_PLAYER(getOwner()).changeUnitUpkeep(m_iUpkeep100 - iOldUpkeep, isMilitaryBranch());
 	}
 }
 
@@ -20174,12 +20195,6 @@ void CvUnit::setCombatUnit(CvUnit* pCombatUnit, bool bAttacking, bool bQuick, bo
 		m_combatUnit = pCombatUnit->getIDInfo();
 		if (GroupTimers::enabled) GroupTimers::changed(getOwner(), getGroupID());
 
-		if (!bStealthAttack)
-		{
-			setCombatFirstStrikes((pCombatUnit->immuneToFirstStrikes()) ? 0 : (firstStrikes() + GC.getGame().getSorenRandNum(chanceFirstStrikes() + 1, "First Strike")));
-		}
-		else setCombatFirstStrikes(stealthStrikesTotal());
-
 		//TB Combat mod begin
 		setCombatPowerShots(powerShotsTotal());
 
@@ -20978,6 +20993,18 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 	}
 	const CvPlot* pPlot = plot();
 	if ((m_pUnitInfo != NULL && pPlot != NULL) && (!isMapCategory(*pPlot, promo) || !isMapCategory(*m_pUnitInfo, promo)))
+	{
+		return false;
+	}
+	// A unit with no plot (e.g. cargo) can't satisfy any location-dependent prereq below -
+	// fail now rather than dereferencing a null pPlot/plot() in those checks.
+	if (pPlot == NULL
+	&& (promo.isEquipment()
+		|| promo.getNumPrereqTerrainTypes() > 0
+		|| promo.getNumPrereqFeatureTypes() > 0
+		|| promo.getNumPrereqImprovementTypes() > 0
+		|| promo.getNumPrereqLocalBuildingTypes() > 0
+		|| promo.getNumPrereqPlotBonusTypes() > 0))
 	{
 		return false;
 	}
@@ -22046,12 +22073,19 @@ void CvUnit::processUnitCombat(UnitCombatTypes eIndex, bool bAdding, bool bByPro
 		changeExtraWithdrawOnFeatureType(((FeatureTypes)iI), (kUnitCombat.getWithdrawOnFeatureTypeChange(iI) * iChange));
 	}
 
-	for (iI = 0; iI < GC.getNumInvisibleInfos(); iI++)
+	// Keep nonzero modifiers for saves and option changes, even in classic mode.
+	if (kUnitCombat.getNumVisibilityIntensityChangeTypes() > 0
+		|| kUnitCombat.getNumInvisibilityIntensityChangeTypes() > 0
+		|| kUnitCombat.getNumVisibilityIntensityRangeChangeTypes() > 0
+		|| kUnitCombat.getNumVisibilityIntensitySameTileChangeTypes() > 0)
 	{
-		changeExtraVisibilityIntensityType(((InvisibleTypes)iI), (kUnitCombat.getVisibilityIntensityChangeType(iI) * iChange));
-		changeExtraInvisibilityIntensityType(((InvisibleTypes)iI), (kUnitCombat.getInvisibilityIntensityChangeType(iI) * iChange));
-		changeExtraVisibilityIntensityRangeType(((InvisibleTypes)iI), (kUnitCombat.getVisibilityIntensityRangeChangeType(iI) * iChange));
-		changeExtraVisibilityIntensitySameTileType(((InvisibleTypes)iI), (kUnitCombat.getVisibilityIntensitySameTileChangeType(iI) * iChange));
+		for (iI = 0; iI < GC.getNumInvisibleInfos(); iI++)
+		{
+			changeExtraVisibilityIntensityType(((InvisibleTypes)iI), (kUnitCombat.getVisibilityIntensityChangeType(iI) * iChange));
+			changeExtraInvisibilityIntensityType(((InvisibleTypes)iI), (kUnitCombat.getInvisibilityIntensityChangeType(iI) * iChange));
+			changeExtraVisibilityIntensityRangeType(((InvisibleTypes)iI), (kUnitCombat.getVisibilityIntensityRangeChangeType(iI) * iChange));
+			changeExtraVisibilityIntensitySameTileType(((InvisibleTypes)iI), (kUnitCombat.getVisibilityIntensitySameTileChangeType(iI) * iChange));
+		}
 	}
 
 	for (iI = 0; iI < kUnitCombat.getNumInvisibleTerrainChanges(); iI++)
@@ -22697,11 +22731,17 @@ void CvUnit::processPromotion(PromotionTypes eIndex, bool bAdding, bool bInitial
 		changeExtraWithdrawOnFeatureType(((FeatureTypes)iI), (kPromotion.getWithdrawOnFeatureTypeChange(iI) * iChange));
 	}
 
-	for (iI = 0; iI < GC.getNumInvisibleInfos(); iI++)
+	// Keep nonzero modifiers for saves and option changes, even in classic mode.
+	if (kPromotion.getNumVisibilityIntensityChangeTypes() > 0
+		|| kPromotion.getNumInvisibilityIntensityChangeTypes() > 0
+		|| kPromotion.getNumVisibilityIntensityRangeChangeTypes() > 0)
 	{
-		changeExtraVisibilityIntensityType(((InvisibleTypes)iI), (kPromotion.getVisibilityIntensityChangeType(iI) * iChange));
-		changeExtraInvisibilityIntensityType(((InvisibleTypes)iI), (kPromotion.getInvisibilityIntensityChangeType(iI) * iChange));
-		changeExtraVisibilityIntensityRangeType(((InvisibleTypes)iI), (kPromotion.getVisibilityIntensityRangeChangeType(iI) * iChange));
+		for (iI = 0; iI < GC.getNumInvisibleInfos(); iI++)
+		{
+			changeExtraVisibilityIntensityType(((InvisibleTypes)iI), (kPromotion.getVisibilityIntensityChangeType(iI) * iChange));
+			changeExtraInvisibilityIntensityType(((InvisibleTypes)iI), (kPromotion.getInvisibilityIntensityChangeType(iI) * iChange));
+			changeExtraVisibilityIntensityRangeType(((InvisibleTypes)iI), (kPromotion.getVisibilityIntensityRangeChangeType(iI) * iChange));
+		}
 	}
 
 	for (iI = 0; iI < kPromotion.getNumNegatesInvisibilityTypes(); iI++)
@@ -22810,7 +22850,7 @@ void CvUnit::processPromotion(PromotionTypes eIndex, bool bAdding, bool bInitial
 	{
 		for (iI = 0; iI < kPromotion.getNumCureAfflictionChangeTypes(); iI++)
 		{
-			changeCureAfflictionCount(((PromotionLineTypes)kPromotion.getCureAfflictionChangeType(iI)), bAdding);
+			changeCureAfflictionCount(((PromotionLineTypes)kPromotion.getCureAfflictionChangeType(iI)), iChange);
 		}
 
 		for (iI = 0; iI < kPromotion.getNumAfflictionFortitudeChangeModifiers(); iI++)
@@ -27113,7 +27153,7 @@ int CvUnit::computeWaveSize( bool bRangedRound, int iAttackerMax, int iDefenderM
 	}
 
 	aiDesiredSize[BATTLE_UNIT_DEFENDER] = aiDesiredSize[BATTLE_UNIT_DEFENDER] <= 0 ? iDefenderMax : aiDesiredSize[BATTLE_UNIT_DEFENDER];
-	aiDesiredSize[BATTLE_UNIT_ATTACKER] = aiDesiredSize[BATTLE_UNIT_ATTACKER] <= 0 ? iDefenderMax : aiDesiredSize[BATTLE_UNIT_ATTACKER];
+	aiDesiredSize[BATTLE_UNIT_ATTACKER] = aiDesiredSize[BATTLE_UNIT_ATTACKER] <= 0 ? iAttackerMax : aiDesiredSize[BATTLE_UNIT_ATTACKER];
 	return (
 		std::min(
 			std::min(aiDesiredSize[BATTLE_UNIT_ATTACKER], iAttackerMax),
@@ -27159,6 +27199,7 @@ bool CvUnit::isTargetOf(const CvUnit& attacker) const
 
 bool CvUnit::isEnemy(TeamTypes eTeam, const CvPlot* pPlot, const CvUnit* pUnit) const
 {
+	if (GET_TEAM(getTeam()).isMinorPeacePending(eTeam)) return false;
 	if (pUnit && (isBarbCoExist() && pUnit->isHominid() || pUnit->isBarbCoExist() && isHominid()))
 	{
 		return false;
@@ -27169,6 +27210,7 @@ bool CvUnit::isEnemy(TeamTypes eTeam, const CvPlot* pPlot, const CvUnit* pUnit) 
 
 bool CvUnit::isPotentialEnemy(TeamTypes eTeam, const CvPlot* pPlot, const CvUnit* pUnit) const
 {
+	if (GET_TEAM(getTeam()).isMinorPeacePending(eTeam)) return false;
 	if (pUnit && (isBarbCoExist() && pUnit->isHominid() || pUnit->isBarbCoExist() && isHominid()))
 	{
 		return false;
@@ -28366,14 +28408,14 @@ bool CvUnit::airBomb4(int iX, int iY)
 	MapUnits::Results results(*this);
 
 	CvCity* pCity = pPlot->getPlotCity();
-	int iCount = algo::count_if(pPlot->units(), CvUnit::fn::getDomainType() == DOMAIN_SEA);
+	int iCount = algo::count_if(pPlot->units(), CvUnit::fn::getDomainType() == DOMAIN_SEA && CvUnit::fn::isEnemy(getTeam()));
 	iCount = (GC.getGame().getSorenRandNum(iCount, "Choose ship") + 1);
 	CLLNode<IDInfo>* pUnitNode = pPlot->headUnitNode();
 	while (iCount > 0)
 	{
 		CvUnit* pLoopUnit = ::getUnit(pUnitNode->m_data);
 		pUnitNode = pPlot->nextUnitNode(pUnitNode);
-		if (pLoopUnit->getDomainType() == DOMAIN_SEA)
+		if (pLoopUnit->getDomainType() == DOMAIN_SEA && pLoopUnit->isEnemy(getTeam()))
 		{
 			iCount--;
 			pUnit = pLoopUnit;
@@ -29205,14 +29247,14 @@ bool CvUnit::fighterEngage(int iX, int iY)
 	{
 		return true;
 	}
-	int iCount = algo::count_if(pPlot->units(), CvUnit::fn::getDomainType() == DOMAIN_AIR);
+	int iCount = algo::count_if(pPlot->units(), CvUnit::fn::getDomainType() == DOMAIN_AIR && CvUnit::fn::isEnemy(getTeam()));
 	iCount = 1 + GC.getGame().getSorenRandNum(iCount, "Choose plane");
 	CvUnit* pDefender = NULL;
 	CLLNode<IDInfo>* pUnitNode = pPlot->headUnitNode();
 	while (iCount > 0)
 	{
 		CvUnit* pLoopUnit = ::getUnit(pUnitNode->m_data);
-		if (pLoopUnit->getDomainType() == DOMAIN_AIR)
+		if (pLoopUnit->getDomainType() == DOMAIN_AIR && pLoopUnit->isEnemy(getTeam()))
 		{
 			iCount--;
 			pDefender = pLoopUnit;
@@ -29306,7 +29348,7 @@ int CvUnit::doVictoryInfluence(CvUnit* pLoserUnit, bool bAttacking, bool bWithdr
 
 	const PlayerTypes pLoserPlayer = pLoserUnit->getOwner();
 
-	if (pLoserPlayer < 0 || pLoserPlayer > MAX_PLAYERS)
+	if (pLoserPlayer < 0 || pLoserPlayer >= MAX_PLAYERS)
 	{
 		FErrorMsg("This can maybe occur, investigate when time allows");
 		return 0; // Bad unit owner TODO find out why gets passed in
@@ -29791,7 +29833,7 @@ bool CvUnit::performInquisition()
 bool CvUnit::canTradeUnit(PlayerTypes eReceivingPlayer) const
 {
 	PROFILE_EXTRA_FUNC();
-	if (eReceivingPlayer == NO_PLAYER || eReceivingPlayer > MAX_PLAYERS)
+	if (eReceivingPlayer == NO_PLAYER || eReceivingPlayer >= MAX_PLAYERS)
 	{
 		return false;
 	}
@@ -31117,10 +31159,10 @@ void CvUnit::doDynamicXP(CvUnit* pDefender, const CvPlot* pPlot, int iAttackerIn
 					pDefender, GC.getCOMBAT_DIE_SIDES() - iAttackerWinOdds,
 					iDefenderInitialDamage,
 					iAttackerInitialDamage,
-					50 * defenseXPValue()
+					50 * attackXPValue()
 				),
 				pPlot->getOwner() == getOwner(),
-				100 * maxXPValue(this)
+				100 * maxXPValue(pDefender)
 			);
 		}
 		if (!bDefPromotion && pDefender->defenseXPValue() > 0)
@@ -31500,7 +31542,7 @@ bool CvUnit::CureAffliction(PromotionLineTypes eAfflictionLine)
 			}
 		}
 	}
-	return false;
+	return true;
 }
 
 int CvUnit::getTotalCommunicableExposure(PromotionLineTypes eAfflictionLine) const
@@ -31742,7 +31784,7 @@ bool CvUnit::updateAfflictionHits(PromotionTypes ePromotionType)
 
 	iStrChange = GC.getPromotionInfo(ePromotionType).getStrAdjperTurn();
 	iCombChange = GC.getPromotionInfo(ePromotionType).getWeakenperTurn();
-	iDamageChange = (GC.getPromotionInfo(ePromotionType).getDamageperTurn() + getDamage());
+	iDamageChange = GC.getPromotionInfo(ePromotionType).getDamageperTurn();
 
 	changeExtraStrength(iStrChange);
 	changeExtraCombatPercent(iCombChange);
@@ -32303,8 +32345,8 @@ int CvUnit::getAttackerFirstFrontSupportValue(const CvPlot* aPlot, const CvPlot*
 {
 	PROFILE_FUNC();
 
-	CvUnit* pBestUnit;
-	CvUnit* pAttacker;
+	CvUnit* pBestUnit = NULL;
+	CvUnit* pAttacker = NULL;
 
 	int iBestCurrCombatStr = 0;
 	int iLowestCurrDefenderCombatStr = 0;
@@ -32353,7 +32395,7 @@ int CvUnit::getAttackerFirstFrontSupportValue(const CvPlot* aPlot, const CvPlot*
 	{
 		pBestUnit->setSupportCount(1);
 		pAttacker->setAttackerFirstFrontSupportingUnit(pBestUnit);
-		iBestFrontSupport = pBestUnit->currCombatStr(pPlot, pLoopUnit) * pBestUnit->frontSupportPercentTotal() / 100;
+		iBestFrontSupport = pBestUnit->currCombatStr(pPlot, pBestUnit) * pBestUnit->frontSupportPercentTotal() / 100;
 	}
 
 	return iBestFrontSupport;
@@ -32363,8 +32405,8 @@ int CvUnit::getAttackerSecondFrontSupportValue(const CvPlot* aPlot, const CvPlot
 {
 	PROFILE_FUNC();
 
-	CvUnit* pBestUnit;
-	CvUnit* pAttacker;
+	CvUnit* pBestUnit = NULL;
+	CvUnit* pAttacker = NULL;
 
 	int iBestCurrCombatStr = 0;
 	int iLowestCurrDefenderCombatStr = 0;
@@ -32414,7 +32456,7 @@ int CvUnit::getAttackerSecondFrontSupportValue(const CvPlot* aPlot, const CvPlot
 	{
 		pBestUnit->setSupportCount(1);
 		pAttacker->setAttackerSecondFrontSupportingUnit(pBestUnit);
-		iBestFrontSupport = pBestUnit->currCombatStr(pPlot, pLoopUnit) * pBestUnit->frontSupportPercentTotal() / 100;
+		iBestFrontSupport = pBestUnit->currCombatStr(pPlot, pBestUnit) * pBestUnit->frontSupportPercentTotal() / 100;
 	}
 
 	return iBestFrontSupport;
@@ -32424,8 +32466,8 @@ int CvUnit::getAttackerFirstShortRangeSupportValue(const CvPlot* aPlot, const Cv
 {
 	PROFILE_FUNC();
 
-	CvUnit* pBestUnit;
-	CvUnit* pAttacker;
+	CvUnit* pBestUnit = NULL;
+	CvUnit* pAttacker = NULL;
 
 	int iBestCurrCombatStr = 0;
 	int iLowestCurrDefenderCombatStr = 0;
@@ -32474,7 +32516,7 @@ int CvUnit::getAttackerFirstShortRangeSupportValue(const CvPlot* aPlot, const Cv
 	{
 		pBestUnit->setSupportCount(1);
 		pAttacker->setAttackerFirstShortRangeSupportingUnit(pBestUnit);
-		iBestShortRangeSupport = pBestUnit->currCombatStr(pPlot, pLoopUnit) * pBestUnit->shortRangeSupportPercentTotal() / 100;
+		iBestShortRangeSupport = pBestUnit->currCombatStr(pPlot, pBestUnit) * pBestUnit->shortRangeSupportPercentTotal() / 100;
 	}
 
 	return iBestShortRangeSupport;
@@ -32484,8 +32526,8 @@ int CvUnit::getAttackerSecondShortRangeSupportValue(const CvPlot* aPlot, const C
 {
 	PROFILE_FUNC();
 
-	CvUnit* pBestUnit;
-	CvUnit* pAttacker;
+	CvUnit* pBestUnit = NULL;
+	CvUnit* pAttacker = NULL;
 
 	int iBestCurrCombatStr = 0;
 	int iLowestCurrDefenderCombatStr = 0;
@@ -32535,7 +32577,7 @@ int CvUnit::getAttackerSecondShortRangeSupportValue(const CvPlot* aPlot, const C
 	{
 		pBestUnit->setSupportCount(1);
 		pAttacker->setAttackerSecondShortRangeSupportingUnit(pBestUnit);
-		iBestShortRangeSupport = pBestUnit->currCombatStr(pPlot, pLoopUnit) * pBestUnit->shortRangeSupportPercentTotal() / 100;
+		iBestShortRangeSupport = pBestUnit->currCombatStr(pPlot, pBestUnit) * pBestUnit->shortRangeSupportPercentTotal() / 100;
 	}
 
 	return iBestShortRangeSupport;
@@ -32545,8 +32587,8 @@ int CvUnit::getAttackerFirstMediumRangeSupportValue(const CvPlot* aPlot, const C
 {
 	PROFILE_FUNC();
 
-	CvUnit* pBestUnit;
-	CvUnit* pAttacker;
+	CvUnit* pBestUnit = NULL;
+	CvUnit* pAttacker = NULL;
 
 	int iBestCurrCombatStr = 0;
 	int iLowestCurrDefenderCombatStr = 0;
@@ -32596,7 +32638,7 @@ int CvUnit::getAttackerFirstMediumRangeSupportValue(const CvPlot* aPlot, const C
 	{
 		pBestUnit->setSupportCount(1);
 		pAttacker->setAttackerFirstMediumRangeSupportingUnit(pBestUnit);
-		iBestMediumRangeSupport = pBestUnit->currCombatStr(pPlot, pLoopUnit) * pBestUnit->mediumRangeSupportPercentTotal() / 100;
+		iBestMediumRangeSupport = pBestUnit->currCombatStr(pPlot, pBestUnit) * pBestUnit->mediumRangeSupportPercentTotal() / 100;
 	}
 
 	return iBestMediumRangeSupport;
@@ -32606,8 +32648,8 @@ int CvUnit::getAttackerSecondMediumRangeSupportValue(const CvPlot* aPlot, const 
 {
 	PROFILE_FUNC();
 
-	CvUnit* pBestUnit;
-	CvUnit* pAttacker;
+	CvUnit* pBestUnit = NULL;
+	CvUnit* pAttacker = NULL;
 
 	int iBestCurrCombatStr = 0;
 	int iLowestCurrDefenderCombatStr = 0;
@@ -32656,7 +32698,7 @@ int CvUnit::getAttackerSecondMediumRangeSupportValue(const CvPlot* aPlot, const 
 	{
 		pBestUnit->setSupportCount(1);
 		pAttacker->setAttackerSecondMediumRangeSupportingUnit(pBestUnit);
-		iBestMediumRangeSupport = pBestUnit->currCombatStr(pPlot, pLoopUnit) * pBestUnit->mediumRangeSupportPercentTotal() / 100;
+		iBestMediumRangeSupport = pBestUnit->currCombatStr(pPlot, pBestUnit) * pBestUnit->mediumRangeSupportPercentTotal() / 100;
 	}
 
 	return iBestMediumRangeSupport;
@@ -32666,8 +32708,8 @@ int CvUnit::getAttackerFirstLongRangeSupportValue(const CvPlot* aPlot, const CvP
 {
 	PROFILE_FUNC();
 
-	CvUnit* pBestUnit;
-	CvUnit* pAttacker;
+	CvUnit* pBestUnit = NULL;
+	CvUnit* pAttacker = NULL;
 
 	int iBestCurrCombatStr = 0;
 	int iLowestCurrDefenderCombatStr = 0;
@@ -32717,7 +32759,7 @@ int CvUnit::getAttackerFirstLongRangeSupportValue(const CvPlot* aPlot, const CvP
 	{
 		pBestUnit->setSupportCount(1);
 		pAttacker->setAttackerFirstLongRangeSupportingUnit(pBestUnit);
-		iBestLongRangeSupport = pBestUnit->currCombatStr(pPlot, pLoopUnit) * pBestUnit->longRangeSupportPercentTotal() / 100;
+		iBestLongRangeSupport = pBestUnit->currCombatStr(pPlot, pBestUnit) * pBestUnit->longRangeSupportPercentTotal() / 100;
 	}
 
 	return iBestLongRangeSupport;
@@ -32727,8 +32769,8 @@ int CvUnit::getAttackerSecondLongRangeSupportValue(const CvPlot* aPlot, const Cv
 {
 	PROFILE_FUNC();
 
-	CvUnit* pBestUnit;
-	CvUnit* pAttacker;
+	CvUnit* pBestUnit = NULL;
+	CvUnit* pAttacker = NULL;
 
 	int iBestCurrCombatStr = 0;
 	int iLowestCurrDefenderCombatStr = 0;
@@ -32776,7 +32818,7 @@ int CvUnit::getAttackerSecondLongRangeSupportValue(const CvPlot* aPlot, const Cv
 	}
 	pBestUnit->setSupportCount(1);
 	pAttacker->setAttackerSecondLongRangeSupportingUnit(pBestUnit);
-	return pBestUnit->currCombatStr(pPlot, pLoopUnit) * pBestUnit->longRangeSupportPercentTotal() / 100;
+	return pBestUnit->currCombatStr(pPlot, pBestUnit) * pBestUnit->longRangeSupportPercentTotal() / 100;
 }
 
 
@@ -32784,8 +32826,8 @@ int CvUnit::getAttackerFirstFlankSupportValue(const CvPlot* aPlot, const CvPlot*
 {
 	PROFILE_FUNC();
 
-	CvUnit* pBestUnit;
-	CvUnit* pAttacker;
+	CvUnit* pBestUnit = NULL;
+	CvUnit* pAttacker = NULL;
 
 	int iBestCurrCombatStr = 0;
 	int iLowestCurrDefenderCombatStr = 0;
@@ -32835,7 +32877,7 @@ int CvUnit::getAttackerFirstFlankSupportValue(const CvPlot* aPlot, const CvPlot*
 	{
 		pBestUnit->setSupportCount(1);
 		pAttacker->setAttackerFirstFlankSupportingUnit(pBestUnit);
-		iBestFlankSupport = pBestUnit->currCombatStr(pPlot, pLoopUnit) * pBestUnit->flankSupportPercentTotal() / 100;
+		iBestFlankSupport = pBestUnit->currCombatStr(pPlot, pBestUnit) * pBestUnit->flankSupportPercentTotal() / 100;
 	}
 
 	return iBestFlankSupport;
@@ -32845,8 +32887,8 @@ int CvUnit::getAttackerSecondFlankSupportValue(const CvPlot* aPlot, const CvPlot
 {
 	PROFILE_FUNC();
 
-	CvUnit* pBestUnit;
-	CvUnit* pAttacker;
+	CvUnit* pBestUnit = NULL;
+	CvUnit* pAttacker = NULL;
 
 	int iBestCurrCombatStr = 0;
 	int iLowestCurrDefenderCombatStr = 0;
@@ -32896,7 +32938,7 @@ int CvUnit::getAttackerSecondFlankSupportValue(const CvPlot* aPlot, const CvPlot
 	{
 		pBestUnit->setSupportCount(1);
 		pAttacker->setAttackerSecondFlankSupportingUnit(pBestUnit);
-		iBestFlankSupport = pBestUnit->currCombatStr(pPlot, pLoopUnit) * pBestUnit->flankSupportPercentTotal() / 100;
+		iBestFlankSupport = pBestUnit->currCombatStr(pPlot, pBestUnit) * pBestUnit->flankSupportPercentTotal() / 100;
 	}
 
 	return iBestFlankSupport;
@@ -34152,6 +34194,7 @@ bool CvUnit::canKeepPromotion(PromotionTypes ePromotion, bool bAssertFree, bool 
 				}
 			}
 		}
+		if (plot() != NULL)
 		{
 			const FeatureTypes eFeature = plot()->getFeatureType();
 
@@ -34199,6 +34242,7 @@ bool CvUnit::canKeepPromotion(PromotionTypes ePromotion, bool bAssertFree, bool 
 				return false;
 			}
 		}
+		if (plot() != NULL)
 		{
 			const BonusTypes eBonus = plot()->getBonusType(getTeam());
 
@@ -34245,6 +34289,7 @@ bool CvUnit::canKeepPromotion(PromotionTypes ePromotion, bool bAssertFree, bool 
 				return false;
 			}
 		}
+		if (plot() != NULL)
 		{
 			//Improvements and buildings are OR statements between all of them.
 			bValid = false;
@@ -34594,7 +34639,7 @@ bool CvUnit::canSwitchEquipment(PromotionTypes eEquipment) const
 	}
 	CvCity* pCity = plot()->getPlotCity();
 
-	if (!pCity->isFreePromotion(eEquipment))
+	if (pCity == NULL || !pCity->isFreePromotion(eEquipment))
 	{
 		return false;
 	}
@@ -34678,7 +34723,7 @@ void CvUnit::reEquip(PromotionTypes eEquipment)
 		{
 			if (isHasPromotion(ePromoToReplace) && GC.getPromotionInfo(ePromoToReplace).getPromotionLine() == GC.getPromotionInfo(eEquipment).getPromotionLine())
 			{
-				if (GC.getPromotionInfo(ePromoToReplace).getLinePriority() == GC.getPromotionInfo(eEquipment).getLinePriority())
+				if (GC.getPromotionInfo(eEquipment).getLinePriority() >= GC.getPromotionInfo(ePromoToReplace).getLinePriority())
 				{
 					setHasPromotion(ePromoToReplace, false);
 					bReplaced = true;
@@ -35580,17 +35625,18 @@ int CvUnit::repelVSOpponentProbTotal(const CvUnit* pOpponent) const
 	const CvCity* pCity = plot()->getPlotCity();
 
 	int iBase = repelTotal();
+	iBase += fortifyRepelModifier();
 
 	for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = pOpponent->m_unitCombatKeyedInfo.begin(), end = pOpponent->m_unitCombatKeyedInfo.end(); it != end; ++it)
 	{
 		if (it->second.m_bHasUnitCombat)
 		{
 			iBase += repelVSUnitCombatTotal(it->first);
-		}
 
-		if (plot()->isCity(false, getTeam()))
-		{
-			iBase += pCity->getUnitCombatRepelAgainstModifierTotal(it->first);
+			if (plot()->isCity(false, getTeam()))
+			{
+				iBase += pCity->getUnitCombatRepelAgainstModifierTotal(it->first);
+			}
 		}
 	}
 
@@ -35890,7 +35936,7 @@ void CvUnit::recover(PromotionLineTypes eAfflictionLine)
 				setHasPromotion(eAffliction, true, true, false);
 
 
-				const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_OVERCOME_IMPROVE", getNameKey(), eAfflictionHad, eAfflictionGained);
+				const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_OVERCOME_IMPROVE", getNameKey(), GC.getPromotionInfo(eAfflictionHad).getTextKeyWide(), GC.getPromotionInfo(eAfflictionGained).getTextKeyWide());
 				AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_POSITIVE_DINK", MESSAGE_TYPE_INFO, NULL, GC.getCOLOR_RED(), getX(), getY());
 				break;
 			}
@@ -35900,7 +35946,7 @@ void CvUnit::recover(PromotionLineTypes eAfflictionLine)
 	{
 		GET_PLAYER(getOwner()).changePlayerWideAfflictionCount(eAfflictionLine, -1);
 
-		const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_OVERCOME_COMPLETE", getNameKey(), eAfflictionHad);
+		const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_OVERCOME_COMPLETE", getNameKey(), GC.getPromotionInfo(eAfflictionHad).getTextKeyWide());
 		AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_POSITIVE_DINK", MESSAGE_TYPE_INFO, NULL, GC.getCOLOR_RED(), getX(), getY());
 	}
 }
@@ -40063,7 +40109,10 @@ void CvUnit::changeNegatesInvisibleCount(InvisibleTypes eInvisible, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumInvisibleInfos(), eInvisible);
 	m_aiNegatesInvisibleCount[eInvisible] += iChange;
-	setHasAnyInvisibility();
+	if (GC.getGame().isOption(GAMEOPTION_COMBAT_HIDE_SEEK))
+	{
+		setHasAnyInvisibility();
+	}
 }
 
 bool CvUnit::hasInvisibleAbility() const
@@ -40358,7 +40407,7 @@ bool CvUnit::canAmbush(const CvPlot* pPlot, bool bAssassinate) const
     // Non-wanted criminals are civilians and are protected.
     // Wanted criminals must be handled by law enforcement (arrest), not assassination.
     // Forts are excluded so assassins can still hunt criminals hiding in the wilderness.
-    if (bAssassinate && pPlot->isCity(true))
+    if (bAssassinate && pPlot->isCity(false))
     {
     	bool bHasNonCriminalTarget = false;
 	foreach_(const CvUnit* pLoopUnit, pPlot->units())
@@ -41161,7 +41210,7 @@ void CvUnit::doTrapTrigger(CvUnit* pUnit, bool bImmune)
 	int iDodge = pUnit->dodgeVSOpponentProbTotal(this);
 	int iPrecision = precisionVSOpponentProbTotal(pUnit);
 	int iArmor = 100 - pUnit->armorVSOpponentProbTotal(this);
-	int iChanceToDodge = iDodge - iPrecision;
+	int iChanceToDodge = iPrecision - iDodge;
 	if (!bImmune && iChanceToDodge > GC.getGame().getSorenRandNum(100, "Trap Dodge Check"))
 	{
 		//Trap deals damage, inflicts affliction, and/or nuclear effect

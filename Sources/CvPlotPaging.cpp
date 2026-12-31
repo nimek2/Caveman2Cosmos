@@ -766,26 +766,7 @@ namespace {
 	{
 		PROCESS_MEMORY_COUNTERS pmc;
 		static unsigned int uiMaxMem = 0xFFFFFFFF;
-		static const unsigned int PAGING_TEST_ALLOC = GC.getDefineINT("PAGING_TEST_ALLOC", 0);
-		static const unsigned int PAGING_TEST_ALLOC_NUM = GC.getDefineINT("PAGING_TEST_ALLOC_NUM", 0);
 
-		if (PAGING_TEST_ALLOC != 0 && PAGING_TEST_ALLOC_NUM != 0)
-		{
-			std::vector<void*> test_allocs;
-			for (unsigned int i = 0; i < PAGING_TEST_ALLOC_NUM; ++i)
-			{
-				void* test_alloc = malloc(PAGING_TEST_ALLOC);
-
-				if (!test_alloc) break;
-
-				test_allocs.push_back(test_alloc);
-			}
-			for (size_t i = 0; i < test_allocs.size(); ++i)
-			{
-				free(test_allocs[i]);
-			}
-			return false;
-		}
 		if (uiMaxMem == 0xFFFFFFFF)
 		{
 			MEMORYSTATUSEX memoryStatus;
@@ -875,6 +856,10 @@ void CvPlotPaging::ResetPaging()
 	LandscapeOverlays::reset();
 	resetLoadedViewportGraphics();
 	resetWorldRefresh();
+	// Must stay unconditionally true: when graphical paging is off, the else-if disable path below is what
+	// forces every plot's graphics visible on reset/load (disableGraphicsPaging -> setRequireGraphicsVisible
+	// ALL true). Setting this to the actual paging state skips that pass and leaves features (e.g. forests)
+	// unrendered on load until a later refresh. The debug-only isGraphicPagingEnabled assert it trips is benign.
 	g_bWasGraphicsPagingEnabled = true;
 	g_iLastLookatX = -1;
 	g_iLastLookatY = -1;

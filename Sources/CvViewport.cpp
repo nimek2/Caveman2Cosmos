@@ -3986,7 +3986,7 @@ void CvViewport::panRight()
 {
 	int iNewCenterX = m_iXOffset + (3*m_iXSize)/2;
 
-	if ( iNewCenterX > m_pMap->getGridWidth() )
+	if ( iNewCenterX >= m_pMap->getGridWidth() )
 	{
 		if ( !m_pMap->isWrapX() )
 		{
@@ -4024,7 +4024,7 @@ void CvViewport::panUp()
 {
 	int iNewCenterY = m_iYOffset + (3*m_iYSize)/2;
 
-	if ( iNewCenterY > m_pMap->getGridHeight() )
+	if ( iNewCenterY >= m_pMap->getGridHeight() )
 	{
 		if ( !m_pMap->isWrapY() )
 		{
@@ -4237,6 +4237,10 @@ void CvViewport::processActionState()
 	// Never mutate the native scene while the render window is resetting.
 	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && !Win32::isRenderWindowReady()) return;
 	PROFILE_EXTRA_FUNC();
+	// The isInViewport() checks below resolve visibility against GC.getCurrentViewport(), not 'this',
+	// so this must only run on the current viewport. The sole caller (CvGame) already guarantees it;
+	// enforce the invariant rather than leaving it implicit (same class as the CvMap current-map default bug).
+	FAssertMsg(this == GC.getCurrentViewport(), "processActionState run on a non-current viewport - isInViewport() checks would resolve against the wrong one");
 	// Keep transitions, saves and city selection available while waiting.
 	if (SceneRedraw::state.active && m_mode == VIEWPORT_MODE_INITIALIZED
 		&& (m_state == VIEWPORT_ACTION_STATE_NONE
@@ -4324,6 +4328,11 @@ void CvViewport::processActionState()
 		break;
 	case VIEWPORT_ACTION_STATE_BRING_INTO_VIEW:
 	{
+		if (!m_pLookatPlot)
+		{
+			setActionState(VIEWPORT_ACTION_STATE_BRING_INTO_VIEW_COMPLETE);
+			break;
+		}
 		std::vector<int> previousTreeSlots;
 		const bool previousWrapY = isWrapY();
 		const bool preserveCamera = GC.viewportsEnabled() && GC.IsGraphicsInitialized() && m_mode == VIEWPORT_MODE_INITIALIZED

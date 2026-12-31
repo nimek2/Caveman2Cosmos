@@ -16,6 +16,7 @@ namespace MarchSight { void invalidate(const CvPlot* plot); }
 #include "SaveLoadDefaults.h"
 #include "FaunaMultitask.h"
 #include "PackedSaveRecord.h"
+#include "FlagColorScope.h"
 #include "PeacekeepingMissions.h"
 #include "CombatDisplayQuery.h"
 #include "CultureMath.h"
@@ -161,6 +162,7 @@ CvPlot::CvPlot()
 
 	m_aiMountainLeaderCount = NULL;	//	Koshling - mountain mod efficiency
 	m_graphics = NULL;
+	m_bBarbarianFlag = m_bBarbarianFlagOffset = false;
 	m_pCenterUnit = NULL;
 	m_bInhibitCenterUnitCalculation = false;
 	// Toffer - These doesn't recalculate, perhaps they should?
@@ -813,6 +815,24 @@ void CvPlot::hideNonRequiredGraphics()
 	hideGraphics(toHide);
 }
 
+// The engine pools flags by player and can reuse a skull after a hotseat
+// switch or promotion. Retire temporary flags instead of returning them to it.
+static void destroyUnitFlag(CvFlagEntity*& flag, bool barbarianFlag)
+{
+	if (!flag) return;
+	if (barbarianFlag)
+	{
+		CvEntity* entity = (CvEntity*)flag;
+		gDLL->getEntityIFace()->removeEntity(entity);
+		gDLL->getEntityIFace()->destroyEntity(entity);
+	}
+	else
+	{
+		gDLL->getFlagEntityIFace()->destroy(flag);
+	}
+	flag = NULL;
+}
+
 CvPlot::PlotGraphics& CvPlot::ensureGraphics()
 {
 	if (!m_graphics) m_graphics = new PlotGraphics;
@@ -863,10 +883,8 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 		m_pCenterUnit = NULL;
 		if (m_graphics)
 		{
-			gDLL->getFlagEntityIFace()->destroy(m_graphics->flag);
-			gDLL->getFlagEntityIFace()->destroy(m_graphics->offsetFlag);
-			m_graphics->flag = NULL;
-			m_graphics->offsetFlag = NULL;
+			destroyUnitFlag(m_graphics->flag, m_bBarbarianFlag);
+			destroyUnitFlag(m_graphics->offsetFlag, m_bBarbarianFlagOffset);
 		}
 	}
 	if (toHide & ECvPlotGraphics::CITY)
@@ -1568,12 +1586,13 @@ void CvPlot::updateFog(const bool bApplyDecay)
 		return;
 	}
 	const TeamTypes &team = GC.getGame().getActiveTeam();
-	const PlayerTypes myID = GC.getGame().getActivePlayer();
-	const bool bIsHuman = GET_TEAM(team).isHuman() || GC.getGame().getAIAutoPlay(myID) > 0 || gDLL->GetAutorun();
-	const bool bOptionDecay = GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY);
 	// The recycled slot stays black until its textures are ready. Fog decay still updates gameplay state.
 	const bool bDisplayFog = !GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this);
 	FAssert(team != NO_TEAM);
+#ifdef ENABLE_FOGWAR_DECAY
+	const bool bDecay = GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY)
+		&& (GET_TEAM(team).isHuman() || GC.getGame().getAIAutoPlay(GC.getGame().getActivePlayer()) > 0 || gDLL->GetAutorun());
+#endif
 
 	if (isRevealed(team, false))
 	{
@@ -1593,7 +1612,7 @@ void CvPlot::updateFog(const bool bApplyDecay)
 		)
 		{
 #ifdef ENABLE_FOGWAR_DECAY
-			if (bIsHuman && (bApplyDecay || !bOptionDecay))
+			if (bDecay && bApplyDecay)
 			{
 				bool bSeaPlot = isWater() && !isCoastal();
 				short iDecay = GET_TEAM(team).getVisibilityDecay(bSeaPlot);
@@ -1609,8 +1628,8 @@ void CvPlot::updateFog(const bool bApplyDecay)
 		else
 		{
 #ifdef ENABLE_FOGWAR_DECAY
-			const short iDecay = getVisibilityDecay(team);
-			if (!bIsHuman || iDecay == NO_DECAY || !bOptionDecay)
+			const short iDecay = bDecay ? getVisibilityDecay(team) : NO_DECAY;
+			if (iDecay == NO_DECAY)
 			{
 #endif
 				if (bDisplayFog) gDLL->getEngineIFace()->DarkenVisibility(getFOWIndex());
@@ -1761,7 +1780,7 @@ void CvPlot::refreshPagingGraphics(ECvPlotGraphics::type layers)
 void CvPlot::InitFogDecay(CvRandom* pFogRandom)
 {
 	const TeamTypes& team = GC.getGame().getActiveTeam();
-	if (team == NO_TEAM)
+	if (team == NO_TEAM || !GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY))
 	{
 		return;
 	}
@@ -1849,6 +1868,10 @@ short CvPlot::getVisibilityDecayBonus(const bool pSeaPlot)
 		iVisibilityDecay += 6;
 	}
 	if (isFreshWater())
+	{
+		iVisibilityDecay += 3;
+	}
+	if (pSeaPlot)
 	{
 		iVisibilityDecay += 3;
 	}
@@ -2069,6 +2092,7 @@ void CvPlot::verifyUnitValidPlot()
 
 		if (unitX->atPlot(this) && !unitX->isCargo() && !unitX->isCombat()
 		&& (!isValidDomainForLocation(*unitX) || (!unitX->canEnterArea(getTeam(), area())
+			&& !GET_TEAM(unitX->getTeam()).isMinorPeacePending(getTeam())
 			&& !TerritoryIncursions::pendingBorderDecision(unitX->getTeam(), getTeam()))))
 		{
 			bAnyMoved = true;
@@ -2701,13 +2725,13 @@ int CvPlot::getDistanceToLandOrCoast(const int iMaxReturn) const
 		bool bTopCornersChecked = false;
 		bool bBotCornersChecked = false;
 		// constant dy, horisontal search.
-		if (iRange <= iMaxDy && iMaxDy != y0 || iRange <= -iMinDy && iMinDy != y0)
+		if (iRange <= iMaxDy && iMaxDy != 0 || iRange <= -iMinDy && iMinDy != 0)
 		{
 			bSearch = true;
 			int xStart = iRange >= -iMinDx ? iMinDx : -iRange;
 			int xEnd = iRange >= iMaxDx ? iMaxDx : iRange;
 
-			if (iRange <= iMaxDy && iMaxDy != y0)
+			if (iRange <= iMaxDy && iMaxDy != 0)
 			{
 				bTopCornersChecked = true;
 				for (int dx = xStart; dx <= xEnd; dx++)
@@ -2718,7 +2742,7 @@ int CvPlot::getDistanceToLandOrCoast(const int iMaxReturn) const
 					}
 				}
 			}
-			if (iRange <= -iMinDy && iMinDy != y0)
+			if (iRange <= -iMinDy && iMinDy != 0)
 			{
 				bBotCornersChecked = true;
 				for (int dx = xStart; dx <= xEnd; dx++)
@@ -2731,13 +2755,13 @@ int CvPlot::getDistanceToLandOrCoast(const int iMaxReturn) const
 			}
 		}
 		// constant dx, vertical search.
-		if (iRange <= iMaxDx && iMaxDx != x0 || iRange <= -iMinDx && iMinDx != x0)
+		if (iRange <= iMaxDx && iMaxDx != 0 || iRange <= -iMinDx && iMinDx != 0)
 		{
 			bSearch = true;
 			int yStart = (iRange >= -iMinDy ? iMinDy : -iRange) + bBotCornersChecked;
 			int yEnd = (iRange >= iMaxDy ? iMaxDy : iRange) - bTopCornersChecked;
 
-			if (iRange <= iMaxDx && iMaxDx != x0)
+			if (iRange <= iMaxDx && iMaxDx != 0)
 			{
 				for (int dy = yStart; dy <= yEnd; dy++)
 				{
@@ -2747,7 +2771,7 @@ int CvPlot::getDistanceToLandOrCoast(const int iMaxReturn) const
 					}
 				}
 			}
-			if (iRange <= -iMinDx && iMinDx != x0)
+			if (iRange <= -iMinDx && iMinDx != 0)
 			{
 				for (int dy = yStart; dy <= yEnd; dy++)
 				{
@@ -3331,31 +3355,11 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 	if (overlap && bIncrement)
 		foreach_(CvPlot* tile, *overlap)
 			tile->changeVisibilityCount(eTeam,-1,NO_INVISIBLE,bUpdatePlotGroups,0,pUnit->getID());
-	int iUnitID = 0;
-	//fill invisible types
-	std::vector<InvisibleTypes> aSeeInvisibleTypes;
-
-	if (NULL != pUnit)
-	{
-		iUnitID = pUnit->getID();
-		if (bHideSeek)
-		{
-			for (int iI = GC.getNumInvisibleInfos() - 1; iI > -1; iI--)
-			{
-				aSeeInvisibleTypes.push_back((InvisibleTypes)iI);
-			}
-		}
-		else
-		{
-			for (int i=0; i < pUnit->getNumSeeInvisibleTypes(); i++)
-			{
-				aSeeInvisibleTypes.push_back(pUnit->getSeeInvisibleType(i));
-			}
-		}
-	}
-	aSeeInvisibleTypes.push_back(NO_INVISIBLE);
-
+	const int iUnitID = pUnit ? pUnit->getID() : 0;
 	const bool bAerial = pUnit && pUnit->getDomainType() == DOMAIN_AIR;
+	const int classicTypes = !bHideSeek && pUnit ? pUnit->getNumSeeInvisibleTypes() : 0;
+	const int intensityTypes = bHideSeek && pUnit ? GC.getNumInvisibleInfos() : 0;
+	const int change = bIncrement ? 1 : -1;
 	// Share ray geometry across units on this tile, regardless of membership.
 	// Native per-unit range/spotting passes and every counter update stay live.
 	// Geometry changes invalidate before and after callbacks; team water sight
@@ -3363,12 +3367,15 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 	const bool bSharedGeometry = !bAerial && iRange >= 0 && iRange <= 8;
 	SightGeometryCache sharedGeometry(this, iRange, (int)CURRENT_MAP);
 	// Preserve the old local buffer for unusually large visibility ranges.
-	const bool bCacheGeometry = !bAerial && aSeeInvisibleTypes.size() > 2;
+	const bool bCacheGeometry = !bAerial && intensityTypes > 1;
 	std::vector<unsigned char> sightGeometry;
 	if (bCacheGeometry && !bSharedGeometry) sightGeometry.assign((2 * iRange + 1) * (2 * iRange + 1), 2);
 
-	foreach_(const InvisibleTypes eInvisible, aSeeInvisibleTypes)
+	// Intensity updates have per-type side effects. Classic detectors only
+	// adjust counters, so they can share the normal line-of-sight test.
+	for (int pass = intensityTypes; pass >= 0; --pass)
 	{
+		const InvisibleTypes eInvisible = pass ? (InvisibleTypes)(pass - 1) : NO_INVISIBLE;
 		bool intensityReady = false, rangeReady = false, sameTileReady = false;
 		int intensity = 0, spotRange = 0, sameTileIntensity = 0;
 		size_t cell = 0;
@@ -3396,9 +3403,12 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 				}
 				if (visible)
 				{
+					for (int i = 0; i < classicTypes; ++i)
+					{
+						pPlot->changeInvisibleVisibilityCount(eTeam, pUnit->getSeeInvisibleType(i), change);
+					}
 					int iFinalIntensity = 0;
-
-					if (bIncrement && bHideSeek && eInvisible != NO_INVISIBLE && pUnit != NULL)
+					if (bIncrement && eInvisible != NO_INVISIBLE)
 					{
 						const int iDistance = std::max(abs(dx), abs(dy));
 
@@ -3415,7 +3425,7 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 							iFinalIntensity = intensity + sameTileIntensity;
 						}
 					}
-					pPlot->changeVisibilityCount(eTeam, (bIncrement ? 1 : -1), eInvisible, bUpdatePlotGroups, iFinalIntensity, iUnitID);
+					pPlot->changeVisibilityCount(eTeam, change, eInvisible, bUpdatePlotGroups, iFinalIntensity, iUnitID);
 				}
 			}
 		}
@@ -3943,7 +3953,7 @@ bool CvPlot::canHaveImprovement(ImprovementTypes eImprovement, TeamTypes eTeam, 
 			bValid = true;
 		}
 		else if (eBonus != NO_BONUS && pInfo.isImprovementObsoleteBonusMakesValid(eBonus)
-		&& GET_TEAM(eTeam).isHasTech((TechTypes)GC.getBonusInfo(eBonus).getTechObsolete()))
+		&& eTeam != NO_TEAM && GET_TEAM(eTeam).isHasTech((TechTypes)GC.getBonusInfo(eBonus).getTechObsolete()))
 		{
 			bValid = true;
 		}
@@ -4164,7 +4174,7 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 		{
 			bInvalid =
 			(
-				obj.bRequiresAccess && !GET_PLAYER(getOwner()).hasBonus(obj.eBonus)
+				obj.bRequiresAccess && !GET_PLAYER(ePlayer).hasBonus(obj.eBonus)
 			||
 				obj.ePrereqMapCategory != NO_MAPCATEGORY && !isMapCategoryType(obj.ePrereqMapCategory)
 			||
@@ -4415,7 +4425,7 @@ int CvPlot::getBuildTurnsLeft(BuildTypes eBuild, PlayerTypes ePlayer) const
 {
 	const int iWorkRate = getBuildTurnsLeft(eBuild, 0, 0);
 
-	if (iWorkRate == 0)
+	if (iWorkRate == MAX_INT)
 	{
 		return GET_PLAYER(ePlayer).getWorkRate(eBuild);
 	}
@@ -4540,7 +4550,7 @@ namespace {
 		// Doesn't belong to the player we are interested in
 		||  eOwner != NO_PLAYER && unitX->getOwner() != eOwner)
 		{
-			return 0;
+			return bAssassinate ? -1 : 0;
 		}
 		const CvPlot* plotX = unitX->plot();
         const bool exactAid = StackPromotions::detailedForCombat(pAttacker != NULL);
@@ -4579,7 +4589,10 @@ namespace {
 			}
 		}
 
-		int iValue = 0;
+		// In assassinate mode, a non-target unit must score below the caller's -1 "no
+		// candidate yet" sentinel, so it can't be confused with a genuine target whose
+		// own defenderValue() happens to compute to exactly 0.
+		int iValue = bAssassinate ? -1 : 0;
 
 		if (
 			// Assassination target, if we have one
@@ -4779,14 +4792,14 @@ int CvPlot::AI_sumStrength(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, Dom
 				&& (!bTargetCityDefenders || isTargetCityDefender(*pLoopUnit, *this, eAttackingPlayer))
 				&& (eAttackingPlayer == NO_PLAYER || !pLoopUnit->isInvisible(GET_PLAYER(eAttackingPlayer).getTeam(), false))
 				&& (!bTestAtWar || eAttackingPlayer == NO_PLAYER || atWar(GET_PLAYER(eAttackingPlayer).getTeam(), pLoopUnit->getTeam())
-					|| PeacekeepingMissions::hostile(*pLoopUnit, GET_PLAYER(eAttackingPlayer).getTeam(), *this))
-				&& (!bTestPotentialEnemy || eAttackingPlayer == NO_PLAYER || pLoopUnit->isPotentialEnemy(GET_PLAYER(eAttackingPlayer).getTeam(), this))
+					|| PeacekeepingMissions::hostile(*pLoopUnit, GET_PLAYER(eAttackingPlayer).getTeam(), *pLoopPlot))
+				&& (!bTestPotentialEnemy || eAttackingPlayer == NO_PLAYER || pLoopUnit->isPotentialEnemy(GET_PLAYER(eAttackingPlayer).getTeam(), pLoopPlot))
 				&& (eDomainType == NO_DOMAIN || pLoopUnit->getDomainType() == eDomainType)
 				)
 			{
 				// we may want to be more sophisticated about domains
 				// somewhere we need to check to see if this is a city, if so, only land units can defend here, etc
-				strSum += pLoopUnit->currEffectiveStr(bDefensiveBonuses? this : nullptr, nullptr);
+				strSum += pLoopUnit->currEffectiveStr(bDefensiveBonuses? pLoopPlot : nullptr, nullptr);
 
 				// K-Mod assume that if we aren't counting defensive bonuses, then we should be counting collateral
 				if (pLoopUnit->collateralDamage() > 0 && bCollatoral)
@@ -7693,14 +7706,16 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	CvMap::invalidateCityTargetDistances();
 	SmartPath::clearStepDistances();
 
+	updateSeeFromSight(true, true);
+
 	// Elevation changes (flat/hills/peak) can invalidate an existing feature (e.g. Mangrove requires flatlands);
-	// water/land transitions are already handled by erase() above.
+	// water/land transitions are already handled by erase() above. Done after the sight-update bracket above
+	// completes, so setFeatureType()'s own internal sight teardown/rebuild isn't nested inside it and computed
+	// against a different (already-changed) elevation than that bracket's own teardown used.
 	if (!bWasWater && !bIsWater && getFeatureType() != NO_FEATURE && !canHaveFeature(getFeatureType(), true))
 	{
 		setFeatureType(NO_FEATURE);
 	}
-
-	updateSeeFromSight(true, true);
 
 	short yieldChange[NUM_YIELD_TYPES] = {};
 	for (int iI = 0; iI < NUM_YIELD_TYPES; ++iI)
@@ -8364,7 +8379,7 @@ void CvPlot::setBonusType(BonusTypes eNewValue)
 				ToggleInPlotGroupsZobristContributors();
 			}
 		}
-		else if (getImprovementType() == NO_IMPROVEMENT)
+		else if (getImprovementType() != NO_IMPROVEMENT)
 		{
 			//	Bonus added and this was not previously a Zobrist contributor - add it
 			ToggleInPlotGroupsZobristContributors();
@@ -10244,7 +10259,7 @@ void CvPlot::clearVisibilityCounts()
     if (m_visibilityTeams != 0 || m_aiStolenVisibilityCount != NULL) CvMap::clearPlotVisibility(*this);
 	SAFE_DELETE_ARRAY(m_aiVisibilityCount);
 	m_visibilityTeams = 0;
-	SAFE_DELETE(m_aiStolenVisibilityCount);
+	SAFE_DELETE_ARRAY(m_aiStolenVisibilityCount);
 	if (NULL != m_apaiInvisibleVisibilityCount)
 	{
 		for (int iI = 0; iI < MAX_TEAMS; ++iI)
@@ -11609,6 +11624,12 @@ CvFlagEntity* CvPlot::getFlagSymbolOffset() const
 	return !m_graphics || CvPlotPaging::landmarksOnly() ? NULL : m_graphics->offsetFlag;
 }
 
+static CvFlagEntity* createUnitFlag(PlayerTypes ePlayer)
+{
+	const FlagColorScope flagColor;
+	return gDLL->getFlagEntityIFace()->create(ePlayer);
+}
+
 void CvPlot::updateFlagSymbol()
 {
 	PROFILE_FUNC();
@@ -11653,8 +11674,8 @@ void CvPlot::updateFlagSymbol()
 
 	if (MapFlags::supply(*this, m_pagingGraphicsLimited ? NO_PLAYER : ePlayer, ePlayerOffset))
 	{
-		if (m_graphics && m_graphics->flag) gDLL->getFlagEntityIFace()->destroy(m_graphics->flag);
-		if (m_graphics && m_graphics->offsetFlag) gDLL->getFlagEntityIFace()->destroy(m_graphics->offsetFlag);
+		if (m_graphics && m_graphics->flag) destroyUnitFlag(m_graphics->flag, m_bBarbarianFlag);
+		if (m_graphics && m_graphics->offsetFlag) destroyUnitFlag(m_graphics->offsetFlag, m_bBarbarianFlagOffset);
 		return;
 	}
 
@@ -11663,11 +11684,11 @@ void CvPlot::updateFlagSymbol()
 	//destroy old flags
 	if (ePlayer == NO_PLAYER)
 	{
-		gDLL->getFlagEntityIFace()->destroy(m_graphics->flag);
+		destroyUnitFlag(m_graphics->flag, m_bBarbarianFlag);
 	}
 	if (ePlayerOffset == NO_PLAYER)
 	{
-		gDLL->getFlagEntityIFace()->destroy(m_graphics->offsetFlag);
+		destroyUnitFlag(m_graphics->offsetFlag, m_bBarbarianFlagOffset);
 	}
 
 	//create and/or update unit's flag
@@ -11675,18 +11696,19 @@ void CvPlot::updateFlagSymbol()
 	{
 		// A minimap jump refreshes flags again after plot setup and selection.
 		// The incoming flag can already be attached to this plot.
-		const bool reuse = m_graphics->flag && GC.viewportsEnabled()
+		const bool reuse = m_graphics->flag && !m_bBarbarianFlag && !GET_PLAYER(ePlayer).usesBarbarianAppearance() && GC.viewportsEnabled()
 			&& GC.getCurrentViewport()->hasPendingAction() && GC.getCurrentViewport()->hasPendingMinimapNavigation()
 			&& gDLL->getFlagEntityIFace()->getPlot(m_graphics->flag) == this
 			&& gDLL->getFlagEntityIFace()->getPlayer(m_graphics->flag) == ePlayer;
 		if (!reuse)
 		{
-			CvFlagEntity* newFlagEntity = gDLL->getFlagEntityIFace()->create(ePlayer);
+			CvFlagEntity* newFlagEntity = createUnitFlag(ePlayer);
 			if (m_graphics->flag)
 			{
-				gDLL->getFlagEntityIFace()->destroy(m_graphics->flag);
+				destroyUnitFlag(m_graphics->flag, m_bBarbarianFlag);
 			}
 			m_graphics->flag = newFlagEntity;
+			m_bBarbarianFlag = GET_PLAYER(ePlayer).usesBarbarianAppearance();
 			if (newFlagEntity)
 			{
 				gDLL->getFlagEntityIFace()->setPlot(newFlagEntity, this, false);
@@ -11701,13 +11723,14 @@ void CvPlot::updateFlagSymbol()
 	//create and/or update offset flag
 	if (ePlayerOffset != NO_PLAYER)
 	{
-		if (!m_graphics->offsetFlag || gDLL->getFlagEntityIFace()->getPlayer(m_graphics->offsetFlag) != ePlayerOffset)
+		if (!m_graphics->offsetFlag || m_bBarbarianFlagOffset || gDLL->getFlagEntityIFace()->getPlayer(m_graphics->offsetFlag) != ePlayerOffset)
 		{
 			if (m_graphics->offsetFlag)
 			{
-				gDLL->getFlagEntityIFace()->destroy(m_graphics->offsetFlag);
+				destroyUnitFlag(m_graphics->offsetFlag, m_bBarbarianFlagOffset);
 			}
-			m_graphics->offsetFlag = gDLL->getFlagEntityIFace()->create(ePlayerOffset);
+			m_graphics->offsetFlag = createUnitFlag(ePlayerOffset);
+			m_bBarbarianFlagOffset = GET_PLAYER(ePlayerOffset).usesBarbarianAppearance();
 			if (m_graphics->offsetFlag)
 			{
 				gDLL->getFlagEntityIFace()->setPlot(m_graphics->offsetFlag, this, true);
@@ -12158,7 +12181,7 @@ CvString CvPlot::getScriptData() const
 void CvPlot::setScriptData(const char* szNewValue)
 {
 	SAFE_DELETE_ARRAY(m_szScriptData);
-	m_szScriptData = _strdup(szNewValue);
+	m_szScriptData = strcpy(new char[strlen(szNewValue) + 1], szNewValue);
 }
 
 // Protected Functions...
@@ -15255,9 +15278,9 @@ bool CvPlot::isInCityZoneOfControl(PlayerTypes ePlayer) const
 	| filtered(CvPlot::fn::isCity(false, NO_TEAM)))
 	{
 		const CvCity* pAdjacentCity = pAdjacentPlot->getPlotCity();
-		if (pAdjacentCity->isZoneOfControl())
+		if (pAdjacentCity->isZoneOfControl() && GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isAtWar(pAdjacentCity->getTeam()))
 		{
-			return GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isAtWar(pAdjacentCity->getTeam());
+			return true;
 		}
 	}
 	return false;

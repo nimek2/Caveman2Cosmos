@@ -21,6 +21,7 @@
 #include "WorldTurnRpc.h"
 #include "FaunaMultitask.h"
 #include "WorldTurnPopup.h"
+#include "FlagColorScope.h"
 #include "PeacekeepingMissions.h"
 #include "PortableGrowthMath.h"
 #include "CultureMath.h"
@@ -734,7 +735,11 @@ void CvPlayer::uninit()
 
 
 	m_triggersFired.clear();
-	m_mapScoreHistory.clear();
+	// Reinitializing a player slot resets only its score history.
+	for (HistoryMap::iterator it = m_history.begin(); it != m_history.end(); ++it)
+	{
+		it->second.present[HISTORY_SCORE].reset();
+	}
 	m_bonusExport.clear();
 	m_bonusImport.clear();
 	m_bonusMintedPercent.clear();
@@ -1583,13 +1588,13 @@ void CvPlayer::changeLeader(LeaderHeadTypes eNewLeader)
 	PROFILE_EXTRA_FUNC();
 	if (getLeaderType() == eNewLeader) return;
 
-	// Set new personality
-	changePersonalityType();
-
 	// Clear old traits
 	clearLeaderTraits();
 
 	GC.getInitCore().setLeader(getID(), eNewLeader);
+
+	// Set new personality
+	changePersonalityType();
 
 	// Add new traits
 	FAssertMsg((GC.getNumTraitInfos() > 0), "GC.getNumTraitInfos() is less than or equal to zero but is expected to be larger than zero in CvPlayer::init");
@@ -1676,7 +1681,7 @@ void CvPlayer::changeCiv(CivilizationTypes eNewCiv)
 
 	for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
 	{
-		if (eColor == NO_PLAYERCOLOR || (GET_PLAYER((PlayerTypes)iI).getPlayerColor() == eColor && iI != getID()) )
+		if (eColor == NO_PLAYERCOLOR || (GC.getInitCore().getColor((PlayerTypes)iI) == eColor && iI != getID()) )
 		{
 			for (int iK = 0; iK < GC.getNumPlayerColorInfos(); iK++)
 			{
@@ -1686,7 +1691,7 @@ void CvPlayer::changeCiv(CivilizationTypes eNewCiv)
 
 					for (int iL = 0; iL < MAX_PC_PLAYERS; iL++)
 					{
-						if (GET_PLAYER((PlayerTypes)iL).getPlayerColor() == iK)
+						if (GC.getInitCore().getColor((PlayerTypes)iL) == iK)
 						{
 							bValid = false;
 							break;
@@ -2111,11 +2116,40 @@ int CvPlayer::startingPlotRange() const
 
 bool CvPlayer::startingPlotWithinRange(CvPlot* pPlot, PlayerTypes ePlayer, int iRange, int iPass) const
 {
-	//PROFILE_FUNC();
+	PROFILE_FUNC();
 
-	//XXX changes to AI_foundValue (which are far more flexible) make this function
-	//	redundant but it is still called from Python.
-	return false;
+	const CvPlot* pStartingPlot = getStartingPlot();
+	if (pStartingPlot == NULL)
+	{
+		return false;
+	}
+
+	if (GC.getGame().isTeamGame())
+	{
+		if (GET_PLAYER(ePlayer).getTeam() == getTeam())
+		{
+			iRange *= GC.getDefineINT("OWN_TEAM_STARTING_MODIFIER");
+			iRange /= 100;
+		}
+		else
+		{
+			iRange *= GC.getDefineINT("RIVAL_TEAM_STARTING_MODIFIER");
+			iRange /= 100;
+		}
+	}
+
+	// Relax the minimum distance a bit on each failed retry pass so the map script
+	// can still find a valid start on tightly packed maps instead of failing outright.
+	iRange = std::max(1, iRange - iPass);
+
+	int iDistance = stepDistance(pPlot->getX(), pPlot->getY(), pStartingPlot->getX(), pStartingPlot->getY());
+	if (pStartingPlot->getArea() != pPlot->getArea())
+	{
+		iDistance *= 4;
+		iDistance /= 3;
+	}
+
+	return iDistance < iRange;
 }
 
 int CvPlayer::startingPlotDistanceFactor(const CvPlot* pPlot, PlayerTypes ePlayer, int iRange) const
@@ -2418,6 +2452,10 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 		{
 			oldOwner.changeCitiesLost(1);
 		}
+		else if (eOriginalOwner == eNewOwner)
+		{
+			GET_PLAYER(eOriginalOwner).changeCitiesLost(-1);
+		}
 		raze(pOldCity);
 	}
 	else
@@ -2576,6 +2614,13 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 		std::string scriptData = pOldCity->getScriptData();
 		const int iRevIdx = pOldCity->getRevolutionIndex();
 		const int iLocalRevIdx = pOldCity->getLocalRevIndex();
+		// Revolution mod revolt-cooldown/bonus fields, set on pOldCity by the Python cityAcquired handler
+		// fired above. They are native CvCity ints (not scriptData), so they are lost when pOldCity->kill()
+		// destroys the old city below unless captured and re-applied here like the revolution index.
+		const int iRevolutionCounter = pOldCity->getRevolutionCounter();
+		const int iReinforcementCounter = pOldCity->getReinforcementCounter();
+		const int iRevSuccessTimer = pOldCity->getRevSuccessTimer();
+		const int iRevIndexAverage = pOldCity->getRevIndexAverage();
 
 		const int iDamage = pOldCity->getDefenseDamage();
 
@@ -2669,6 +2714,10 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 		pNewCity->setScriptData(scriptData);
 		pNewCity->setRevolutionIndex(iRevIdx);
 		pNewCity->setLocalRevIndex(iLocalRevIdx);
+		pNewCity->setRevolutionCounter(iRevolutionCounter);
+		pNewCity->setReinforcementCounter(iReinforcementCounter);
+		pNewCity->changeRevSuccessTimer(iRevSuccessTimer); // new city starts at 0, so change == set
+		pNewCity->setRevIndexAverage(iRevIndexAverage);
 
 		for (int iI = 0; iI < MAX_PLAYERS; iI++)
 		{
@@ -3629,28 +3678,36 @@ const wchar_t* CvPlayer::getCivilizationAdjectiveKey() const
 }
 
 
+bool CvPlayer::usesBarbarianAppearance() const
+{
+	return getID() != NO_PLAYER && !isNPC() && isMinorCiv()
+		&& GC.getGame().isOption(GAMEOPTION_START_AS_BARBARIANS);
+}
+
+void CvPlayer::setUnitFlagsDirty() const
+{
+	foreach_(const CvUnit* unit, units())
+	{
+		CvPlot* plot = unit->plot();
+		if (plot) plot->setFlagDirty(true);
+	}
+}
+
 CvWString CvPlayer::getFlagDecal() const
 {
-	if (GC.getInitCore().getFlagDecal(getID()).empty())
-	{
-		return GC.getCivilizationInfo(getCivilizationType()).getFlagTexture();
-	}
-	else
-	{
-		return GC.getInitCore().getFlagDecal(getID());
-	}
+	const PlayerTypes player = usesBarbarianAppearance() ? BARBARIAN_PLAYER : getID();
+	const CvWString& decal = GC.getInitCore().getFlagDecal(player);
+	if (!decal.empty())
+		return decal;
+	return GC.getCivilizationInfo(GC.getInitCore().getCiv(player)).getFlagTexture();
 }
 
 bool CvPlayer::isWhiteFlag() const
 {
-	if (GC.getInitCore().getFlagDecal(getID()).empty())
-	{
-		return GC.getCivilizationInfo(getCivilizationType()).getArtInfo()->isWhiteFlag();
-	}
-	else
-	{
-		return GC.getInitCore().getWhiteFlag(getID());
-	}
+	const PlayerTypes player = usesBarbarianAppearance() ? BARBARIAN_PLAYER : getID();
+	if (!GC.getInitCore().getFlagDecal(player).empty())
+		return GC.getInitCore().getWhiteFlag(player);
+	return GC.getCivilizationInfo(GC.getInitCore().getCiv(player)).getArtInfo()->isWhiteFlag();
 }
 
 
@@ -4043,13 +4100,16 @@ void CvPlayer::doMultiMapTurn()
 
 void CvPlayer::recordHistory()
 {
-	m_mapEconomyHistory[GC.getGame().getGameTurn()] = calculateTotalCommerce();
-	m_mapPowerHistory[GC.getGame().getGameTurn()] = getPower();
-	m_mapIndustryHistory[GC.getGame().getGameTurn()] = calculateTotalYield(YIELD_PRODUCTION);
-	m_mapAgricultureHistory[GC.getGame().getGameTurn()] = calculateTotalYield(YIELD_FOOD);
-	m_mapCultureHistory[GC.getGame().getGameTurn()] = getCulture();
-	m_mapEspionageHistory[GC.getGame().getGameTurn()] = GET_TEAM(getTeam()).getEspionagePointsEver();
-	m_mapRevolutionStabilityHistory[GC.getGame().getGameTurn()] = getStabilityIndexAverage();
+	const uint turn = GC.getGame().getGameTurn();
+	HistoryBlock& block = m_history[turn / HISTORY_BLOCK_SIZE];
+	const uint offset = turn % HISTORY_BLOCK_SIZE;
+	block.set(offset, HISTORY_ECONOMY, calculateTotalCommerce());
+	block.set(offset, HISTORY_POWER, getPower());
+	block.set(offset, HISTORY_INDUSTRY, calculateTotalYield(YIELD_PRODUCTION));
+	block.set(offset, HISTORY_AGRICULTURE, calculateTotalYield(YIELD_FOOD));
+	block.set(offset, HISTORY_CULTURE, getCulture());
+	block.set(offset, HISTORY_ESPIONAGE, GET_TEAM(getTeam()).getEspionagePointsEver());
+	block.set(offset, HISTORY_STABILITY, getStabilityIndexAverage());
 }
 
 // Dump stats to BBAI log
@@ -5042,7 +5102,10 @@ bool CvPlayer::canContact(PlayerTypes ePlayer) const
 		if (!GET_TEAM(ourTeam).isHasMet(theirTeam))
 			return false;
 
-		if (::atWar(ourTeam, theirTeam) && !GET_TEAM(ourTeam).canChangeWarPeace(theirTeam))
+		// The engine checks contact eligibility before opening the mandatory
+		// peace offer, even though ordinary war/peace changes are locked.
+		if (::atWar(ourTeam, theirTeam) && !GET_TEAM(ourTeam).canChangeWarPeace(theirTeam)
+		&& !GET_TEAM(ourTeam).isMinorPeacePending(theirTeam))
 			return false;
 		}
 
@@ -5306,6 +5369,9 @@ void CvPlayer::handleDiploEvent(DiploEventTypes eDiploEvent, PlayerTypes ePlayer
 			}
 			break;
 		}
+		case DIPLOEVENT_MINOR_PEACE:
+			GET_TEAM(getTeam()).resolveMinorPeace(GET_PLAYER(ePlayer).getTeam(), iData1 != 0);
+			break;
 		case DIPLOEVENT_DO_NOT_BOTHER:
 		{
 			if (!isHumanPlayer())
@@ -8766,7 +8832,7 @@ int CvPlayer::getResearchTurnsLeftTimes100(TechTypes eTech, bool bOverflow) cons
 		&& (iI == getID() || GET_PLAYER((PlayerTypes)iI).getCurrentResearch() == eTech))
 		{
 			iResearchRate += GET_PLAYER((PlayerTypes)iI).calculateResearchRate(eTech);
-			iOverflow += getModifiedIntValue(GET_PLAYER((PlayerTypes)iI).getOverflowResearch(), calculateResearchModifier(eTech));
+			iOverflow += getModifiedIntValue(GET_PLAYER((PlayerTypes)iI).getOverflowResearch(), GET_PLAYER((PlayerTypes)iI).calculateResearchModifier(eTech));
 		}
 	}
 
@@ -10794,12 +10860,16 @@ int CvPlayer::getFinalUnitUpkeepChange(const int iExtra, const bool bMilitary)
 {
 	if (iExtra == 0) return 0;
 
+	// Capture the real baseline before the temporary change below, so a dirty
+	// cache gets refreshed with the true value rather than the hypothetical one.
+	const int64_t iBaseline = getFinalUnitUpkeep();
+
 	// Temporary change
 	if (bMilitary)
 		m_iUnitUpkeepMilitary100 += iExtra;
 	else m_iUnitUpkeepCivilian100 += iExtra;
 
-	const int iChange = static_cast<int>(calcFinalUnitUpkeep(false) - getFinalUnitUpkeep());
+	const int iChange = static_cast<int>(calcFinalUnitUpkeep(false) - iBaseline);
 
 	// Very important to restore the real value!
 	if (bMilitary)
@@ -13300,37 +13370,44 @@ bool CvPlayer::isDoNotBotherStatus(PlayerTypes playerID) const
 }
 
 
+__declspec(thread) bool FlagColorScope::s_active = false;
+
 PlayerColorTypes CvPlayer::getPlayerColor() const
 {
+	if (usesBarbarianAppearance() && !(FlagColorScope::active() && getID() == GC.getGame().getActivePlayer()))
+		return GC.getInitCore().getColor(BARBARIAN_PLAYER);
 	return GC.getInitCore().getColor(getID());
 }
 
 
-int CvPlayer::getPlayerTextColorR() const
+static const NiColorA& playerTextColor(const CvPlayer& player)
 {
-	FAssertMsg(getPlayerColor() != NO_PLAYERCOLOR, "getPlayerColor() is not expected to be equal with NO_PLAYERCOLOR");
-	return ((int)(GC.getColorInfo((ColorTypes) GC.getPlayerColorInfo(getPlayerColor()).getTextColorType()).getColor().r * 255));
+	if (player.usesBarbarianAppearance())
+		return GC.getColorInfo((ColorTypes)GC.getInfoTypeForString("COLOR_LIGHT_GREY")).getColor();
+
+	const PlayerColorTypes color = GC.getInitCore().getColor(player.getID());
+	FAssert(color != NO_PLAYERCOLOR);
+	return GC.getColorInfo((ColorTypes)GC.getPlayerColorInfo(color).getTextColorType()).getColor();
 }
 
+int CvPlayer::getPlayerTextColorR() const
+{
+	return (int)(playerTextColor(*this).r * 255);
+}
 
 int CvPlayer::getPlayerTextColorG() const
 {
-	FAssertMsg(getPlayerColor() != NO_PLAYERCOLOR, "getPlayerColor() is not expected to be equal with NO_PLAYERCOLOR");
-	return ((int)(GC.getColorInfo((ColorTypes) GC.getPlayerColorInfo(getPlayerColor()).getTextColorType()).getColor().g * 255));
+	return (int)(playerTextColor(*this).g * 255);
 }
-
 
 int CvPlayer::getPlayerTextColorB() const
 {
-	FAssertMsg(getPlayerColor() != NO_PLAYERCOLOR, "getPlayerColor() is not expected to be equal with NO_PLAYERCOLOR");
-	return ((int)(GC.getColorInfo((ColorTypes) GC.getPlayerColorInfo(getPlayerColor()).getTextColorType()).getColor().b * 255));
+	return (int)(playerTextColor(*this).b * 255);
 }
-
 
 int CvPlayer::getPlayerTextColorA() const
 {
-	FAssertMsg(getPlayerColor() != NO_PLAYERCOLOR, "getPlayerColor() is not expected to be equal with NO_PLAYERCOLOR");
-	return ((int)(GC.getColorInfo((ColorTypes) GC.getPlayerColorInfo(getPlayerColor()).getTextColorType()).getColor().a * 255));
+	return (int)(playerTextColor(*this).a * 255);
 }
 
 
@@ -16416,62 +16493,63 @@ void CvPlayer::clearSpaceShipPopups()
 	}
 }
 
+int64_t CvPlayer::getHistory(int iTurn, HistoryType type) const
+{
+	const uint turn = static_cast<uint>(iTurn);
+	const HistoryMap::const_iterator it = m_history.find(turn / HISTORY_BLOCK_SIZE);
+	const uint offset = turn % HISTORY_BLOCK_SIZE;
+	return it != m_history.end() && it->second.present[type].test(offset) ? it->second.values[offset][type] : 0;
+}
+
 int64_t CvPlayer::getScoreHistory(int iTurn) const
 {
-	CvTurnScoreMap::const_iterator it = m_mapScoreHistory.find(iTurn);
-	return it != m_mapScoreHistory.end() ? it->second : 0;
+	return getHistory(iTurn, HISTORY_SCORE);
 }
 
 void CvPlayer::updateScoreHistory(int iTurn, int64_t iBestScore)
 {
 	if ( isEverAlive() )
 	{
-		m_mapScoreHistory[iTurn] = iBestScore;
+		const uint turn = static_cast<uint>(iTurn);
+		m_history[turn / HISTORY_BLOCK_SIZE].set(turn % HISTORY_BLOCK_SIZE, HISTORY_SCORE, iBestScore);
 	}
 }
 
 int64_t CvPlayer::getEconomyHistory(int iTurn) const
 {
-	CvTurnScoreMap::const_iterator it = m_mapEconomyHistory.find(iTurn);
-	return it != m_mapEconomyHistory.end() ? it->second : 0;
+	return getHistory(iTurn, HISTORY_ECONOMY);
 }
 
 int64_t CvPlayer::getIndustryHistory(int iTurn) const
 {
-	CvTurnScoreMap::const_iterator it = m_mapIndustryHistory.find(iTurn);
-	return it != m_mapIndustryHistory.end() ? it->second : 0;
+	return getHistory(iTurn, HISTORY_INDUSTRY);
 }
 
 int64_t CvPlayer::getAgricultureHistory(int iTurn) const
 {
-	CvTurnScoreMap::const_iterator it = m_mapAgricultureHistory.find(iTurn);
-	return it != m_mapAgricultureHistory.end() ? it->second : 0;
+	return getHistory(iTurn, HISTORY_AGRICULTURE);
 }
 
 int64_t CvPlayer::getPowerHistory(int iTurn) const
 {
-	CvTurnScoreMap::const_iterator it = m_mapPowerHistory.find(iTurn);
-	return it != m_mapPowerHistory.end() ? it->second : 0;
+	return getHistory(iTurn, HISTORY_POWER);
 }
 
 int64_t CvPlayer::getCultureHistory(int iTurn) const
 {
-	CvTurnScoreMap::const_iterator it = m_mapCultureHistory.find(iTurn);
-	return it != m_mapCultureHistory.end() ? it->second : 0;
+	return getHistory(iTurn, HISTORY_CULTURE);
 }
 
 int64_t CvPlayer::getEspionageHistory(int iTurn) const
 {
-	CvTurnScoreMap::const_iterator it = m_mapEspionageHistory.find(iTurn);
-	return it != m_mapEspionageHistory.end() ? it->second : 0;
+	return getHistory(iTurn, HISTORY_ESPIONAGE);
 }
 
 // RevolutionDCM - record revolution stability history
 // Data is used for the CvInfo graphs
 int64_t CvPlayer::getRevolutionStabilityHistory(int iTurn) const
 {
-	CvTurnScoreMap::const_iterator it = m_mapRevolutionStabilityHistory.find(iTurn);
-	return it != m_mapRevolutionStabilityHistory.end() ? it->second : 0;
+	return getHistory(iTurn, HISTORY_STABILITY);
 }
 
 
@@ -17617,11 +17695,11 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				for (int i = 0; i < pPlot->getNumUnits(); i++)
 				{
 					pTargetUnit = pPlot->getUnitByIndex(i);
-					if (pTargetUnit && pTargetUnit->AI_getUnitAIType() == UNITAI_WORKER)
+					if (pTargetUnit && pTargetUnit->AI_getUnitAIType() == UNITAI_WORKER && pTargetUnit->getTeam() == eTargetTeam)
 					{
-						if (pTargetUnit->getTeam() == eTargetTeam) break;
-						pTargetUnit = NULL;
+						break;
 					}
+					pTargetUnit = NULL;
 				}
 			}
 			if (pTargetUnit && pTargetUnit->getTeam() == eTargetTeam)
@@ -17950,10 +18028,13 @@ void CvPlayer::doAdvancedStartAction(AdvancedStartActionTypes eAction, int iX, i
 				{
 					CvUnit* pUnit = ::getUnit(pUnitNode->m_data);
 
-					iCost = getAdvancedStartUnitCost(pUnit->getUnitType(), false);
+					iCost = getAdvancedStartUnitCost(pUnit->getUnitType(), false, pPlot);
 					FAssertMsg(iCost != -1, "If this is -1 then that means it's going to try to delete a unit which shouldn't exist");
-					pUnit->kill(false);
-					changeAdvancedStartPoints(iCost);
+					if (iCost != -1)
+					{
+						pUnit->kill(false);
+						changeAdvancedStartPoints(iCost);
+					}
 				}
 			}
 
@@ -18164,7 +18245,7 @@ void CvPlayer::doAdvancedStartAction(AdvancedStartActionTypes eAction, int iX, i
 				if (currentRoute != eRoute)
 				{
 					eRoute = currentRoute != NO_ROUTE ? currentRoute : pPlot->getRouteType();
-					iCost = getAdvancedStartRouteCost(eRoute, bAdd);
+					iCost = getAdvancedStartRouteCost(eRoute, bAdd, pPlot);
 				}
 
 				if (iCost < 0)
@@ -19320,6 +19401,19 @@ void CvPlayer::setPbemNewTurn(bool bNew)
 // read object from a stream
 // used during load
 //
+// Keep the original series order, field names and double values on disk.
+const char* const CvPlayer::historyCountTags[NUM_HISTORY_TYPES] =
+{
+	"CvPlayer::numScoreHistEntries",
+	"CvPlayer::numEconHistEntries",
+	"CvPlayer::numIndHistEntries",
+	"CvPlayer::numAgriHistEntries",
+	"CvPlayer::numPowerHistEntries",
+	"CvPlayer::numCultHistEntries",
+	"CvPlayer::numEspHistEntries",
+	"CvPlayer::numRevHistEntries",
+};
+
 void CvPlayer::read(FDataStreamBase* pStream)
 {
  SaveLoadDefaults::PromotionScope promotionDefaults(true);
@@ -19990,118 +20084,21 @@ void CvPlayer::read(FDataStreamBase* pStream)
 			}
 		}
 
+		m_history.clear();
+		for (int type = 0; type < NUM_HISTORY_TYPES; ++type)
 		{
-			uint iSize;
-			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &iSize, "numScoreHistEntries");
-			for (uint i = 0; i < iSize; i++)
+			uint count = 0;
+			wrapper.Read(historyCountTags[type], &count);
+			for (uint i = 0; i < count; ++i)
 			{
-				int iTurn;
+				int iTurn = 0;
 				double fScore = 0;
 				WRAPPER_READ(wrapper, "CvPlayer", &iTurn);
 				WRAPPER_READ(wrapper, "CvPlayer", &fScore);
-				m_mapScoreHistory[iTurn] = static_cast<int64_t>(fScore);
+				const uint turn = static_cast<uint>(iTurn);
+				m_history[turn / HISTORY_BLOCK_SIZE].set(turn % HISTORY_BLOCK_SIZE, static_cast<HistoryType>(type), static_cast<int64_t>(fScore));
 			}
 		}
-
-		{
-			m_mapEconomyHistory.clear();
-			uint iSize;
-			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &iSize, "numEconHistEntries");
-			for (uint i = 0; i < iSize; i++)
-			{
-				int iTurn;
-				double fScore = 0;
-				WRAPPER_READ(wrapper, "CvPlayer", &iTurn);
-				WRAPPER_READ(wrapper, "CvPlayer", &fScore);
-				m_mapEconomyHistory[iTurn] = static_cast<int64_t>(fScore);
-			}
-		}
-
-		{
-			m_mapIndustryHistory.clear();
-			uint iSize;
-			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &iSize, "numIndHistEntries");
-			for (uint i = 0; i < iSize; i++)
-			{
-				int iTurn;
-				double fScore = 0;
-				WRAPPER_READ(wrapper, "CvPlayer", &iTurn);
-				WRAPPER_READ(wrapper, "CvPlayer", &fScore);
-				m_mapIndustryHistory[iTurn] = static_cast<int64_t>(fScore);
-			}
-		}
-
-		{
-			m_mapAgricultureHistory.clear();
-			uint iSize;
-			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &iSize, "numAgriHistEntries");
-			for (uint i = 0; i < iSize; i++)
-			{
-				int iTurn;
-				double fScore = 0;
-				WRAPPER_READ(wrapper, "CvPlayer", &iTurn);
-				WRAPPER_READ(wrapper, "CvPlayer", &fScore);
-				m_mapAgricultureHistory[iTurn] = static_cast<int64_t>(fScore);
-			}
-		}
-
-		{
-			m_mapPowerHistory.clear();
-			uint iSize;
-			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &iSize, "numPowerHistEntries");
-			for (uint i = 0; i < iSize; i++)
-			{
-				int iTurn;
-				double fScore = 0;
-				WRAPPER_READ(wrapper, "CvPlayer", &iTurn);
-				WRAPPER_READ(wrapper, "CvPlayer", &fScore);
-				m_mapPowerHistory[iTurn] = static_cast<int64_t>(fScore);
-			}
-		}
-
-		{
-			m_mapCultureHistory.clear();
-			uint iSize;
-			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &iSize, "numCultHistEntries");
-			for (uint i = 0; i < iSize; i++)
-			{
-				int iTurn;
-				double fScore = 0;
-				WRAPPER_READ(wrapper, "CvPlayer", &iTurn);
-				WRAPPER_READ(wrapper, "CvPlayer", &fScore);
-				m_mapCultureHistory[iTurn] = static_cast<int64_t>(fScore);
-			}
-		}
-
-		{
-			m_mapEspionageHistory.clear();
-			uint iSize;
-			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &iSize, "numEspHistEntries");
-			for (uint i = 0; i < iSize; i++)
-			{
-				int iTurn;
-				double fScore = 0;
-				WRAPPER_READ(wrapper, "CvPlayer", &iTurn);
-				WRAPPER_READ(wrapper, "CvPlayer", &fScore);
-				m_mapEspionageHistory[iTurn] = static_cast<int64_t>(fScore);
-			}
-		}
-
-		// RevolutionDCM - read revolution stability history data from disk
-		{
-			m_mapRevolutionStabilityHistory.clear();
-			uint iSize;
-			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &iSize, "numRevHistEntries");
-			for (uint i = 0; i < iSize; i++)
-			{
-				int iTurn;
-				double fScore = 0;
-				WRAPPER_READ(wrapper, "CvPlayer", &iTurn);
-				WRAPPER_READ(wrapper, "CvPlayer", &fScore);
-				m_mapRevolutionStabilityHistory[iTurn] = static_cast<int64_t>(fScore);
-			}
-		}
-		// RevolutionDCM end
 
 		{
 			m_mapEventsOccured.clear();
@@ -21179,95 +21176,29 @@ void CvPlayer::write(FDataStreamBase* pStream)
 			}
 		}
 
+		for (int type = 0; type < NUM_HISTORY_TYPES; ++type)
 		{
-			uint iSize = m_mapScoreHistory.size();
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", iSize, "numScoreHistEntries");
-			CvTurnScoreMap::iterator it;
-			for (it = m_mapScoreHistory.begin(); it != m_mapScoreHistory.end(); ++it)
+			uint count = 0;
+			for (HistoryMap::const_iterator it = m_history.begin(); it != m_history.end(); ++it)
 			{
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", it->first, "iTurn");
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", static_cast<double>(it->second), "fScore");
+				count += it->second.present[type].count();
+			}
+			int idHint = 0, idSeq = -1;
+			wrapper.Write(historyCountTags[type], idHint, idSeq, count);
+			for (HistoryMap::const_iterator it = m_history.begin(); it != m_history.end(); ++it)
+			{
+				const HistoryBlock& block = it->second;
+				for (uint offset = 0; offset < HISTORY_BLOCK_SIZE; ++offset)
+				{
+					if (block.present[type].test(offset))
+					{
+						const int turn = static_cast<int>(it->first * HISTORY_BLOCK_SIZE + offset);
+						WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", turn, "iTurn");
+						WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", static_cast<double>(block.values[offset][type]), "fScore");
+					}
+				}
 			}
 		}
-
-		{
-			uint iSize = m_mapEconomyHistory.size();
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", iSize, "numEconHistEntries");
-			CvTurnScoreMap::iterator it;
-			for (it = m_mapEconomyHistory.begin(); it != m_mapEconomyHistory.end(); ++it)
-			{
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", it->first, "iTurn");
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", static_cast<double>(it->second), "fScore");
-			}
-		}
-
-		{
-			uint iSize = m_mapIndustryHistory.size();
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", iSize, "numIndHistEntries");
-			CvTurnScoreMap::iterator it;
-			for (it = m_mapIndustryHistory.begin(); it != m_mapIndustryHistory.end(); ++it)
-			{
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", it->first, "iTurn");
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", static_cast<double>(it->second), "fScore");
-			}
-		}
-
-		{
-			uint iSize = m_mapAgricultureHistory.size();
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", iSize, "numAgriHistEntries");
-			CvTurnScoreMap::iterator it;
-			for (it = m_mapAgricultureHistory.begin(); it != m_mapAgricultureHistory.end(); ++it)
-			{
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", it->first, "iTurn");
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", static_cast<double>(it->second), "fScore");
-			}
-		}
-
-		{
-			uint iSize = m_mapPowerHistory.size();
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", iSize, "numPowerHistEntries");
-			CvTurnScoreMap::iterator it;
-			for (it = m_mapPowerHistory.begin(); it != m_mapPowerHistory.end(); ++it)
-			{
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", it->first, "iTurn");
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", static_cast<double>(it->second), "fScore");
-			}
-		}
-
-		{
-			uint iSize = m_mapCultureHistory.size();
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", iSize, "numCultHistEntries");
-			CvTurnScoreMap::iterator it;
-			for (it = m_mapCultureHistory.begin(); it != m_mapCultureHistory.end(); ++it)
-			{
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", it->first, "iTurn");
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", static_cast<double>(it->second), "fScore");
-			}
-		}
-
-		{
-			uint iSize = m_mapEspionageHistory.size();
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", iSize, "numEspHistEntries");
-			CvTurnScoreMap::iterator it;
-			for (it = m_mapEspionageHistory.begin(); it != m_mapEspionageHistory.end(); ++it)
-			{
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", it->first, "iTurn");
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", static_cast<double>(it->second), "fScore");
-			}
-		}
-
-		// RevolutionDCM - save revolution stability history to disk
-		{
-			uint iSize = m_mapRevolutionStabilityHistory.size();
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", iSize, "numRevHistEntries");
-			CvTurnScoreMap::iterator it;
-			for (it = m_mapRevolutionStabilityHistory.begin(); it != m_mapRevolutionStabilityHistory.end(); ++it)
-			{
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", it->first, "iTurn");
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", static_cast<double>(it->second), "fScore");
-			}
-		}
-		// RevolutionDCM - end
 
 		{
 			uint iSize = m_mapEventsOccured.size();
@@ -22513,9 +22444,14 @@ bool CvPlayer::canDoEvent(EventTypes eEvent, const EventTriggeredData& kTriggere
 		}
 	}
 
-	if (NO_PLAYER != kTriggeredData.m_eOtherPlayer)
+	if (NO_PLAYER != kTriggeredData.m_eOtherPlayer && 0 != kEvent.getEspionagePoints())
 	{
-		if (kEvent.getEspionagePoints() + GET_TEAM(getTeam()).getEspionagePointsAgainstTeam(GET_PLAYER(kTriggeredData.m_eOtherPlayer).getTeam()) < 0)
+		int iEspionagePoints = kEvent.getEspionagePoints();
+		if (kEvent.isGameSpeedScale())
+		{
+			iEspionagePoints = iEspionagePoints * GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getSpeedPercent() / 100;
+		}
+		if (iEspionagePoints + GET_TEAM(getTeam()).getEspionagePointsAgainstTeam(GET_PLAYER(kTriggeredData.m_eOtherPlayer).getTeam()) < 0)
 		{
 			return false;
 		}
@@ -25037,12 +24973,12 @@ void CvPlayer::invalidatePopulationRankCache()
 
 void CvPlayer::invalidateYieldRankCache(YieldTypes eYield)
 {
-	algo::for_each(cities(), CvCity::fn::invalidateYieldRankCache());
+	algo::for_each(cities(), CvCity::fn::invalidateYieldRankCache(eYield));
 }
 
 void CvPlayer::invalidateCommerceRankCache(CommerceTypes eCommerce)
 {
-	algo::for_each(cities(), CvCity::fn::invalidateCommerceRankCache());
+	algo::for_each(cities(), CvCity::fn::invalidateCommerceRankCache(eCommerce));
 }
 
 
@@ -25203,7 +25139,7 @@ bool CvPlayer::canDoResolution(VoteSourceTypes eVoteSource, const VoteSelectionS
 			TeamTypes eMaster = getTeam();
 			for (int iMaster = 0; iMaster < MAX_PC_TEAMS; ++iMaster)
 			{
-				if (iMaster != getID() && kOurTeam.isVassal((TeamTypes)iMaster))
+				if (iMaster != (int)getTeam() && kOurTeam.isVassal((TeamTypes)iMaster))
 				{
 					if (GET_TEAM((TeamTypes)iMaster).isVotingMember(eVoteSource))
 					{
@@ -27093,9 +27029,6 @@ CvCity* CvPlayer::getBestHQCity(CorporationTypes eCorporation) const
 	foreach_(CvCity* pLoopCity, cities())
 	{
 		int iValue = 0;
-		//If we find no best city, the capital will do.
-		if (pLoopCity->isCapital())
-			pBestCity = pLoopCity;
 		if (!pLoopCity->isHasCorporation(eCorporation))
 		{
 			if (pLoopCity->isConnectedTo(pCurrentHQ))
@@ -27161,6 +27094,12 @@ CvCity* CvPlayer::getBestHQCity(CorporationTypes eCorporation) const
 			iBestValue = iValue;
 			pBestCity = pLoopCity;
 		}
+	}
+
+	// If we find no best city, the capital will do.
+	if (!pBestCity)
+	{
+		pBestCity = getCapitalCity();
 	}
 
 	return pBestCity;
@@ -28039,7 +27978,7 @@ int CvPlayer::doMultipleResearch(int iOverflow)
 
 		iOverflow -= getModifiedIntValue(
 			static_cast<int>(std::min<int64_t>(GET_TEAM(getTeam()).getResearchCost(eCurrentTech) - GET_TEAM(getTeam()).getResearchProgress(eCurrentTech), MAX_INT)),
-			calculateResearchModifier(eCurrentTech)
+			-calculateResearchModifier(eCurrentTech)
 		);
 		GET_TEAM(getTeam()).setHasTech(eCurrentTech, true, getID(), true, true);
 
@@ -28798,7 +28737,10 @@ int CvPlayer::getScoreComponent(int iRawScore, int iInitial, int iMax, int iFact
 		if (bExponential && (iInitial != 0))
 		{
 			float fRatio = float(iMax) / float(iInitial);
-			iMax = iInitial * int(pow(fRatio, fTurnRatio));
+			// Truncate the whole interpolated product, not pow() alone. fRatio is commonly in [1,2) and
+			// fTurnRatio in [0,1], so int(pow(...)) floors to 1 and pins iMax to iInitial, freezing the
+			// exponential score components (pop/land/tech) for the whole game. Matches the original BtS formula.
+			iMax = int(float(iInitial) * pow(fRatio, fTurnRatio));
 		}
 		else
 		{
@@ -28920,7 +28862,7 @@ void CvPlayer::changeSpecialistYieldPercentChanges(SpecialistTypes eIndex1, Yiel
 
 		foreach_(CvCity* pLoopCity, cities())
 		{
-			const int iExistingValue = pLoopCity->getSpecialistCount(eIndex1) * (getSpecialistYieldPercentChanges(eIndex1, eIndex2) - iOldValue) / 100;
+			const int iExistingValue = (pLoopCity->getFreeSpecialistCount(eIndex1) + pLoopCity->getSpecialistCount(eIndex1)) * (getSpecialistYieldPercentChanges(eIndex1, eIndex2) - iOldValue) / 100;
 			// set the new
 			pLoopCity->changeExtraYield(eIndex2, iExistingValue);
 		}
@@ -28935,9 +28877,12 @@ int CvPlayer::getFractionalCombatExperience() const
 void CvPlayer::changeFractionalCombatExperience(int iChange, UnitTypes eGGType)
 {
 	m_iFractionalCombatExperience += iChange;
-	const int iNewXP = std::max(1, m_iFractionalCombatExperience / 100);
-	changeCombatExperience(iNewXP, eGGType);
-	m_iFractionalCombatExperience -= iNewXP * 100;
+	const int iNewXP = m_iFractionalCombatExperience / 100;
+	if (iNewXP > 0)
+	{
+		changeCombatExperience(iNewXP, eGGType);
+		m_iFractionalCombatExperience -= iNewXP * 100;
+	}
 }
 
 
@@ -29111,12 +29056,19 @@ void CvPlayer::clearModifierTotals()
 	m_iRevIdxDistanceModifier = 0;
 	m_iRevIdxHolyCityGood = 0;
 	m_iRevIdxHolyCityBad = 0;
+	m_iRevIdxLocal = 0;
+	m_iRevIdxNational = 0;
 	m_fRevIdxNationalityMod = 0;
 	m_fRevIdxBadReligionMod = 0;
 	m_fRevIdxGoodReligionMod = 0;
 	m_iCityLimit = 0;
 	m_iCityOverLimitUnhappy = 0;
 	m_iForeignUnhappyPercent = 0;
+	m_iEnslavementChance = 0;
+	m_iLandmarkHappiness = 0;
+	m_iNoLandmarkAngerCount = 0;
+	m_iCorporationSpreadModifier = 0;
+	m_iMaxConscript = 0;
 
 	m_iBaseFreeUnitUpkeepCivilian = 0;
 	m_iBaseFreeUnitUpkeepMilitary = 0;
@@ -30784,11 +30736,16 @@ void CvPlayer::doPromoteLeader()
 				gDLL->getInterfaceIFace()->addPopup(pInfo, getID());
 				return;
 			}
+			// Fresh search for this pass; reusing the positive pass's leftover
+			// eBestTrait/iBestValue would make this loop a near no-op and then
+			// strip the trait the positive pass just granted.
+			iBestValue = 0;
+			eBestTrait = NO_TRAIT;
 			for (int iI = 0; iI < GC.getNumTraitInfos(); iI++)
 			{
 				eTrait = ((TraitTypes)iI);
 
-				if (canLearnTrait(eTrait) || canUnlearnTrait(eTrait, false))
+				if (canLearnTrait(eTrait, true) || canUnlearnTrait(eTrait, false))
 				{
 					iValue = 0;
 					for (int iJ = 0; iJ < GC.getNumFlavorTypes(); iJ++)
@@ -31744,7 +31701,7 @@ void CvPlayer::changeFreedomFighterCount(int iChange)
 
 int CvPlayer::getExtraFreedomFighters() const
 {
-	return (m_iExtraFreedomFighters > 0);
+	return m_iExtraFreedomFighters;
 }
 
 void CvPlayer::changeExtraFreedomFighters(int iChange)
@@ -31982,7 +31939,22 @@ void CvPlayer::processTech(const TechTypes eTech, const int iChange)
 
 	if (tech.isLanguage())
 	{
-		m_bHasLanguage = true;
+		if (iChange > 0)
+		{
+			m_bHasLanguage = true;
+		}
+		else
+		{
+			m_bHasLanguage = false;
+			for (int iI = 0; iI < GC.getNumTechInfos(); iI++)
+			{
+				if (GC.getTechInfo((TechTypes)iI).isLanguage() && GET_TEAM(getTeam()).isHasTech((TechTypes)iI))
+				{
+					m_bHasLanguage = true;
+					break;
+				}
+			}
+		}
 	}
 
 	for (int i = 0; i < NUM_COMMERCE_TYPES; i++)

@@ -44,6 +44,7 @@
 #include "FVariableSystem.h"
 #include "CityOutputHistory.h"
 #include "FpkRamStore.h"
+#include "CvEnginePatch.h"
 #include <time.h>
 #include <sstream>
 
@@ -833,11 +834,9 @@ int cvInternalGlobals::getNumMainMenus() const
 
 CvMainMenuInfo& cvInternalGlobals::getMainMenus(int i) const
 {
-	if (i >= getNumMainMenus())
-	{
-		return *(m_paMainMenus[0]);
-	}
-
+	// Match the sibling accessors: guard both bounds (the old clamp had no i < 0 check and
+	// returned [0] even on an empty vector). The only external caller already range-checks.
+	FASSERT_BOUNDS(0, getNumMainMenus(), i);
 	return *(m_paMainMenus[i]);
 }
 /************************************************************************************************/
@@ -891,6 +890,7 @@ void cvInternalGlobals::updateReplacements()
 {
 	SightGeometryCache::Change sightChange;
 	m_bonusAssociatedUnits.clear();
+	m_seeInvisibleUnits.clear();
 //ReplacementStep
 	m_WorldInfoReplacements.updateReplacements(m_paWorldInfo);
 	m_UnitInfoReplacements.updateReplacements(m_paUnitInfo);
@@ -2572,9 +2572,9 @@ CvString*& cvInternalGlobals::getDirectionTypes()
 	return m_paszDirectionTypes;
 }
 
-CvString& cvInternalGlobals::getDirectionTypes(AutomateTypes e)
+CvString& cvInternalGlobals::getDirectionTypes(DirectionTypes e)
 {
-	FASSERT_BOUNDS(0, NUM_AUTOMATE_TYPES, e);
+	FASSERT_BOUNDS(0, NUM_DIRECTION_TYPES, e);
 	return m_paszDirectionTypes[e];
 }
 
@@ -2868,6 +2868,7 @@ void cvInternalGlobals::deleteInfoArrays()
 	SightGeometryCache::Change sightChange;
 	m_traitFreePromotionCandidates.clear();
 	m_bonusAssociatedUnits.clear();
+	m_seeInvisibleUnits.clear();
 	algo::for_each(m_aInfoVectors, bind(deleteInfoArray, _1));
 
 	m_paModLoadControlVector.clear();
@@ -2999,6 +3000,7 @@ void cvInternalGlobals::infosReset()
 {
 	SightGeometryCache::Change sightChange;
 	m_bonusAssociatedUnits.clear();
+	m_seeInvisibleUnits.clear();
 	PROFILE_EXTRA_FUNC();
 	foreach_(const std::vector<CvInfoBase*>* infoVector, m_aInfoVectors)
 	{
@@ -3252,6 +3254,7 @@ void cvInternalGlobals::setIsBug()
 	::setIsBug();
 	if (getBugOptionBOOL("MainInterface__FPKRAMCache", true)) FpkRamStore::start();
 	else FpkRamStore::shutdown();
+	CvEnginePatch::disableMotionBlur();
 	refreshOptionsBUG();
 	CvViewport::configureStartupOptions();
 }
@@ -3320,6 +3323,7 @@ void cvInternalGlobals::doPostLoadCaching()
 {
 	SightGeometryCache::Change sightChange;
 	m_bonusAssociatedUnits.clear();
+	m_seeInvisibleUnits.clear();
 	PROFILE_EXTRA_FUNC();
 	checkInitialCivics();
 
@@ -3353,6 +3357,7 @@ void cvInternalGlobals::doPostLoadCaching()
 				}
 			}
 		}
+		m_mapBonuses.clear(); // rebuilt below; clear so a reload doesn't accumulate duplicates
 		for (int iBonus = 0; iBonus < iNumBonusInfos; iBonus++)
 		{
 			if (getBonusInfo(static_cast<BonusTypes>(iBonus)).getPlacementOrder() > -1)
@@ -3365,6 +3370,7 @@ void cvInternalGlobals::doPostLoadCaching()
 	{
 		//TB: Set Statuses and starsigns
 		m_aiStatusPromotions.clear();
+		m_starsigns.clear(); // same as above: clear so a reload doesn't accumulate duplicate starsigns
 		for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
 		{
 			const PromotionTypes ePromoX = static_cast<PromotionTypes>(iI);
@@ -3705,6 +3711,49 @@ void cvInternalGlobals::cacheGameSpecificValues()
 		}
 		else info->setLevel(-1);
 	}
+}
+
+// Classic detection uses the active XML SeeInvisible lists, including modular
+// units and replacements. Preserve the unit order used for AI tie breaking.
+const std::vector<UnitTypes>& cvInternalGlobals::getSeeInvisibleUnits(InvisibleTypes eType) const
+{
+	FASSERT_BOUNDS(0, getNumInvisibleInfos(), eType);
+	// CvUnit::isNegatesInvisible disables intrinsic types without Size Matters.
+	if (getInvisibleInfo(eType).isIntrinsic() && !getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
+	{
+		static const std::vector<UnitTypes> none;
+		return none;
+	}
+	if (m_seeInvisibleUnits.empty())
+	{
+		std::vector<bool> hasTarget(getNumInvisibleInfos(), false);
+		m_seeInvisibleUnits.resize(getNumInvisibleInfos());
+		for (int i = 0; i < getNumUnitInfos(); ++i)
+		{
+			const UnitTypes eUnit = (UnitTypes)i;
+			const CvUnitInfo& unit = getUnitInfo(eUnit);
+			const int hidden = unit.getInvisibleType();
+			if (hidden >= 0 && hidden < getNumInvisibleInfos() && !unit.isInvisible())
+			{
+				hasTarget[hidden] = true;
+			}
+			for (int j = 0; j < unit.getNumSeeInvisibleTypes(); ++j)
+			{
+				const int type = unit.getSeeInvisibleType(j);
+				if (type < 0 || type >= getNumInvisibleInfos()) continue;
+				std::vector<UnitTypes>& units = m_seeInvisibleUnits[type];
+				if (units.empty() || units.back() != eUnit)
+				{
+					units.push_back(eUnit);
+				}
+			}
+		}
+		for (int i = 0; i < getNumInvisibleInfos(); ++i)
+		{
+			if (!hasTarget[i]) m_seeInvisibleUnits[i].clear();
+		}
+	}
+	return m_seeInvisibleUnits[eType];
 }
 
 const std::vector<UnitTypes>& cvInternalGlobals::getBonusAssociatedUnits(BonusTypes eBonus) const

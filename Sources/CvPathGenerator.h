@@ -302,7 +302,6 @@ public:
 	bool generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1, PathWorkBudget* workBudget = NULL);
 	bool probeContractPath(const CvPlot* from, const CvPlot* target, CvSelectionGroup* group,
 		int flags, int turns, int nodeLimit, int& nodes);
-	bool newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1);
 	bool generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns, const std::vector<int>* tenderGuide = NULL);
 	bool haveRouteLength(const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int& iRouteLen);
 

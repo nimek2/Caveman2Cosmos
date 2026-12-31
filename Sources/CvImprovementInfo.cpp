@@ -67,6 +67,7 @@ CvImprovementInfo::CvImprovementInfo() :
 
 	, m_bPeakMakesValid(false)
 	, m_iHealthPercent(0)
+	, m_iDepletionRand(0)
 	, m_iPrereqTech(NO_TECH)
 	//,m_ppiTraitYieldChanges(NULL)
 
@@ -110,7 +111,6 @@ CvImprovementInfo::~CvImprovementInfo()
 	GC.removeDelayedResolution((int*)&m_iImprovementUpgrade);
 	GC.removeDelayedResolution((int*)&m_iBonusChange);
 	GC.removeDelayedResolutionVector(m_aiAlternativeImprovementUpgradeTypes);
-	GC.removeDelayedResolutionVector(m_aiFeatureChangeTypes);
 }
 
 int CvImprovementInfo::getAdvancedStartCost() const
@@ -1063,8 +1063,6 @@ void CvImprovementInfo::copyNonDefaults(const CvImprovementInfo* pClassInfo)
 			continue;
 
 		CvImprovementBonusInfo& bonus = ensureBonusInfo(i);
-		if (!bonus.m_piYieldChange)
-			CvXMLLoadUtility::InitList(&bonus.m_piYieldChange, NUM_YIELD_TYPES);
 		if (bonus.m_bBonusMakesValid == bDefault)
 		{
 			bonus.m_bBonusMakesValid = pClassInfo->isImprovementBonusMakesValid(i);
@@ -1073,6 +1071,7 @@ void CvImprovementInfo::copyNonDefaults(const CvImprovementInfo* pClassInfo)
 		{
 			bonus.m_bObsoleteBonusMakesValid = pClassInfo->isImprovementObsoleteBonusMakesValid(i);
 		}
+		// Preserve the effective trade flag when inheriting a universal provider. The stored flag is checksummed.
 		if (bonus.m_bBonusTrade == bDefault)
 		{
 			bonus.m_bBonusTrade = pClassInfo->isImprovementBonusTrade(i);
@@ -1088,9 +1087,9 @@ void CvImprovementInfo::copyNonDefaults(const CvImprovementInfo* pClassInfo)
 
 		for (int j = 0; j < NUM_YIELD_TYPES; j++)
 		{
-			if (bonus.m_piYieldChange[j] == iDefault)
+			if (bonus.m_aiYieldChange[j] == iDefault)
 			{
-				bonus.m_piYieldChange[j] = pClassInfo->getImprovementBonusYield(i, j);
+				bonus.m_aiYieldChange[j] = pClassInfo->getImprovementBonusYield(i, j);
 			}
 		}
 	}
@@ -1135,6 +1134,7 @@ void CvImprovementInfo::copyNonDefaults(const CvImprovementInfo* pClassInfo)
 
 	if (isPeakMakesValid() == bDefault) m_bPeakMakesValid = pClassInfo->isPeakMakesValid();
 	if (getHealthPercent() == iDefault) m_iHealthPercent = pClassInfo->getHealthPercent();
+	if (m_iDepletionRand == iDefault) m_iDepletionRand = pClassInfo->m_iDepletionRand; // was read()/checksummed but never merged
 	if (getPrereqTech() == NO_TECH) m_iPrereqTech = pClassInfo->getPrereqTech();
 
 	//for ( int i = 0; i < GC.getNumTraitInfos(); i++)

@@ -411,7 +411,10 @@ typedef struct value_entry_double_array
 {
 	int id;
 	int numDoubles;
-	int value[VAR];
+	double value[VAR]; // must be double, not int: the size macro below uses sizeof(double), so an int
+	                   // placeholder leaves sizeof() 8 bytes short and SIZE_FROM_NUM(0) collapses to 0,
+	                   // dropping the id/numDoubles header on write (the float sibling is int only
+	                   // because sizeof(int)==sizeof(float)).
 } value_entry_double_array;
 #define VALUE_ENTRY_DOUBLE_ARRAY_SIZE_FROM_NUM(numDoubles)	((int)sizeof(value_entry_double_array)+((int)sizeof(double))*(numDoubles-VAR))
 
@@ -1794,8 +1797,15 @@ CvTaggedSaveFormatWrapper::WriteClassArrayOfClassEnum(const char* name, int& idH
 	{
 		value_entry_class_class_array entry;
 
-		DEBUG_TRACE4("Write bool class array for class %d, name %s, count=%d\n", valueClassType, name, count)
+		DEBUG_TRACE4("Write class array of class enum for class %d, name %s, count=%d\n", valueClassType, name, count)
 
+		// LANDMINE: this tags a value_entry_class_class_array (id/classType/valueClassType/numValues) as
+		// SAVE_VALUE_TYPE_CLASS_BOOL_ARRAY, but that tag's generic SkipElement handler and the real
+		// bool-array reader assume the smaller value_entry_class_bool_array layout. This writer and
+		// ReadClassArrayOfClassEnum are mutually consistent, so a direct read round-trips, but such an
+		// array can NOT be skipped generically (it is mis-read as a bool array -> desync). The path is
+		// dead today (nothing invokes WRAPPER_*_CLASS_ARRAY_OF_CLASS_ENUM); give it its own
+		// SAVE_VALUE_TYPE plus a matching SkipElement case before using it.
 		entry.id = getId(name, idHint, idSeq, SAVE_VALUE_TYPE_CLASS_BOOL_ARRAY, true);
 		entry.classType = indexClassType;
 		entry.valueClassType = valueClassType;
@@ -2330,7 +2340,7 @@ void CvTaggedSaveFormatWrapper::Write(const char* name, int& idHint, int& idSeq,
 	}
 	else
 	{
-		m_stream->Write((int)sizeof(int64_t), (const uint8_t*)value);
+		m_stream->Write((int)sizeof(int64_t), (const uint8_t*)&value);
 	}
 }
 
@@ -2351,7 +2361,7 @@ void CvTaggedSaveFormatWrapper::Write(const char* name, int& idHint, int& idSeq,
 	}
 	else
 	{
-		m_stream->Write((int)sizeof(uint64_t), (const uint8_t*)value);
+		m_stream->Write((int)sizeof(uint64_t), (const uint8_t*)&value);
 	}
 }
 
@@ -3634,7 +3644,15 @@ void CvTaggedSaveFormatWrapper::ReadClassEnum(const char* name, RemappedClassTyp
 	{
 		DEBUG_TRACE3("Read class enum, name %s, classType=%d\n", name, classType)
 
-		if (Expect(name, SAVE_VALUE_TYPE_CLASS_ENUM))
+		// Save compatibility: old enum fields used ordinary ints but still require XML-ID remapping
+		// (mirrors the int* overload). Without this, a legacy plain-int field is never read here.
+		if (Expect(name, SAVE_VALUE_TYPE_INT))
+		{
+			int legacy;
+			m_stream->Read(&legacy);
+			*value = legacy == -1 ? -1 : (int16_t)getNewClassEnumValue(classType, legacy, allowMissing);
+		}
+		else if (Expect(name, SAVE_VALUE_TYPE_CLASS_ENUM))
 		{
 			value_class_enum entry;
 
@@ -3712,7 +3730,7 @@ void CvTaggedSaveFormatWrapper::ReadClassArray(const char* name, RemappedClassTy
 					//	defaulting which is the 'risky' part - should perhaps take an extra argument to specify the
 					//	not-referenced default)
 					const int currentValue = arrayBuffer[i];
-					if (info.m_id == -1 && currentValue != 0 && currentValue != -1 && currentValue != MIN_INT)
+					if (info.m_id == -1 && currentValue != 0 && currentValue != -1 && currentValue != MIN_INT && !allowMissing)
 					{
 						//	Instantiated object uses class no longer defined - game is not save compatible
 						HandleRecoverableIncompatibleSave(CvString::format("Current assets are missing in-use class %s - any instances will have been removed", info.m_szType.c_str()).c_str());
@@ -3729,7 +3747,7 @@ void CvTaggedSaveFormatWrapper::ReadClassArray(const char* name, RemappedClassTy
 				}
 			}
 		}
-		else if (Expect(name, SAVE_VALUE_TYPE_INT_ARRAY))
+		else if (allowRawArray && Expect(name, SAVE_VALUE_TYPE_INT_ARRAY)) // legacy raw-array fallback is opt-in
 		{
 			int num;
 
@@ -3772,13 +3790,19 @@ void CvTaggedSaveFormatWrapper::ReadClassArray(const char* name, RemappedClassTy
 			m_stream->Read(sizeof(RemappedClassType), (uint8_t*)&entry.classType);
 			m_stream->Read(&entry.numLongLongs);
 
+			std::vector<EnumInfo>& mapVector = m_enumMaps[classType];
+
+			if (entry.numLongLongs < 0 || entry.numLongLongs > (int)mapVector.size())
+			{
+				//	Incompatible save - numLongLongs must index within the known enum map for this class
+				HandleIncompatibleSave(CvString::format("Save format is not compatible (%s)", name).c_str());
+			}
+
 			bst::scoped_array<uint64_t> arrayBuffer(new uint64_t[entry.numLongLongs]);
 
 			FAssert(classType == entry.classType);
 
 			m_stream->Read(entry.numLongLongs * sizeof(uint64_t), (uint8_t*)&arrayBuffer[0]);
-
-			std::vector<EnumInfo>& mapVector = m_enumMaps[classType];
 
 			for (int i = 0; i < entry.numLongLongs; i++)
 			{
@@ -3888,7 +3912,7 @@ void CvTaggedSaveFormatWrapper::ReadClassArray(const char* name, RemappedClassTy
 				}
 			}
 		}
-		else if (Expect(name, SAVE_VALUE_TYPE_BOOL_ARRAY))
+		else if (allowRawArray && Expect(name, SAVE_VALUE_TYPE_BOOL_ARRAY)) // legacy raw-array fallback is opt-in
 		{
 			int num;
 
@@ -4093,10 +4117,17 @@ void CvTaggedSaveFormatWrapper::ReadEndObject()
 		OutputDebugString(CvString::format("ReadStartEnd, depth now %d\n", m_nestingDepth).c_str());
 #endif
 */
-		//	Consume until the stream also exits this object
-		while (!Expect(NULL, (SaveValueType)SAVE_ELEMENT_ID_OBJECT_DELIMITER))
+		//	Consume until the stream also exits this object, i.e. its nesting depth drops back to ours.
+		//	Expect() with OBJECT_DELIMITER matches EITHER a start or an end delimiter, so a nested
+		//	object this version no longer reads (removed/reordered) would otherwise stop the loop on
+		//	its START and leave us one level too deep. Looping on the depth skips whole nested objects,
+		//	not just leaf fields, and stops exactly on this object's own end delimiter.
+		while (m_streamNestingDepth > m_nestingDepth)
 		{
-			SkipElement();
+			if (!Expect(NULL, (SaveValueType)SAVE_ELEMENT_ID_OBJECT_DELIMITER))
+			{
+				SkipElement();
+			}
 		}
 	}
 }
@@ -4249,6 +4280,11 @@ CvTaggedSaveFormatWrapper::SkipElement(const char* name, SaveValueType saveType)
 			SkipElement();
 		}
 	}
+	// No untagged branch on purpose: in the positional (untagged) format a retired field is simply
+	// not written any more, so there are no bytes here to consume - the read and write sequences stay
+	// aligned precisely BECAUSE this skips nothing. Consuming bytes here would desync every current
+	// untagged save, and is impossible anyway for the SAVE_VALUE_ANY skips (size unknown). Untagged
+	// saves are layout-locked; cross-version field changes rely on the tagged format instead.
 }
 
 // Save compatibility: probe optional legacy fields without consuming their values.
@@ -4380,14 +4416,14 @@ CvTaggedSaveFormatWrapper::SkipElement()
 		{
 			wchar_t* dummy = m_stream->ReadWideString();
 
-			SAFE_DELETE(dummy);
+			SAFE_DELETE_ARRAY(dummy); // ReadWideString returns a new[]-allocated buffer
 		}
 		break;
 	case SAVE_VALUE_TYPE_STRING:
 		{
 			char* dummy = m_stream->ReadString();
 
-			SAFE_DELETE(dummy);
+			SAFE_DELETE_ARRAY(dummy); // ReadString returns a new[]-allocated buffer
 		}
 		break;
 	case SAVE_VALUE_TYPE_STD_STRING:

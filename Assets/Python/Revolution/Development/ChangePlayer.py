@@ -25,14 +25,12 @@ class ChangePlayer:
 
 		self.customEM.setPopupHandler(RevDefs.changeCivPopup, ["changeCivPopup",changeCivHandler,self.blankHandler])
 		self.customEM.setPopupHandler(RevDefs.changeHumanPopup, ["changeHumanPopup",changeHumanHandler,self.blankHandler])
-		self.customEM.setPopupHandler(RevDefs.updateGraphicsPopup, ["updateGraphicsPopup",updateGraphicsHandler,self.blankHandler])
 
 	def removeEventHandlers(self):
 		print "Removing event handlers from ChangePlayer"
 
 		self.customEM.setPopupHandler(RevDefs.changeCivPopup, ["changeCivPopup",self.blankHandler,self.blankHandler])
 		self.customEM.setPopupHandler(RevDefs.changeHumanPopup, ["changeHumanPopup",self.blankHandler,self.blankHandler])
-		self.customEM.setPopupHandler(RevDefs.updateGraphicsPopup, ["updateGraphicsPopup",self.blankHandler,self.blankHandler])
 
 	# Dummy handler to take the second event for popup
 	def blankHandler(self, playerID, netUserData, popupReturn): return
@@ -42,7 +40,7 @@ def changeCivPopup():
 	iNumCivs = GC.getMAX_PC_PLAYERS()
 	popup = CyPopup(RevDefs.changeCivPopup, EventContextTypes.EVENTCONTEXT_ALL, True)
 	popup.setHeaderString('Change a civ?', 1<<2)
-	popup.setBodyString('Which civ to change, to which civ and leader and what team?', 1<<0)
+	popup.setBodyString('Which civ to change, to which civ and which leader?', 1<<0)
 	popup.addSeparator()
 
 	popup.createPythonPullDown('Switch this civ ...', 1)
@@ -66,14 +64,8 @@ def changeCivPopup():
 
 	popup.setSelectedPulldownID(CyPlayer.getLeaderType(), 3)
 
-	popup.createPythonPullDown(' ... on this team', 4)
-	popup.addPullDownString("Keep current team", -1, 4)  # Team idx of -1 maintains current team setting
-	for iPlayerX in xrange(iNumCivs):
-		CyPlayerX = GC.getPlayer(iPlayerX)
-		if CyPlayerX.isAlive():
-			popup.addPullDownString("Team with the " + CyPlayerX.getCivilizationShortDescription(0), iPlayerX, 4)
-
-	popup.setSelectedPulldownID(-1, 4)
+	# No team-reassignment dropdown: CvPlayer::setTeam is not exposed to Python, so changeCiv could never
+	# honour it - the old 4th "... on this team" dropdown was built and read but had zero effect.
 	popup.addSeparator()
 	popup.addButton('Cancel')
 	popup.launch(True, PopupStates.POPUPSTATE_IMMEDIATE)
@@ -87,20 +79,14 @@ def changeCivHandler(playerID, netUserData, popupReturn):
 	iPlayer = popupReturn.getSelectedPullDownValue(1)
 	newCivType = popupReturn.getSelectedPullDownValue(2)
 	newLeaderType = popupReturn.getSelectedPullDownValue(3)
-	iTeam = popupReturn.getSelectedPullDownValue(4)
 
-	if RevUtils.changeCiv(iPlayer, newCivType, newLeaderType, iTeam):
+	if RevUtils.changeCiv(iPlayer, newCivType, newLeaderType):
 		CyInterface().addImmediateMessage("Player %d has been changed"%(iPlayer),"")
 		print "	CP: Player change completed"
 	else:
-		CyInterface().addImmediateMessage("An error occured in changeCiv.","")
-		print "	CP: Error on changeCiv"
+		CyInterface().addImmediateMessage("Player %d: nothing to change"%(iPlayer),"")
+		print "	CP: Player change - nothing to do"
 
-
-def updateGraphicsHandler( playerID, netUserData, popupReturn ):
-
-	if( popupReturn.getButtonClicked() == 0 ):  # if you pressed update now
-		updateGraphics( )
 
 def updateGraphics():
 	# Switch human player around to force a redraw of unit flags
@@ -114,15 +100,20 @@ def updateGraphics():
 			break
 
 	if iSwitchTo < 0:
-		iSwitchTo = 1 + GAME.getSorenRandNum(GC.getMAX_PC_PLAYERS() - 1, 'ChangePlayer')
+		# No eliminated slot to borrow as a scratch player; pick any other live player index, excluding
+		# the active human's own. The old "1 + rand(MAX-1)" only avoided player 0, so it could draw iHuman
+		# itself whenever the human wasn't player 0, making both changeHuman calls a no-op self-swap.
+		iSwitchTo = GAME.getSorenRandNum(GC.getMAX_PC_PLAYERS() - 1, 'ChangePlayer')
+		if iSwitchTo >= iHuman:
+			iSwitchTo += 1
 
-	GAME.setForcedAIAutoPlay(iHuman, 3, True)
-
+	# Just swap human control away and straight back to force the unit-flag redraw. No AI auto-play here:
+	# the old setForcedAIAutoPlay(iHuman, 3, True) put the dev's own civ on forced AI control for 3 turns
+	# and was never cleared (its reset was commented out, and even that used the wrong call), so pressing
+	# this cosmetic hotkey cost 3 turns of control. changeHuman only calls changeHumanPlayer, which
+	# doesn't need auto-play.
 	RevUtils.changeHuman(iSwitchTo, iHuman)
-
 	RevUtils.changeHuman(iHuman, iSwitchTo)
-
-	#GAME.setAIAutoPlay(0)
 
 # Chooser window for switching human player
 def changeHumanPopup(bDied=False):

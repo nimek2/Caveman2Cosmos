@@ -298,11 +298,11 @@ public:
 	void changeMercyRuleCounter(int iChange);
 	void setMercyRuleCounter(int iNewVal);
 
-	int countPeaks(const CvPlot* pPlot, bool bCountHill = false);
+	int countPeaks(const CvPlot* pPlot, bool bCountHill = false, int iPeak = 0);
 	void markBayPlots(const CvPlot* pPlot);
 	int countForest(const CvPlot* pPlot, int iForest);
 	void addLandmarkSigns();
-	int countDesert(const CvPlot* pPlot);
+	int countDesert(const CvPlot* pPlot, int iDesert);
 	void markLakePlots(const CvPlot* pPlot);
 	int countJungle(const CvPlot* pPlot, int iJungle);
 	char getRandomVowel();

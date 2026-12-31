@@ -333,13 +333,18 @@ void CvOutcome::compilePython()
 
 }
 
-int CvOutcome::getChance(const CvUnit &kUnit) const
+int CvOutcome::getChance(const CvUnit &kUnit, const CvPlot* pPlot) const
 {
 	PROFILE_EXTRA_FUNC();
-	int iChance = m_iChance->evaluate(kUnit.getGameObject());
+	// iChance is schema-required but read() loads it optionally, so guard against
+	// malformed XML that omits it instead of dereferencing NULL.
+	int iChance = m_iChance ? m_iChance->evaluate(kUnit.getGameObject()) : 0;
 	const CvOutcomeInfo& kInfo = GC.getOutcomeInfo(m_eType);
 
-	const CvCity* pCity = kUnit.plot()->getPlotCity();
+	// Use the plot being evaluated when one is given (plot-specific checks), else
+	// the unit's own plot. Otherwise the per-pop chance bonus always reflects the
+	// unit's current city instead of the candidate plot's.
+	const CvCity* pCity = (pPlot ? pPlot : kUnit.plot())->getPlotCity();
 
 	if (pCity)
 	{
@@ -629,6 +634,14 @@ bool CvOutcome::isPossibleSomewhere(const CvUnit& kUnit) const
 	//TeamTypes eOwnerTeam = GET_PLAYER(kUnit.getOwner()).getTeam();
 	//CvTeam& kOwnerTeam = GET_TEAM(eOwnerTeam);
 
+	if (kInfo.isCapture())
+	{
+		if (kUnit.isNoCapture())
+		{
+			return false;
+		}
+	}
+
 	foreach_(const BuildingTypes ePrereq, kInfo.getPrereqBuildings())
 	{
 		if (GET_PLAYER(kUnit.getOwner()).getBuildingCount(ePrereq) <= 0)
@@ -727,6 +740,14 @@ bool CvOutcome::isPossibleInPlot(const CvUnit& kUnit, const CvPlot& kPlot, bool 
 	if (kInfo.getNotCity())
 	{
 		if (kPlot.isCity())
+		{
+			return false;
+		}
+	}
+
+	if (kInfo.isCapture())
+	{
+		if (kUnit.isNoCapture())
 		{
 			return false;
 		}
@@ -915,7 +936,7 @@ bool CvOutcome::isPossibleInPlot(const CvUnit& kUnit, const CvPlot& kPlot, bool 
 		}
 	}
 
-	return getChance(kUnit) > 0;
+	return getChance(kUnit, &kPlot) > 0;
 }
 
 bool CvOutcome::isPossible(const CvPlayerAI& kPlayer) const
@@ -1081,7 +1102,7 @@ bool CvOutcome::execute(CvUnit &kUnit, PlayerTypes eDefeatedUnitPlayer, UnitType
 
 	if (aiYield[YIELD_COMMERCE])
 	{
-		aiCommerce[COMMERCE_CULTURE] += aiYield[YIELD_COMMERCE] * kPlayer.getCommercePercent(COMMERCE_CULTURE);
+		aiCommerce[COMMERCE_CULTURE] += aiYield[YIELD_COMMERCE] * kPlayer.getCommercePercent(COMMERCE_CULTURE) / 100;
 	}
 
 	// Gold value of city-scoped rewards (production/food/culture/GPP/happiness/population) when no city
@@ -1433,7 +1454,7 @@ int CvOutcome::AI_getValueInPlot(const CvUnit &kUnit, const CvPlot &kPlot, bool 
 	}
 
 	// We go the easy way and use AI_yieldValue for all the yields and commerces despite that city multipliers do not apply for some
-	if (aiYield[YIELD_PRODUCTION] || aiYield[YIELD_FOOD] || aiYield[YIELD_COMMERCE] || aiCommerce[COMMERCE_GOLD] || aiCommerce[COMMERCE_RESEARCH] || aiCommerce[COMMERCE_CULTURE] || aiCommerce[COMMERCE_ESPIONAGE] || m_iGPP)
+	if (aiYield[YIELD_PRODUCTION] || aiYield[YIELD_FOOD] || aiYield[YIELD_COMMERCE] || aiCommerce[COMMERCE_GOLD] || aiCommerce[COMMERCE_RESEARCH] || aiCommerce[COMMERCE_CULTURE] || aiCommerce[COMMERCE_ESPIONAGE] || m_iGPP || m_iHappinessTimer || m_iPopulationBoost || m_iReduceAnarchyLength)
 	{
 		// short circuit plot city as this method will be called for city plots most of the time
 		CvCityAI* pCity = static_cast<CvCityAI*>(kPlot.getPlotCity());
@@ -1482,6 +1503,14 @@ int CvOutcome::AI_getValueInPlot(const CvUnit &kUnit, const CvPlot &kPlot, bool 
 				iReduce = std::min(iReduce, iOccupation);
 				iValue += iReduce * 50; // pure guess, might be more or less valuable or some more complex code might be needed
 			}
+		}
+		else
+		{
+			// No city to receive these rewards: execute() converts
+			// production/food/culture/GPP/happiness/population to gold 1:1 instead
+			// of dropping them, so value that gold-equivalent rather than nothing.
+			iValue += aiYield[YIELD_PRODUCTION] + aiYield[YIELD_FOOD] + aiCommerce[COMMERCE_CULTURE]
+				+ m_iGPP + m_iHappinessTimer + m_iPopulationBoost;
 		}
 
 	}
@@ -1775,7 +1804,8 @@ void CvOutcome::buildDisplayString(CvWStringBuffer &szBuffer, const CvUnit& kUni
 	}
 
 	if ((m_aiYield[YIELD_PRODUCTION] && !m_aiYield[YIELD_PRODUCTION]->isConstantZero()) || (m_aiYield[YIELD_FOOD] && !m_aiYield[YIELD_FOOD]->isConstantZero()) ||
-		(m_aiYield[YIELD_COMMERCE] && !m_aiYield[YIELD_COMMERCE]->isConstantZero()) || m_aiCommerce[COMMERCE_CULTURE] || m_iGPP || (bUnitToCity && m_eUnitType > NO_UNIT))
+		(m_aiYield[YIELD_COMMERCE] && !m_aiYield[YIELD_COMMERCE]->isConstantZero()) || m_aiCommerce[COMMERCE_CULTURE] || m_iGPP || (bUnitToCity && m_eUnitType > NO_UNIT) ||
+		m_iHappinessTimer || m_iPopulationBoost || m_iReduceAnarchyLength)
 	{
 		if (!bFirst)
 		{
@@ -1936,6 +1966,26 @@ void CvOutcome::buildDisplayString(CvWStringBuffer &szBuffer, const CvUnit& kUni
 		}
 	}
 
+	if (m_aiCommerce[COMMERCE_ESPIONAGE])
+	{
+		if (!m_aiCommerce[COMMERCE_ESPIONAGE]->isConstantZero())
+		{
+			if (!bFirst)
+			{
+				szBuffer.append(L", ");
+			}
+			else
+			{
+				bFirst = false;
+			}
+			CvWString szTemp;
+			szBuffer.append(L" ");
+			m_aiCommerce[COMMERCE_ESPIONAGE]->buildDisplayString(szBuffer);
+			szTemp.Format(L"%c", GC.getCommerceInfo(COMMERCE_ESPIONAGE).getChar());
+			szBuffer.append(szTemp);
+		}
+	}
+
 	if (m_eBonusType != NO_BONUS)
 	{
 		if (!bFirst)
@@ -2006,7 +2056,8 @@ void CvOutcome::getCheckSum(uint32_t& iSum) const
 {
 	PROFILE_EXTRA_FUNC();
 	CheckSum(iSum, m_eType);
-	m_iChance->getCheckSum(iSum);
+	if (m_iChance)
+		m_iChance->getCheckSum(iSum);
 	CheckSum(iSum, m_eUnitType);
 	if (m_bUnitToCity)
 		m_bUnitToCity->getCheckSum(iSum);

@@ -1941,7 +1941,7 @@ void CvMap::resetPathDistance()
 {
 	invalidateCityTargetDistances();
 	SmartPath::clearStepDistances();
-	gDLL->getFAStarIFace()->ForceReset(&GC.getStepFinder());
+	gDLL->getFAStarIFace()->ForceReset(&GC.getStepFinder(m_eType));
 }
 
 void CvMap::invalidateCityTargetDistances()
@@ -2022,10 +2022,10 @@ int CvMap::enginePathDistance(const CvPlot* pSource, const CvPlot* pDest, const 
 	// Reusing the EXE search can retain a longer route for a new destination.
 	// Codex (82,39)->(78,41): reused 8, fresh 4 on the same passable map.
 	// This API returns a distance used by AI scoring, so require a fresh search.
-	if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSource->getX(), pSource->getY(), pDest->getX(), pDest->getY(), false, iInvalidPlot, false))
+	if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(m_eType), pSource->getX(), pSource->getY(), pDest->getX(), pDest->getY(), false, iInvalidPlot, false))
 	// Super Forts end
 	{
-		const FAStarNode* pNode = gDLL->getFAStarIFace()->GetLastNode(&GC.getStepFinder());
+		const FAStarNode* pNode = gDLL->getFAStarIFace()->GetLastNode(&GC.getStepFinder(m_eType));
 
 		if (pNode != NULL)
 		{
@@ -2175,11 +2175,6 @@ void CvMap::read(FDataStreamBase* pStream)
 	++RoadConnectivity::routeTypesGeneration();
 
 	OutputDebugString("Reading Map: End\n");
-
-#ifdef ENABLE_FOGWAR_DECAY
-	InitFogDecay(true);
-#endif
-
 }
 
 // save object to a stream

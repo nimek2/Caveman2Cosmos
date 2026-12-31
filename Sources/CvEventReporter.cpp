@@ -84,7 +84,7 @@ bool CvEventReporter::kbdEvent(int evt, int key, int iCursorX, int iCursorY)
 #ifndef FINAL_RELEASE
 		if ( gDLL->altKey() && gDLL->ctrlKey() && evt ==7 && key == FInputDevice::KB_P )
 		{
-			//	Shift-C to center the viewport on the current selection
+			//	ctrl-alt-P to run the path generator self-test
 			startProfilingDLL(false);
 
 			CvSelectionGroup::getPathGenerator()->SelfTest();
@@ -96,7 +96,7 @@ bool CvEventReporter::kbdEvent(int evt, int key, int iCursorX, int iCursorY)
 #endif
 		if ( gDLL->altKey() && gDLL->ctrlKey() && evt ==7 && key == FInputDevice::KB_C )
 		{
-			//	ctrl-alt-P to run pathing test code
+			//	ctrl-alt-C to center the viewport on the current selection
 			GC.getCurrentViewport()->centerOnSelection();
 			bResult = true;
 		}
@@ -137,6 +137,7 @@ bool CvEventReporter::kbdEvent(int evt, int key, int iCursorX, int iCursorY)
 		{
 			GC.getCurrentViewport()->closeAdvisor(-1,-1,-1,-1,-1);
 			GC.setIsInPedia(false);
+			bResult = true;
 		}
 	}
 

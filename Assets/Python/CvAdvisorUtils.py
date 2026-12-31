@@ -179,7 +179,7 @@ def endTurnFeats(iPlayer):
 	for item in lBonus:
 		if CyPlayer.isFeatAccomplished(item[0]): continue
 		for iBonus in item[1]:
-			if CyCity0.hasBonus(iBonus):
+			if CyPlayer.hasBonus(iBonus):
 				CyPlayer.setFeatAccomplished(item[0], True)
 				if not GAME.isNetworkMultiPlayer() and iPlayer == GAME.getActivePlayer() and CyPlayer.isOption(PlayerOptionTypes.PLAYEROPTION_ADVISOR_POPUPS):
 					popupInfo = CyPopupInfo()
@@ -250,7 +250,9 @@ def cityAdvise(CyCity, iPlayer):
 		if iTurn % 40 == iTurnFounded % 40:
 
 			iCityID = CyCity.getID()
-			if not iCityID in g_listNoLiberateCities:
+			# Key on (owner, id): city IDs restart at 0 per player, so a bare id collides across players
+			# (e.g. every player's capital is id 0) and would cross-suppress this popup in hotseat games.
+			if not (iPlayer, iCityID) in g_listNoLiberateCities:
 				iPlayerX = CyCity.getLiberationPlayer(False)
 				if iPlayerX != -1:
 					CyPlayerX = GC.getPlayer(iPlayerX)
@@ -267,7 +269,7 @@ def cityAdvise(CyCity, iPlayer):
 							popupInfo.addPythonButton(TRNSLTR.getText("TXT_KEY_POPUP_DEMAND_REFUSE", ()), "")
 							popupInfo.addPythonButton(TRNSLTR.getText("TXT_KEY_POPUP_DEMAND_EXAMINE", ()), "")
 							popupInfo.addPopup(iPlayer)
-							g_listNoLiberateCities.append(iCityID)
+							g_listNoLiberateCities.append((iPlayer, iCityID))
 							g_iAdvisorNags += 1
 
 				elif CyPlayer.canSplitEmpire() and CyPlayer.canSplitArea(CyCity.area().getID()) and CyCity.AI_cityValue() < 0:
@@ -281,7 +283,7 @@ def cityAdvise(CyCity, iPlayer):
 					popupInfo.addPythonButton(TRNSLTR.getText("TXT_KEY_POPUP_DEMAND_REFUSE", ()), "")
 					popupInfo.addPythonButton(TRNSLTR.getText("TXT_KEY_POPUP_DEMAND_EXAMINE", ()), "")
 					popupInfo.addPopup(iPlayer)
-					g_listNoLiberateCities.append(iCityID)
+					g_listNoLiberateCities.append((iPlayer, iCityID))
 					g_iAdvisorNags += 1
 
 		if CyCity.isProduction():
@@ -413,6 +415,7 @@ def cityAdvise(CyCity, iPlayer):
 
 								for iUnitX in xrange(GC.getNumUnitInfos()):
 
+									if isLimitedUnit(iUnitX): continue
 									CvUnitInfoX = GC.getUnitInfo(iUnitX)
 									if CvUnitInfoX.getDomainType() != DomainTypes.DOMAIN_LAND: continue
 									if not CvUnitInfoX.getReligionSpreads(eStateReligion): continue

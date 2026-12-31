@@ -185,7 +185,10 @@ def getSpawnablePlots( iPlotX, iPlotY, pSpawnPlayer, bLand = True, bIncludePlot 
 			or not bIncludeForts and iFort != -1 and pPlot.getImprovementType() == iFort
 			): continue
 
-			# When iSpawnPlotOwner > -1, plot owner must be either iSpawnPlotOwner, iBasePlotOwner, or no one
+			# When iSpawnPlotOwner > -1 the plot owner must be iSpawnPlotOwner, iBasePlotOwner or no one -
+			# UNLESS a permissive flag widens it: bAtWarPlots (default True) also accepts any owner the spawn
+			# player is at war with, and bOpenBordersPlots (default True) any owner it has open borders with.
+			# Callers wanting the strict ownership restriction must pass both flags False.
 			if (iSpawnPlotOwner < 0 or pPlot.getOwner() in (iSpawnPlotOwner, iBasePlotOwner, -1)
 			or
 				bAtWarPlots and GC.getTeam(pSpawnPlayer.getTeam()).isAtWarWith(GC.getPlayer(pPlot.getOwner()).getTeam())
@@ -276,7 +279,11 @@ def moveEnemyUnits2( iPlotX, iPlotY, iEnemyOfPlayer, iMoveToX, iMoveToY, iInjure
 				if pPlot.isCity() or pUnit.canEnterPlot(pPlot,False,False,True):
 					pUnit.setXY( iMoveToX, iMoveToY, False, False, False )
 
-			else: pUnit.setXY( iMoveToX, iMoveToY, False, False, False )
+			# Land units: validate legality before the teleport, like the air branch above and the
+			# sibling moveEnemyUnits do. Without this a retreating land unit could be setXY'd straight
+			# onto a plot it cannot legally enter.
+			elif pUnit.canEnterPlot(pPlot,False,False,True):
+				pUnit.setXY( iMoveToX, iMoveToY, False, False, False )
 
 
 def clearOutCity( pCity, pPlayer, pEnemyPlayer ) :
@@ -410,6 +417,7 @@ def computeWarOdds(CyPlayerA, CyPlayerB, CyArea, allowAttackerVassal=True, allow
 						iTeamA = iTeam
 						CyTeamA = GC.getTeam(iTeam)
 						CyPlayerA = GC.getPlayer(CyTeamA.getLeaderID())
+						break # resolve exactly one level up, like the de facto victim loop below
 
 		if CyTeamB.isAVassal():
 			if not allowVictimVassal:
@@ -688,21 +696,24 @@ def computeCivSize(player):
 ########################## Player modification functions ###########################################
 
 # Changes specified players civ, leader. Does not change isHuman setting
-def changeCiv(playerIdx, newCivType = -1, newLeaderType = -1, teamIdx = -1):
+def changeCiv(playerIdx, newCivType = -1, newLeaderType = -1):
 
 	player = GC.getPlayer(playerIdx)
 	oldCivType = player.getCivilizationType()
 	oldLeaderType = player.getLeaderType()
+	bChanged = False
 	if newCivType >= 0 and newCivType != oldCivType:
 		player.changeCiv(newCivType)
 		if RevDCMOpt.isDYNAMIC_CIV_NAMES():
 			DynamicCivNames.resetName(playerIdx)
 			DynamicCivNames.setNewNameByCivics(playerIdx)
+		bChanged = True
 	if newLeaderType >= 0 and newLeaderType != oldLeaderType:
 		player.setName("")
 		player.changeLeader(newLeaderType)
+		bChanged = True
 
-	return True
+	return bChanged # True only if the civ or leader actually changed
 
 # Changes leader personality of this civ
 def changePersonality(playerIdx, newPersonality = -1):

@@ -951,7 +951,7 @@ class TestCode:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Air Unit Capacity "+str(aAirUnitCapacity[BASE])+"/"+str(aAirUnitCapacity[REPLACED]))
 				if aAirlift[BASE] < aAirlift[REPLACED]:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Airlift "+str(aAirlift[BASE])+"/"+str(aAirlift[REPLACED]))
-				if aAnarchyModifier[BASE] < aAnarchyModifier[REPLACED]:
+				if aAnarchyModifier[BASE] > aAnarchyModifier[REPLACED]: #iAnarchyModifier - lower value is better, as a higher value lengthens anarchy
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Anarchy Modifier "+str(aAnarchyModifier[BASE])+"/"+str(aAnarchyModifier[REPLACED]))
 				if aAreaHappiness[BASE] < aAreaHappiness[REPLACED]:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Area Happiness "+str(aAreaHappiness[BASE])+"/"+str(aAreaHappiness[REPLACED]))
@@ -961,7 +961,7 @@ class TestCode:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Damage Attacker Chance "+str(aDamageAttackerChance[BASE])+"/"+str(aDamageAttackerChance[REPLACED]))
 				if aDamageToAttacker[BASE] < aDamageToAttacker[REPLACED]:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Damage To Attacker "+str(aDamageToAttacker[BASE])+"/"+str(aDamageToAttacker[REPLACED]))
-				if aDistanceMaintenanceModifier[BASE] < aDistanceMaintenanceModifier[REPLACED]:
+				if aDistanceMaintenanceModifier[BASE] > aDistanceMaintenanceModifier[REPLACED]: #iDistanceMaintenanceModifier - lower value is better, as it increases distance maintenance cost
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Distance Maintenance Modifier "+str(aDistanceMaintenanceModifier[BASE])+"/"+str(aDistanceMaintenanceModifier[REPLACED]))
 				if aDomesticGreatGeneralRateModifier[BASE] < aDomesticGreatGeneralRateModifier[REPLACED]:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Domestic Great General Rate Modifier "+str(aDomesticGreatGeneralRateModifier[BASE])+"/"+str(aDomesticGreatGeneralRateModifier[REPLACED]))
@@ -971,7 +971,7 @@ class TestCode:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Global Happiness "+str(aGlobalHappiness[BASE])+"/"+str(aGlobalHappiness[REPLACED]))
 				if aGlobalHealth[BASE] < aGlobalHealth[REPLACED]:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Global Health "+str(aGlobalHealth[BASE])+"/"+str(aGlobalHealth[REPLACED]))
-				if aGlobalMaintenanceModifier[BASE] < aGlobalMaintenanceModifier[REPLACED]:
+				if aGlobalMaintenanceModifier[BASE] > aGlobalMaintenanceModifier[REPLACED]: #iGlobalMaintenanceModifier - lower value is better, as it increases global maintenance cost
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Global Maintenance Modifier "+str(aGlobalMaintenanceModifier[BASE])+"/"+str(aGlobalMaintenanceModifier[REPLACED]))
 				if aGlobalSpaceProductionModifier[BASE] < aGlobalSpaceProductionModifier[REPLACED]:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Global Space Production Modifier "+str(aGlobalSpaceProductionModifier[BASE])+"/"+str(aGlobalSpaceProductionModifier[REPLACED]))
@@ -1005,7 +1005,7 @@ class TestCode:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Space Production Modifier "+str(aSpaceProductionModifier[BASE])+"/"+str(aSpaceProductionModifier[REPLACED]))
 				if aStateReligionHappiness[BASE] < aStateReligionHappiness[REPLACED]:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have State Religion Happiness "+str(aStateReligionHappiness[BASE])+"/"+str(aStateReligionHappiness[REPLACED]))
-				if aUnitUpgradePriceModifier[BASE] < aUnitUpgradePriceModifier[REPLACED]:
+				if aUnitUpgradePriceModifier[BASE] > aUnitUpgradePriceModifier[REPLACED]: #iUnitUpgradePriceModifier - lower value is better, as it increases unit upgrade cost
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Unit Upgrade Price Modifier "+str(aUnitUpgradePriceModifier[BASE])+"/"+str(aUnitUpgradePriceModifier[REPLACED]))
 				if aWorkerSpeedModifier[BASE] < aWorkerSpeedModifier[REPLACED]:
 					self.log(str(iTechID)+" "+CvBuildingInfo.getType()+" should have Worker Speed Modifier "+str(aWorkerSpeedModifier[BASE])+"/"+str(aWorkerSpeedModifier[REPLACED]))
@@ -1483,6 +1483,8 @@ class TestCode:
 						for iSpecialist in xrange(GC.getNumSpecialistInfos()):
 							if CvBuildingInfo.getTechSpecialistChange(iTech, iSpecialist) != 0:
 								aTechSpecialistChanges[BASE][iTech][iSpecialist] += CvBuildingInfo.getTechSpecialistChange(iTech, iSpecialist)
+								if GC.getTechInfo(iTech).getGridX() <= iTechBase:
+									aFreeSpecialistCounts[BASE][iSpecialist] += CvBuildingInfo.getTechSpecialistChange(iTech, iSpecialist)
 
 				#Analyze replacements by tag
 				for i in xrange(len(aImmediateReplacedList)):
@@ -1512,7 +1514,7 @@ class TestCode:
 								if CvReplacedBuildingInfo.getTechSpecialistChange(iTech, iSpecialist) != 0:
 									aTechSpecialistChanges[REPLACED][iTech][iSpecialist] += CvReplacedBuildingInfo.getTechSpecialistChange(iTech, iSpecialist)
 									if GC.getTechInfo(iTech).getGridX() <= iTechBase:
-										aFreeSpecialistCounts[REPLACED][iTech][iSpecialist] += CvReplacedBuildingInfo.getTechSpecialistChange(iTech, iSpecialist)
+										aFreeSpecialistCounts[REPLACED][iSpecialist] += CvReplacedBuildingInfo.getTechSpecialistChange(iTech, iSpecialist)
 
 				#Building shouldn't be worse than replaced one!
 				for iTech in xrange(GC.getNumTechInfos()):
@@ -1569,15 +1571,15 @@ class TestCode:
 				for i in xrange(len(aImmediateReplacedList)):
 					CvReplacedBuildingInfo = GC.getBuildingInfo(aImmediateReplacedList[i])
 					#<SpecialistYieldChanges>, <LocalSpecialistCommerceChanges>, <SpecialistCommerceChanges>
-					if CvBuildingInfo.isAnySpecialistYieldChanges():
+					if CvReplacedBuildingInfo.isAnySpecialistYieldChanges():
 						for iSpecialist in xrange(GC.getNumSpecialistInfos()):
 							for iYield in xrange(YieldTypes.NUM_YIELD_TYPES):
 								aSpecialistYieldChanges[REPLACED][iSpecialist][iYield] += CvReplacedBuildingInfo.getSpecialistYieldChange(iSpecialist, iYield)
-					if CvBuildingInfo.isAnySpecialistCommerceChanges():
+					if CvReplacedBuildingInfo.isAnySpecialistCommerceChanges():
 						for iSpecialist in xrange(GC.getNumSpecialistInfos()):
 							for iCommerce in xrange(CommerceTypes.NUM_COMMERCE_TYPES):
 								aSpecialistCommerceChanges[REPLACED][iSpecialist][iCommerce] += CvReplacedBuildingInfo.getSpecialistCommerceChange(iSpecialist, iCommerce)
-					if CvBuildingInfo.isAnyLocalSpecialistCommerceChanges():
+					if CvReplacedBuildingInfo.isAnyLocalSpecialistCommerceChanges():
 						for iSpecialist in xrange(GC.getNumSpecialistInfos()):
 							for iCommerce in xrange(CommerceTypes.NUM_COMMERCE_TYPES):
 								aLocalSpecialistCommerceChanges[REPLACED][iSpecialist][iCommerce] += CvReplacedBuildingInfo.getLocalSpecialistCommerceChange(iSpecialist, iCommerce)
@@ -1971,13 +1973,13 @@ class TestCode:
 	def checkBuildingFreeReward(self):
 		for iBuilding in xrange(GC.getNumBuildingInfos()):
 			CvBuildingInfo = GC.getBuildingInfo(iBuilding)
-			iTechID = self.HF.checkBuildingTechRequirements(CvBuildingInfo)[3]
+			iTechID = max(self.HF.checkBuildingTechRequirements(CvBuildingInfo)[2])
 			iObsoleteTechID = self.HF.checkBuildingTechObsoletionLocation(CvBuildingInfo)[1]
 
 			iFreeBuilding = CvBuildingInfo.getFreeBuilding()
 			if iFreeBuilding != -1:
 				CvFreeBuilding = GC.getBuildingInfo(iFreeBuilding)
-				iFreeBuildingTechID = self.HF.checkBuildingTechRequirements(CvFreeBuilding)[3]
+				iFreeBuildingTechID = max(self.HF.checkBuildingTechRequirements(CvFreeBuilding)[2])
 				iObsoleteFreeBuildingTechID = self.HF.checkBuildingTechObsoletionLocation(CvFreeBuilding)[1]
 				if iObsoleteTechID != iObsoleteFreeBuildingTechID and CvFreeBuilding.getProductionCost() == -1:
 					self.log(CvBuildingInfo.getType()+" obsoletes at: "+str(iObsoleteTechID)+", free building "+CvFreeBuilding.getType()+" obsoletes at: "+str(iObsoleteFreeBuildingTechID))
@@ -1987,7 +1989,7 @@ class TestCode:
 			iFreeAreaBuilding = CvBuildingInfo.getFreeAreaBuilding()
 			if iFreeAreaBuilding != -1:
 				CvFreeAreaBuilding = GC.getBuildingInfo(iFreeAreaBuilding)
-				iFreeBuildingTechID = self.HF.checkBuildingTechRequirements(CvFreeAreaBuilding)[3]
+				iFreeBuildingTechID = max(self.HF.checkBuildingTechRequirements(CvFreeAreaBuilding)[2])
 				iObsoleteFreeBuildingTechID = self.HF.checkBuildingTechObsoletionLocation(CvFreeAreaBuilding)[1]
 				if iObsoleteTechID != iObsoleteFreeBuildingTechID and CvFreeAreaBuilding.getProductionCost() == -1:
 					self.log(CvBuildingInfo.getType()+" obsoletes at: "+str(iObsoleteTechID)+", free area building "+CvFreeAreaBuilding.getType()+" obsoletes at: "+str(iObsoleteFreeBuildingTechID))
@@ -2489,8 +2491,8 @@ class TestCode:
 
 				#Check if Specialist Changes techs don't appear before building can be unlocked or after is obsoleted
 				if CvBuildingInfo.isAnyTechSpecialistChanges():
-					for iTech in xrange(GC.getNumSpecialistInfos()):
-						for iSpecialist in xrange(CommerceTypes.NUM_COMMERCE_TYPES):
+					for iTech in xrange(GC.getNumTechInfos()):
+						for iSpecialist in xrange(GC.getNumSpecialistInfos()):
 							if CvBuildingInfo.getTechSpecialistChange(iTech, iSpecialist):
 								iTechMLoc = GC.getTechInfo(iTech).getGridX()
 								if iTechMLoc <= iTechLoc:
@@ -2745,8 +2747,6 @@ class TestCode:
 						for iTech in xrange(GC.getNumTechInfos()):
 							if CvBuildingInfo.getTechSpecialistChange(iTech, iSpecialist) > 0:
 								iBuildingValue += 5*CvBuildingInfo.getTechSpecialistChange(iTech, iSpecialist)
-					else:
-						break
 
 				iBuildingValue += CvBuildingInfo.getHappiness()
 				iBuildingValue += CvBuildingInfo.getHealth()
@@ -3433,7 +3433,7 @@ class TestCode:
 						aImprovementTechID.append(self.HF.checkImprovementTechRequirementLocation(CvImprovementInfo)[2])
 						aImprovementType.append(CvImprovementInfo.getType())
 
-				if iBonusTechLoc < min(aImprovementTechLoc) or (iBonusTechLoc == min(aImprovementTechLoc) and iBonusTechID != min(aImprovementTechID)):
+				if aImprovementTechLoc and (iBonusTechLoc < min(aImprovementTechLoc) or (iBonusTechLoc == min(aImprovementTechLoc) and iBonusTechID != min(aImprovementTechID))):
 					self.log(CvBonusInfo.getType()+" tech enable is before, or on same column but different tech with earliest improvement: "+aImprovementType[aImprovementTechLoc.index(min(aImprovementTechLoc))])
 
 	#Improvement - Yield boosts should be between improvement unlock and upgrade
@@ -3462,7 +3462,7 @@ class TestCode:
 					CvImprovementAltUpgradeInfo = GC.getImprovementInfo(CvImprovementInfo.getAlternativeImprovementUpgradeType(iImprovementUpgrade))
 					iImpAltUpgradeTechLoc = 0
 					if CvImprovementAltUpgradeInfo != None: # Alt upgrade
-						iImpAltUpgradeTechLoc = self.HF.checkImprovementTechRequirementLocation(CvImprovementUpgradeInfo)[0]
+						iImpAltUpgradeTechLoc = self.HF.checkImprovementTechRequirementLocation(CvImprovementAltUpgradeInfo)[0]
 						if iImpAltUpgradeTechLoc and aTechBoost and iImpAltUpgradeTechLoc <= max(aTechBoost):
 							self.log(CvImprovementInfo.getType()+" Xgrid: "+str(iTechLoc)+" Tech boosts location: "+str(aTechBoost)+" Alt Upgrade: "+CvImprovementAltUpgradeInfo.getType()+": "+str(iImpAltUpgradeTechLoc))
 
@@ -3512,15 +3512,16 @@ class TestCode:
 
 				#Main upgrade
 				CvImprovementUpgradeInfo = GC.getImprovementInfo(CvImprovementInfo.getImprovementUpgrade())
-				aUpgradeBonusChance = [iNoDiscovery]*GC.getNumBonusInfos()
-				for jBonus in xrange(GC.getNumBonusInfos()):
-					if CvImprovementUpgradeInfo.getImprovementBonusDiscoverRand(jBonus) != 0:
-						aUpgradeBonusChance[jBonus] = CvImprovementUpgradeInfo.getImprovementBonusDiscoverRand(jBonus)
+				if CvImprovementUpgradeInfo != None: # None for an alt-only improvement (no main upgrade)
+					aUpgradeBonusChance = [iNoDiscovery]*GC.getNumBonusInfos()
+					for jBonus in xrange(GC.getNumBonusInfos()):
+						if CvImprovementUpgradeInfo.getImprovementBonusDiscoverRand(jBonus) != 0:
+							aUpgradeBonusChance[jBonus] = CvImprovementUpgradeInfo.getImprovementBonusDiscoverRand(jBonus)
 
-				#Compare rand chances of improvement and main upgrade
-				for i in xrange(len(aBaseBonusChance)):
-					if aBaseBonusChance[i] < aUpgradeBonusChance[i] or aBaseBonusChance[i] != 2*aUpgradeBonusChance[i] and aBaseBonusChance[i] != iNoDiscovery:
-						self.log(CvImprovementInfo.getType()+" -> "+CvImprovementUpgradeInfo.getType()+" Bonus: "+GC.getBonusInfo(i).getType()+" Rand: "+str(aBaseBonusChance[i])+"->"+str(aUpgradeBonusChance[i]))
+					#Compare rand chances of improvement and main upgrade
+					for i in xrange(len(aBaseBonusChance)):
+						if aBaseBonusChance[i] < aUpgradeBonusChance[i] or aBaseBonusChance[i] != 2*aUpgradeBonusChance[i] and aBaseBonusChance[i] != iNoDiscovery:
+							self.log(CvImprovementInfo.getType()+" -> "+CvImprovementUpgradeInfo.getType()+" Bonus: "+GC.getBonusInfo(i).getType()+" Rand: "+str(aBaseBonusChance[i])+"->"+str(aUpgradeBonusChance[i]))
 
 				#Alt upgrades
 				for iImprovementUpgrade in xrange(CvImprovementInfo.getNumAlternativeImprovementUpgradeTypes()):
@@ -3578,7 +3579,7 @@ class TestCode:
 				aTechList.append(GC.getTechInfo(iTechType).getType())
 				aTechXY.append(100*GC.getTechInfo(iTechType).getGridX()+GC.getTechInfo(iTechType).getGridY())
 
-			if len(aTechXY) > 1 and 100*iTechMainLoc+iTechMainRow != max(aTechXY):
+			if iTechMainReq != -1 and len(aTechXY) > 1 and 100*iTechMainLoc+iTechMainRow != max(aTechXY):
 				self.log(CvBuildingInfo.getType()+" Main tech isn't most advanced, switch it to "+str(aTechList[aTechXY.index(max(aTechXY))]))
 
 		for iUnit in xrange(GC.getNumUnitInfos()):
@@ -3599,7 +3600,7 @@ class TestCode:
 				aTechList.append(GC.getTechInfo(iTechType).getType())
 				aTechXY.append(100*GC.getTechInfo(iTechType).getGridX()+GC.getTechInfo(iTechType).getGridY())
 
-			if len(aTechXY) > 1 and 100*iTechMainLoc+iTechMainRow != max(aTechXY):
+			if iTechMainReq != -1 and len(aTechXY) > 1 and 100*iTechMainLoc+iTechMainRow != max(aTechXY):
 				self.log(CvUnitInfo.getType()+" Main tech isn't most advanced, switch it to "+str(aTechList[aTechXY.index(max(aTechXY))]))
 
 	#Building - list buildings, that are stand-alone

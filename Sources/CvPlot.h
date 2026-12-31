@@ -1062,6 +1062,8 @@ protected:
 	bool m_bFlagDirty:1;
 	bool m_pagingGraphicsLimited:1;
 	bool m_pagingFortVisible:1;
+	bool m_bBarbarianFlag:1;
+	bool m_bBarbarianFlagOffset:1;
 	bool m_bPlotLayoutDirty:1;
 	bool m_bLayoutStateWorked:1;
 	bool m_foundValuesShared:1;

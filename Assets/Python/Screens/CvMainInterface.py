@@ -1362,7 +1362,7 @@ class CvMainInterface:
 			if IFT not in (InterfaceVisibility.INTERFACE_HIDE_ALL, InterfaceVisibility.INTERFACE_MINIMAP_ONLY, InterfaceVisibility.INTERFACE_ADVANCED_START):
 				print "addFlagWidgetGFC"
 				eWidGen = WidgetTypes.WIDGET_GENERAL
-				screen.addFlagWidgetGFC("CivilizationFlag", self.xMidR + 6, self.yBotBar + 28, 80, self.hBotBar + 40, iPlayerAct, eWidGen, 1, 2)
+				drawLocalFlag(lambda: screen.addFlagWidgetGFC("CivilizationFlag", self.xMidR + 6, self.yBotBar + 28, 80, self.hBotBar + 40, iPlayerAct, eWidGen, 1, 2))
 				screen.setImageButton("CivilizationFlag0", "", self.xMidR + 8, self.yBotBar + 32, 76, self.hBotBar - 36, eWidGen, 1, 2)
 
 			CyIF.setDirty(InterfaceDirtyBits.Flag_DIRTY_BIT, False)
@@ -1461,6 +1461,10 @@ class CvMainInterface:
 				self.bCityChange = True
 				self.bBuildWorkQueue = True
 				self.bUpdateCityTab = True
+				# Drop any per-row "turns left" value cached for the previous city. It's only valid for the
+				# city it was queued in; left set across a switch, a later redraw would apply the old city's
+				# (iType, iNode) to this city's matching queue-row index and show a bogus turns-left number.
+				self.NewQueueRowTime = []
 
 				self.InCity = City(city, iCityID)
 
@@ -4700,7 +4704,10 @@ class CvMainInterface:
 								szTxt = CyPlayer.getName()
 							else:
 								szTxt = GC.getLeaderHeadInfo(CyPlayer.getLeaderType()).getDescription()
-							if bShowBothNames:
+							bBarbarianAppearance = CyPlayer.usesBarbarianAppearance()
+							if bBarbarianAppearance:
+								szTxt = TRNSLTR.getText("TXT_KEY_START_AS_BARBARIANS_NAME", (CyPlayer.getCivilizationShortDescription(0),))
+							elif bShowBothNames:
 								szTxt += "/" + CyPlayer.getCivilizationShortDescription(0)
 							elif bShowBothNamesShort:
 								szTxt += "/" + CyPlayer.getCivilizationDescription(0)
@@ -4780,7 +4787,7 @@ class CvMainInterface:
 								else:
 									szTxt = u"<color=%d,%d,%d>%s</color>" %(iPlayerRed, iPlayerGreen, iPlayerBlue, szTxt)
 
-							if bMinorCiv:
+							if bMinorCiv and not bBarbarianAppearance:
 								szTxt += " ("  + szMinorCiv  + ")"
 
 							scores.setName(szTxt + " ")
@@ -4997,7 +5004,7 @@ class CvMainInterface:
 			# set up toggle button
 			screen.setState("GlobeToggle", True)
 			# Set GlobeLayer indicators correctly
-			for szButtonID in aGlobeLayerList:
+			for i, szButtonID in enumerate(aGlobeLayerList):
 				screen.setState(szButtonID, iCurrentLayerID == i)
 			# Set up options pane
 			if iCurrentLayerID != -1 and iNumOptions != 0:
@@ -5250,8 +5257,11 @@ class CvMainInterface:
 		pyTT.makeTooltip(screen, -12, self.yBotBar + 8, szPlotHelp, uFont, "PlotHelp")
 
 		# if shift pressed for plot help with unit on.
+		# self.InputData.getModifierKeys() relies on a wx event loop that never actually receives
+		# Civ4's real key events, so its cached key state is stale/unreliable - use the DLL-native
+		# read instead, same as CvDomesticAdvisor.py.
 		plot = CyIF.getMouseOverPlot()
-		if plot and self.InputData.getModifierKeys()[2]:
+		if plot and GC.getGame().isShiftKeyDown():
 			unit = CyIF.getInterfacePlotUnit(plot, 0)
 			if unit:
 				self.bLockPlotHelp = True
@@ -5420,7 +5430,10 @@ class CvMainInterface:
 		if self.cityOptions:
 			return self.cityOptions.handleInput(screen, inputClass, self)
 
-		bAlt, bCtrl, bShift = self.InputData.getModifierKeys()
+		# self.InputData.getModifierKeys() relies on a wx event loop that never actually receives
+		# Civ4's real key events, so its cached key state is stale/unreliable - use the DLL-native
+		# reads instead, same as CvDomesticAdvisor.py.
+		bAlt, bCtrl, bShift = GC.getGame().isAltKeyDown(), GC.getGame().isCtrlKeyDown(), GC.getGame().isShiftKeyDown()
 		iCode	= inputClass.eNotifyCode
 		iData	= inputClass.iData
 		ID		= inputClass.iItemID

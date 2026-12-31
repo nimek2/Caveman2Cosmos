@@ -392,10 +392,17 @@ class HintedWorld(FractalWorld):
 		val = self.getValue(x,y)
 		if val != None:
 			return False
+		# Fold the continent's own blocks to their wrap-normalized coords before the neighbour test below.
+		# cont.blocks can hold raw, out-of-range coords (added while expanding across a seam) while getValue()
+		# always looks up the wrap-normalized grid, so without normalizing both sides a seam-wrapped part of
+		# the continent reads as foreign land and wrongly blocks it from growing across the seam.
+		ownBlocks = None
+		if cont:
+			ownBlocks = [self.normalizeBlock(bx, by) for (bx, by) in cont.blocks]
 		for dx in range(-1,2):
 			for dy in range(-1,2):
 				val = self.getValue(x+dx, y+dy)
-				if val != None and val >= 192 and ((not cont) or (x+dx, y+dy) not in cont.blocks):
+				if val != None and val >= 192 and ((not cont) or self.normalizeBlock(x+dx, y+dy) not in ownBlocks):
 					return False
 		return True
 
@@ -420,7 +427,9 @@ class HintedWorld(FractalWorld):
 		shuffleList(iSize, self.mapRand, plotOrder)
 		for plotIndex in plotOrder:
 			tryx, tryy = plots[plotIndex]
-			if self.isValid(tryx, tryy): return tryx, tryy
+			# Return the wrap-normalized (always in-range, non-negative) coord so a legitimate wrap-corner
+			# find can't come back as (-1,-1) - which addContinent reads as the "nothing found" sentinel.
+			if self.isValid(tryx, tryy): return self.normalizeBlock(tryx, tryy)
 
 		return -1, -1
 
@@ -1255,10 +1264,15 @@ def findStartingPlot(playerID, validFn = None):
 
 	player.AI_updateFoundValues(True)
 
-	iRange = player.startingPlotRange()
 	iPass = 0
 
-	while (True):
+	# Bounded, relaxing search so map generation can't hang. The loop body is identical every pass (found
+	# values are computed once, above), so a plain "while True" spins forever whenever no valid plot has a
+	# found value > 0. Pass 0 keeps the original rule (best plot with a positive found value); a failed
+	# pass 0 relaxes to accept any plot that satisfies validFn, even one whose found value is 0. Only if NO
+	# valid plot exists at all do we fall through and return -1, which the DLL caller handles by falling
+	# back to its own native starting-plot finder. validFn is never relaxed - it's a hard constraint.
+	while (iPass < 2):
 		iBestValue = 0
 		pBestPlot = None
 		for iX in range(MAP.getGridWidth()):
@@ -1267,7 +1281,7 @@ def findStartingPlot(playerID, validFn = None):
 					continue
 				pLoopPlot = MAP.plot(iX, iY)
 				val = pLoopPlot.getFoundValue(playerID)
-				if val > iBestValue:
+				if val > iBestValue or (iPass > 0 and pBestPlot == None):
 					iBestValue = val
 					pBestPlot = pLoopPlot
 
@@ -1669,6 +1683,10 @@ def placeC2CBonuses():
 				elif iTerrain == terrainSea:
 					plot.setTerrainType(terrainTropicalSea, False, False)
 
+			# Re-read the terrain: the Polar/Tropical reclassification above may have turned a Coast into a
+			# Polar/Tropical Coast (or a Sea into a Polar/Tropical Sea). Goody Islands are only valid on plain
+			# Coast/Lake Shore per XML, so the check must see the current terrain, not the stale pre-reclass value.
+			iTerrain = plot.getTerrainType()
 			if bGoodyHuts and iFeature == -1 and (iTerrain == terrainCoast or iTerrain == terrainSea) and not mapRand.get(19, 'GoodyIsland'):
 				plot.setImprovementType(improvementGoodyIsland)
 

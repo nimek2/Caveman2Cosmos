@@ -266,6 +266,12 @@ class Revolution:
 			lCity.reverse()
 
 			popup = CyPopup(RevDefs.pickCityPopup, EventContextTypes.EVENTCONTEXT_ALL, False)
+			caesiumtR = CyUserProfile().getResolutionString(CyUserProfile().getResolution())
+			caesiumtextResolution = caesiumtR.split('x')
+			caesiumpasx = int(caesiumtextResolution[0])/10
+			caesiumpasy = int(caesiumtextResolution[1])/10
+			if self.centerPopups:
+				popup.setPosition(3*caesiumpasx, 3*caesiumpasy)
 			popup.setBodyString(TRNSLTR.getText("TXT_KEY_REV_BRIBE_CITY_WHICH",()), 1<<0)
 			popup.addSeparator()
 
@@ -294,6 +300,13 @@ class Revolution:
 
 	def showBribeCityPopup(self, pCity):
 		popup = CyPopup(RevDefs.bribeCityPopup, EventContextTypes.EVENTCONTEXT_ALL, True)
+
+		caesiumtR = CyUserProfile().getResolutionString(CyUserProfile().getResolution())
+		caesiumtextResolution = caesiumtR.split('x')
+		caesiumpasx = int(caesiumtextResolution[0])/10
+		caesiumpasy = int(caesiumtextResolution[1])/10
+		if self.centerPopups:
+			popup.setPosition(3*caesiumpasx, 3*caesiumpasy)
 
 		popupData = {'City' : pCity.getID(), 'Buttons' : []}
 
@@ -416,7 +429,11 @@ class Revolution:
 		scoreList.reverse()
 		bLog = self.LOG_DEBUG and not (GAME.getGameTurn() % 25)
 
-		iNumTopPlayers = (GAME.countCivPlayersAlive() - 4) / 3
+		# Python's / floors toward negative infinity (unlike C's truncation-toward-zero), so with 1-3
+		# civs alive this went to -1 instead of the intended 0 (skip the top-tier adjustment entirely):
+		# powerList[0:-1] then sliced nearly the whole list instead of none, and dividing by -1 flipped
+		# the effect's sign so the penalty grew with rank instead of shrinking. Clamp to never go negative.
+		iNumTopPlayers = max(0, (GAME.countCivPlayersAlive() - 4) / 3)
 		if bLog: print "[REV] Revolt: Adjustments for top %d players" % iNumTopPlayers
 
 		for [iRank, listElement] in enumerate(powerList[0:iNumTopPlayers]):
@@ -647,7 +664,9 @@ class Revolution:
 
 
 
-		spawnablePlots = RevUtils.getSpawnablePlots(ix, iy, pRevPlayer, bLand = True, bIncludePlot = False, bIncludeCities = False, bSameArea = True, iRange = 1, iSpawnPlotOwner = iRevPlayer, bCheckForEnemy = True)
+		# First look just for rebel, homeland, or unowned territory, like spawnRevolutionaries does; the
+		# wider-range fallbacks below are what fall back onto at-war / open-borders neighbours' land.
+		spawnablePlots = RevUtils.getSpawnablePlots(ix, iy, pRevPlayer, bLand = True, bIncludePlot = False, bIncludeCities = False, bSameArea = True, iRange = 1, iSpawnPlotOwner = iRevPlayer, bCheckForEnemy = True, bAtWarPlots = False, bOpenBordersPlots = False)
 		if not spawnablePlots:
 			spawnablePlots = RevUtils.getSpawnablePlots(ix, iy, pRevPlayer, bLand = True, bIncludePlot = False, bIncludeCities = False, bSameArea = True, iRange = 2, iSpawnPlotOwner = iRevPlayer, bCheckForEnemy = True)
 		if not spawnablePlots:
@@ -1342,7 +1361,7 @@ class Revolution:
 			else:
 				garIdx = -int( 2*pow(pCity.plot().getNumDefenders(iPlayer)/2.0, .6) - .5 )
 
-			garIdx *= int((100 + (pCity.plot().getRevoltProtection())) / 100) # Afforess: Revolt Protection
+			garIdx *= (100 + pCity.plot().getRevoltProtection()) / 100.0 # Afforess: Revolt Protection
 
 			garIdx = int(self.garrisonModifier*garIdx + .5)
 
@@ -2803,73 +2822,73 @@ class Revolution:
 					if pPlayer.isStateReligion() and stateRel >= 0:
 						# Check for ask for crusade
 						stateHolyCity = GAME.getHolyCity(stateRel)
-						stateHolyCityOwner = GC.getPlayer(stateHolyCity.getOwner())
+						if stateHolyCity:
+							stateHolyCityOwner = GC.getPlayer(stateHolyCity.getOwner())
 
-						if (stateHolyCityOwner is not None
-						and instigator.isHasReligion(stateRel)
-						and not stateHolyCityOwner.getID() == iPlayer
-						and pTeam.canDeclareWar(stateHolyCityOwner.getTeam())
-						and not pTeam.isAVassal()
-						):
-							if self.LOG_DEBUG:
-								print "[REV] Holy city for %s (%d) is %s, owner %s practices %d"%(GC.getReligionInfo(stateRel).getDescription(),stateRel,stateHolyCity.getName(),stateHolyCityOwner.getCivilizationDescription(0),stateHolyCityOwner.getStateReligion())
+							if (instigator.isHasReligion(stateRel)
+							and not stateHolyCityOwner.getID() == iPlayer
+							and pTeam.canDeclareWar(stateHolyCityOwner.getTeam())
+							and not pTeam.isAVassal()
+							):
+								if self.LOG_DEBUG:
+									print "[REV] Holy city for %s (%d) is %s, owner %s practices %d"%(GC.getReligionInfo(stateRel).getDescription(),stateRel,stateHolyCity.getName(),stateHolyCityOwner.getCivilizationDescription(0),stateHolyCityOwner.getStateReligion())
 
-							relCities = []
-							for city in revCities:
-								if city.isHasReligion(stateRel):
-									if self.LOG_DEBUG:
-										print "[REV] %s has state religion" % city.getName()
-									relCities.append(city)
+								relCities = []
+								for city in revCities:
+									if city.isHasReligion(stateRel):
+										if self.LOG_DEBUG:
+											print "[REV] %s has state religion" % city.getName()
+										relCities.append(city)
 
-							bodStr = RevUtils.getCityTextList(revCities, bPreCity = True, bPostIs = True)
+								bodStr = RevUtils.getCityTextList(revCities, bPreCity = True, bPostIs = True)
 
-							if( not stateHolyCityOwner.getStateReligion() == stateRel ) :
-								if self.LOG_DEBUG: print "[REV] Revolt: Ask for Crusade against %s!" % stateHolyCityOwner.getCivilizationDescription(0)
+								if( not stateHolyCityOwner.getStateReligion() == stateRel ) :
+									if self.LOG_DEBUG: print "[REV] Revolt: Ask for Crusade against %s!" % stateHolyCityOwner.getCivilizationDescription(0)
 
-								bodStr += " " + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_WAR",()) + " %s."%(stateHolyCityOwner.getCivilizationDescription(0))
-								bodStr += "   " + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_RECLAIM",()) + " %s, "%(stateHolyCity.getName()) + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_HEATHENS",())
-								bodStr += "\n\n" + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_REQUEST",())
+									bodStr += " " + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_WAR",()) + " %s."%(stateHolyCityOwner.getCivilizationDescription(0))
+									bodStr += "   " + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_RECLAIM",()) + " %s, "%(stateHolyCity.getName()) + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_HEATHENS",())
+									bodStr += "\n\n" + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_REQUEST",())
 
-								assert( len(relCities) > 0 )
+									assert( len(relCities) > 0 )
 
-								specialDataDict = { 'iRevPlayer' : stateHolyCityOwner.getID() }
-								cityIdxs = []
-								for pCity in relCities :
-									cityIdxs.append( pCity.getID() )
-								revData = RevDefs.RevoltData(iPlayer, GAME.getGameTurn(), cityIdxs, 'war', bPeaceful, specialDataDict )
+									specialDataDict = { 'iRevPlayer' : stateHolyCityOwner.getID() }
+									cityIdxs = []
+									for pCity in relCities :
+										cityIdxs.append( pCity.getID() )
+									revData = RevDefs.RevoltData(iPlayer, GAME.getGameTurn(), cityIdxs, 'war', bPeaceful, specialDataDict )
 
-								revoltDict = RevData.revObjectGetVal( pPlayer, 'RevoltDict' )
-								iRevoltIdx = len(revoltDict.keys())
-								revoltDict[iRevoltIdx] = revData
-								RevData.revObjectUpdateVal( pPlayer, 'RevoltDict', revoltDict )
+									revoltDict = RevData.revObjectGetVal( pPlayer, 'RevoltDict' )
+									iRevoltIdx = len(revoltDict.keys())
+									revoltDict[iRevoltIdx] = revData
+									RevData.revObjectUpdateVal( pPlayer, 'RevoltDict', revoltDict )
 
-								self.makeRevolutionDecision( pPlayer, iRevoltIdx, relCities, 'war', bPeaceful, bodStr )
+									self.makeRevolutionDecision( pPlayer, iRevoltIdx, relCities, 'war', bPeaceful, bodStr )
 
-								return
+									return
 
-							if( pPlayer.AI_getAttitude(stateHolyCityOwner.getID()) == AttitudeTypes.ATTITUDE_FURIOUS or pPlayer.AI_getAttitude(stateHolyCityOwner.getID()) == AttitudeTypes.ATTITUDE_ANNOYED ) :
-								if self.LOG_DEBUG: print "[REV] Revolt: Ask for crusade against fellow believer, %s!" % stateHolyCityOwner.getCivilizationDescription(0)
+								if( pPlayer.AI_getAttitude(stateHolyCityOwner.getID()) == AttitudeTypes.ATTITUDE_FURIOUS or pPlayer.AI_getAttitude(stateHolyCityOwner.getID()) == AttitudeTypes.ATTITUDE_ANNOYED ) :
+									if self.LOG_DEBUG: print "[REV] Revolt: Ask for crusade against fellow believer, %s!" % stateHolyCityOwner.getCivilizationDescription(0)
 
-								bodStr += " " + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_WAR",()) + " %s."%(stateHolyCityOwner.getCivilizationDescription(0))
-								bodStr += "   " + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_WHILE",()) + ' %s '%(stateHolyCityOwner.getCivilizationDescription(0)) + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_CLAIMS",()) + ' %s, '%(GC.getReligionInfo(stateRel).getDescription()) + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_WORTHY",()) + " %s!"%(stateHolyCity.getName())
-								bodStr += "   " + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_DEVOTION",()) + " %s "%(stateHolyCity.getName()) + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_UNWORTHY",())
-								bodStr += "\n\n" + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_REQUEST",())
+									bodStr += " " + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_WAR",()) + " %s."%(stateHolyCityOwner.getCivilizationDescription(0))
+									bodStr += "   " + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_WHILE",()) + ' %s '%(stateHolyCityOwner.getCivilizationDescription(0)) + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_CLAIMS",()) + ' %s, '%(GC.getReligionInfo(stateRel).getDescription()) + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_WORTHY",()) + " %s!"%(stateHolyCity.getName())
+									bodStr += "   " + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_DEVOTION",()) + " %s "%(stateHolyCity.getName()) + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_UNWORTHY",())
+									bodStr += "\n\n" + TRNSLTR.getText("TXT_KEY_REV_HL_HOLY_REQUEST",())
 
-								assert( len(relCities) > 0 )
-								specialDataDict = { 'iRevPlayer' : stateHolyCityOwner.getID() }
-								cityIdxs = []
-								for pCity in relCities :
-									cityIdxs.append( pCity.getID() )
-								revData = RevDefs.RevoltData(iPlayer, GAME.getGameTurn(), cityIdxs, 'war', bPeaceful, specialDataDict )
+									assert( len(relCities) > 0 )
+									specialDataDict = { 'iRevPlayer' : stateHolyCityOwner.getID() }
+									cityIdxs = []
+									for pCity in relCities :
+										cityIdxs.append( pCity.getID() )
+									revData = RevDefs.RevoltData(iPlayer, GAME.getGameTurn(), cityIdxs, 'war', bPeaceful, specialDataDict )
 
-								revoltDict = RevData.revObjectGetVal( pPlayer, 'RevoltDict' )
-								iRevoltIdx = len(revoltDict.keys())
-								revoltDict[iRevoltIdx] = revData
-								RevData.revObjectUpdateVal( pPlayer, 'RevoltDict', revoltDict )
+									revoltDict = RevData.revObjectGetVal( pPlayer, 'RevoltDict' )
+									iRevoltIdx = len(revoltDict.keys())
+									revoltDict[iRevoltIdx] = revData
+									RevData.revObjectUpdateVal( pPlayer, 'RevoltDict', revoltDict )
 
-								self.makeRevolutionDecision( pPlayer, iRevoltIdx, relCities, 'war', bPeaceful, bodStr )
+									self.makeRevolutionDecision( pPlayer, iRevoltIdx, relCities, 'war', bPeaceful, bodStr )
 
-								return
+									return
 
 
 			if self.civicRevolution:
@@ -3824,7 +3843,11 @@ class Revolution:
 ##--- Revolution decision functions ------------------------------------------
 
 	def makeRevolutionDecision( self, pPlayer, iRevoltIdx, cityList, revType, bPeaceful, bodStr ) :
-		revData = RevData.revObjectGetVal( pPlayer, 'RevoltDict' )[iRevoltIdx]
+		try:
+			revData = RevData.revObjectGetVal( pPlayer, 'RevoltDict' )[iRevoltIdx]
+		except KeyError:
+			print "[REV] Error! Player %d does not have a revolt of index %d"%(pPlayer.getID(), iRevoltIdx)
+			return
 
 #-------------------------------------------------------------------------------------------------
 # Lemmy101 RevolutionMP edit
@@ -4513,8 +4536,13 @@ class Revolution:
 
 		if (pPlayer.isHuman() and isRevType) :
 			if( not pRevPlayer == None ) :
-				# Claim slot so it's not taken while waiting for response to popup (local or network)
-				RevData.revObjectInit( pRevPlayer )
+				# Claim slot so it's not taken while waiting for response to popup (local or network).
+				# Init with the full player template, not revObjectInit's empty {} default: a brand-new rebel
+				# pRevPlayer would otherwise get an empty-but-existing Revolution object, and because it now
+				# "exists" revObjectGetVal skips its auto-init - so prepareRevolution's revObjectGetVal(
+				# pRevPlayer, 'SpawnList') returns None and the following .append() crashes. sdObjectInit
+				# only applies this template when the player has no data yet, so existing rebels are untouched.
+				RevData.revObjectInit( pRevPlayer, RevDefs.playerData )
 
 
 ##--- Revolution processing functions ----------------------------------------
@@ -4544,15 +4572,24 @@ class Revolution:
 		else: buttonLabel = 'reject'
 
 		pPlayer = GC.getPlayer(iPlayer)
-		revData = RevData.revObjectGetVal(pPlayer, 'RevoltDict')[iRevoltIdx]
+		try:
+			revData = RevData.revObjectGetVal(pPlayer, 'RevoltDict')[iRevoltIdx]
+		except KeyError:
+			print "[REV] Error! Player %d does not have a revolt of index %d"%(iPlayer, iRevoltIdx)
+			return
 
 		if self.LOG_DEBUG:
 			print "[REV] Button %s pressed by playerID = %d" % (buttonLabel, iPlayer)
 
-		# Clear claim on slot
+		# Clear claim on slot. pRevPlayer is only a placeholder "slot" claim (see makeRevolutionDecision)
+		# when it was not-yet-alive at selection time (chooseRevolutionCiv's reincarnate path); the
+		# join-culture-war and join-rebels paths claim an already-alive, established civ instead, and
+		# wiping an alive player's Revolution data here would destroy their real RevoltDict/SpawnList/
+		# CivicList/stability history - including any revolt popup of their own already in flight.
 		if 'iRevPlayer' in revData.dict.keys():
 			pRevPlayer = GC.getPlayer(revData.dict['iRevPlayer'])
-			RevData.revObjectWipe(pRevPlayer)
+			if not pRevPlayer.isAlive():
+				RevData.revObjectWipe(pRevPlayer)
 
 		cityList = []
 		for iCity in revData.cityList:
@@ -4641,7 +4678,11 @@ class Revolution:
 		if not pPlayer.isAlive() or not pPlayer.getNumCities() > 0:
 			return
 
-		revData = RevData.revObjectGetVal(pPlayer, 'RevoltDict')[iRevoltIdx]
+		try:
+			revData = RevData.revObjectGetVal(pPlayer, 'RevoltDict')[iRevoltIdx]
+		except KeyError:
+			print "[REV] Error! Player %d does not have a revolt of index %d"%(pPlayer.getID(), iRevoltIdx)
+			return
 
 		pTeam = GC.getTeam(pPlayer.getTeam())
 
@@ -5254,6 +5295,13 @@ class Revolution:
 						# Offer human the option of accepting the cities
 						popup = CyPopup(RevDefs.joinHumanPopup, EventContextTypes.EVENTCONTEXT_ALL, False)
 
+						caesiumtR = CyUserProfile().getResolutionString(CyUserProfile().getResolution())
+						caesiumtextResolution = caesiumtR.split('x')
+						caesiumpasx = int(caesiumtextResolution[0])/10
+						caesiumpasy = int(caesiumtextResolution[1])/10
+						if self.centerPopups:
+							popup.setPosition(3*caesiumpasx, 3*caesiumpasy)
+
 						popup.setHeaderString(TRNSLTR.getText("TXT_KEY_REV_TITLE_GOOD_NEWS",()), 1<<2)
 
 						bodStr = RevUtils.getCityTextList(cityList, bPreCitizens = True)
@@ -5267,7 +5315,10 @@ class Revolution:
 						buttons = ('welcome',)
 						popup.addButton(TRNSLTR.getText("TXT_KEY_REV_BUTTON_NOT_WANTED",()))
 						buttons += ('goaway',)
-						popup.setUserData( (buttons, joinPlayer.getID(), iRevoltIdx) )
+						# iPlayer must be the original/motherland owner (pPlayer), not joinPlayer: revData
+						# and its cityList live in pPlayer's RevoltDict (see processRevolution's RevoltData
+						# construction), and joinHumanHandler re-derives joinPlayer from revData itself.
+						popup.setUserData( (buttons, pPlayer.getID(), iRevoltIdx) )
 						# Center camera on city
 						CyCamera().JustLookAt( cityList[0].plot().getPoint() )
 						popup.launch(False, PopupStates.POPUPSTATE_IMMEDIATE)
@@ -5510,8 +5561,11 @@ class Revolution:
 				cityStr2 = TRNSLTR.getText("TXT_KEY_REV_CITIES", ())
 			else:
 				cityStr2 = TRNSLTR.getText("TXT_WORD_CITY", ())
-		except:
-			if self.LOG_DEBUG: print "[REV] city strings ERROR!"
+		except Exception, e:
+			# The revolution's real state changes are already committed by this point; this only builds
+			# the "inform other players" report. Log unconditionally (not just in debug) so a real bug
+			# here leaves a trace instead of the report silently vanishing.
+			print "[REV] Error building revolt report strings at end of processRevolution: %s" % (e,)
 			return
 
 
@@ -5597,7 +5651,11 @@ class Revolution:
 		iPlayer = netUserData[1]
 		pPlayer = GC.getPlayer(iPlayer)
 		iRevoltIdx = netUserData[2]
-		revData = RevData.revObjectGetVal(pPlayer, 'RevoltDict')[iRevoltIdx]
+		try:
+			revData = RevData.revObjectGetVal(pPlayer, 'RevoltDict')[iRevoltIdx]
+		except KeyError:
+			print "[REV] Error! Player %d does not have a revolt of index %d"%(iPlayer, iRevoltIdx)
+			return
 
 		cityList = []
 		for iCity in revData.cityList:
@@ -5605,7 +5663,7 @@ class Revolution:
 			if pCity:
 				cityList.append(pCity)
 			elif self.LOG_DEBUG:
-				print "[REV] Revolt: %s no longer owned by former owner" % iCity.getName()
+				print "[REV] Revolt: City %d no longer owned by former owner" % iCity
 
 		if not cityList:
 			if self.LOG_DEBUG:
@@ -5819,7 +5877,9 @@ class Revolution:
 			print "[REV] Error: attempted spawning of revs for NPC player"
 			return
 
-		if pRevPlayer.isNPC() and not pRevPlayer.isNPC():
+		# isBarbarian() exists on CvPlayer but is not exposed to Python; getID() == GC.getBARBARIAN_PLAYER()
+		# is the established idiom elsewhere in this file for identifying the barbarian player specifically.
+		if pRevPlayer.isNPC() and pRevPlayer.getID() != GC.getBARBARIAN_PLAYER():
 			print "[REV] Error: attempted to spawn non barbarian NPC revolutionaries!"
 			return
 

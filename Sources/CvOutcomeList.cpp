@@ -182,7 +182,7 @@ int CvOutcomeList::AI_getValueInPlot(const CvUnit& kUnit, const CvPlot& kPlot, b
 		const CvOutcome* pOutcome = getOutcome(i);
 		if (pOutcome->isPossibleInPlot(kUnit, kPlot, bForTrade))
 		{
-			const int iChance = pOutcome->getChance(kUnit);
+			const int iChance = pOutcome->getChance(kUnit, &kPlot);
 			iChanceSum += iChance;
 			apOutcome.push_back(std::make_pair(pOutcome, iChance));
 			insertReplaceOutcomesRecursive(aeReplacedOutcomes, pOutcome->getType());
@@ -213,7 +213,9 @@ int CvOutcomeList::AI_getValueInPlot(const CvUnit& kUnit, const CvPlot& kPlot, b
 
 	for (int i=0; i<(int)apOutcome.size(); i++)
 	{
-		iValue += ((100 * apOutcome[i].second)/iChanceSum) * apOutcome[i].first->AI_getValueInPlot(kUnit, kPlot, bForTrade);
+		// Multiply before dividing (in 64-bit) so a low-chance, high-value outcome is
+		// not zeroed out when its chance share would integer-truncate below 1%.
+		iValue += (int)(((int64_t)100 * apOutcome[i].second * apOutcome[i].first->AI_getValueInPlot(kUnit, kPlot, bForTrade)) / iChanceSum);
 	}
 
 	return iValue / 100;

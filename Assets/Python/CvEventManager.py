@@ -28,6 +28,7 @@ class CvEventManager:
 	def __init__(self):
 		self.bNotReady = True
 		self.bNetworkMP = False
+		self.bOOSLogged = False
 		self.bCtrl = False
 		self.bShift = False
 		self.bAlt = False
@@ -217,7 +218,7 @@ class CvEventManager:
 		entry = self.Events[iD]
 		if entry:
 			if entry[-1] is None:
-				print "[WARNING]CvEventManager.beginEvent\n\tEvent '%s' with ID '%d' does not have a generic begin function" + str(iD)
+				print "[WARNING]CvEventManager.beginEvent\n\tEvent '%s' with ID '%d' does not have a generic begin function" % (entry[0], iD)
 
 			else:
 				if DebugUtils.bDebugMode:
@@ -267,7 +268,7 @@ class CvEventManager:
 				self.MAX_PC_PLAYERS = GC.getMAX_PC_PLAYERS()
 				self.iWAR_PRIZES	= GC.getDefineINT("WAR_PRIZES")
 				self.iArcologyCityID = -1
-				self.iOldCityID = -1
+				self.oldCityIDsByPlot = {}
 				self.mapBuildingType = {
 					"ZIZKOV"				: GC.getInfoTypeForString("BUILDING_ZIZKOV_TELEVISION_TOWER"),
 					"HELSINKI"				: GC.getInfoTypeForString("BUILDING_HELSINKI_CATHEDRAL"),
@@ -609,14 +610,15 @@ class CvEventManager:
 		CvAdvisorUtils.resetNoLiberateCities()
 
 		self.GO_1_CITY_TILE_FOUNDING	= GAME.isOption(GameOptionTypes.GAMEOPTION_CULTURE_1_CITY_TILE_FOUNDING)
-		self.GO_START_AS_MINORS			= GAME.isOption(GameOptionTypes.GAMEOPTION_UNSUPPORTED_START_AS_MINORS)
+		self.GO_START_AS_BARBARIANS			= GAME.isOption(GameOptionTypes.GAMEOPTION_START_AS_BARBARIANS)
 		self.GO_NO_CITY_RAZING			= GAME.isOption(GameOptionTypes.GAMEOPTION_NO_CITY_RAZING)
 		self.GO_ONE_CITY_CHALLENGE		= GAME.isOption(GameOptionTypes.GAMEOPTION_CHALLENGE_ONE_CITY)
 
-		if bNewGame and self.GO_START_AS_MINORS:
+		self.START_AS_BARBARIANS_MAJOR_TECH = GC.getDefineINT("START_AS_BARBARIANS_MAJOR_TECH")
+		if bNewGame and self.GO_START_AS_BARBARIANS:
 			for iTeam in xrange(GC.getMAX_PC_TEAMS()):
 				CyTeam = GC.getTeam(iTeam)
-				if CyTeam.isAlive() and not CyTeam.isOpenBordersTrading():
+				if CyTeam.isAlive() and not CyTeam.isHasTech(self.START_AS_BARBARIANS_MAJOR_TECH):
 					CyTeam.setIsMinorCiv(True)
 
 		CvGameSpeedInfo = GC.getGameSpeedInfo(GAME.getGameSpeedType())
@@ -1399,7 +1401,7 @@ class CvEventManager:
 						continue
 					CyPlayerX = GC.getPlayer(iPlayerX)
 					if CyPlayerX.isAlive():
-						CyPlayerX.AI_changeAttitudeExtra(iTeam, 3)
+						CyPlayerX.AI_changeAttitudeExtra(iPlayer, 3)
 			elif KEY == "TSUKIJI":
 				CyTeam = GC.getTeam(CyPlayer.getTeam())
 				BOAT = GC.getInfoTypeForString("IMPROVEMENT_FISHING_BOATS")
@@ -1530,10 +1532,10 @@ class CvEventManager:
 						print "CvEventManager\onBuildingBuilt", ("CyUnit.isDead()", CyUnit.isDead())
 					elif CyUnit.nukeRange() > -1:
 						CyUnit.kill(0, -1)
-				# Global message
-				iPlayerAct = GAME.getActivePlayer()
-				if iPlayerAct > -1:
-					CvUtil.sendMessage(TRNSLTR.getText("TXT_KEY_NANITE_DEFUSER_PYTHON",()), iPlayerAct, 24, 'art/interface/buttons/great_wonders/nanite_defuser.dds', ColorTypes(44), bForce=False)
+			# Global message
+			iPlayerAct = GAME.getActivePlayer()
+			if iPlayerAct > -1:
+				CvUtil.sendMessage(TRNSLTR.getText("TXT_KEY_NANITE_DEFUSER_PYTHON",()), iPlayerAct, 24, 'art/interface/buttons/great_wonders/nanite_defuser.dds', ColorTypes(44), bForce=False)
 		# Machu Picchu
 		elif iBuilding == mapBuildingType["MACHU_PICCHU"]:
 			iImprovement = GC.getInfoTypeForString("IMPROVEMENT_MACHU_PICCHU")
@@ -1557,7 +1559,7 @@ class CvEventManager:
 				if CyPlayerX.isAlive():
 					iTeamX = CyPlayerX.getTeam()
 					if iTeam != iTeamX and GC.getTeam(iTeamX).isHasMet(iTeam):
-						CyPlayerX.AI_changeAttitudeExtra(iTeam, 3)
+						CyPlayerX.AI_changeAttitudeExtra(iPlayer, 3)
 		# Maginot Line
 		elif iBuilding == mapBuildingType["MAGINOTLINE"]:
 			iBunker = GC.getInfoTypeForString("IMPROVEMENT_COMMAND_BUNKER")
@@ -1958,7 +1960,7 @@ class CvEventManager:
 			for x in xrange(iX - 50, iX + 50, 1):
 				for y in xrange(iY - 50, iY + 50, 1):
 					CyPlot = MAP.plot(x, y)
-					if CyPlot.getTeam() == iTeam:
+					if CyPlot is not None and CyPlot.getTeam() == iTeam:
 						iTerrain = CyPlot.getTerrainType()
 						if iTerrain == GRASS:
 							i = CyPlot.getImprovementType()
@@ -2119,8 +2121,9 @@ class CvEventManager:
 					aList1.append((iPromo, 0))
 				elif KEY in self.aLoPriList:
 					if iPromo == iPromotion:
-						aList2 = []
-						break
+						# Skip re-offering the just-earned promo but keep building the lists, so a lo-pri earner
+						# can still be redirected to a hi-pri reskin; the old break left aList1 half-built by dict order.
+						continue
 					aList2.append((iPromo, 4))
 			# Prioritize promos
 			aList = []
@@ -2212,17 +2215,17 @@ class CvEventManager:
 					popupInfo.setText('showTechSplash')
 					popupInfo.addPopup(iPlayer)
 
-		# Start as minor civ, become major.
-		if self.GO_START_AS_MINORS:
+		# Start as Barbarians: become a full civilization.
+		if self.GO_START_AS_BARBARIANS:
 			CyTeam = GC.getTeam(iTeam)
-			bhasTech = CyTeam.isHasTech(GC.getInfoTypeForString("TECH_CONDUCT"))
-			if CyTeam.isMinorCiv() and (CyTeam.isOpenBordersTrading() or bhasTech):
+			if (CyTeam.isMinorCiv() and CyTeam.isHasTech(self.START_AS_BARBARIANS_MAJOR_TECH)
+				and not GC.getPlayer(CyTeam.getLeaderID()).isRebel()):
 				CyTeam.setIsMinorCiv(False)
 				GC.getMap().verifyUnitValidPlot()
-				# Message
-				if iPlayer == GAME.getActivePlayer():
+				iActive = GAME.getActivePlayer()
+				if iActive >= 0 and GC.getPlayer(iActive).getTeam() == iTeam:
 					CvUtil.sendMessage(
-						TRNSLTR.getText("TXT_KEY_BARBCIV_DISCOVER_WRITING", ()), iPlayer, 16,
+						TRNSLTR.getText("TXT_KEY_START_AS_BARBARIANS_MAJOR", ()), iActive, 16,
 						eColor = GC.getInfoTypeForString("COLOR_HIGHLIGHT_TEXT"),
 						eMsgType = InterfaceMessageTypes.MESSAGE_TYPE_MAJOR_EVENT, bForce = False
 					)
@@ -2298,7 +2301,7 @@ class CvEventManager:
 							CyPlayerX = GC.getPlayer(iPlayerX)
 							if not CyPlayerX.isAlive() or CyPlayerX.isHuman():
 								continue
-							CyPlayerX.AI_changeAttitudeExtra(iTeam, -2)
+							CyPlayerX.AI_changeAttitudeExtra(iPlayer, -2)
 					elif KEY == "TSUKIJI":
 						IMP = GC.getInfoTypeForString('IMPROVEMENT_FISHING_BOATS')
 						CyTeam = GC.getTeam(iTeam)
@@ -2506,19 +2509,22 @@ class CvEventManager:
 				if ID != iCityID: continue
 				idx = i - n
 				KEY = aWonderTuple[0][idx]
+				# Effects hit the wonder's tracked owner (who loses it), not iPlayer - here that's the
+				# conqueror doing the razing. Only reachable via ALWAYS_RAZE_CITIES / BARBARIAN_ALWAYS_RAZE,
+				# since wonder cities are normally immune to auto-raze.
+				iOwner = aWonderTuple[4][idx]
 				if KEY == "TAIPEI_101":
-					CyPlayer = GC.getPlayer(iPlayer)
+					CyPlayer = GC.getPlayer(iOwner)
 					if not CyPlayer.isNPC():
-						iTeam = CyPlayer.getTeam()
 						for iPlayerX in xrange(self.MAX_PC_PLAYERS):
-							if iPlayerX == iPlayer:
+							if iPlayerX == iOwner:
 								continue
 							CyPlayerX = GC.getPlayer(iPlayerX)
 							if not CyPlayerX.isAlive() or CyPlayerX.isHuman():
 								continue
-							CyPlayerX.AI_changeAttitudeExtra(iTeam, -2)
+							CyPlayerX.AI_changeAttitudeExtra(iOwner, -2)
 				elif KEY == "TSUKIJI":
-					CyPlayer = GC.getPlayer(iPlayer)
+					CyPlayer = GC.getPlayer(iOwner)
 					IMP = GC.getInfoTypeForString('IMPROVEMENT_FISHING_BOATS')
 					CyTeam = GC.getTeam(CyPlayer.getTeam())
 					CyTeam.changeImprovementYieldChange(IMP, 0, -1)
@@ -2634,7 +2640,11 @@ class CvEventManager:
 	# This is the last function a city object call before being deleted.
 	def onCityLost(self, argsList):
 		CyCity, = argsList
-		self.iOldCityID = iCityID = CyCity.getID()
+		iCityID = CyCity.getID()
+		# Key the pending old-city-ID by plot, not a single shared scalar: a human conquest defers
+		# onCityAcquiredAndKept until the Raze/Keep popup is answered, and any other city lost in that
+		# window would otherwise clobber it. The captured city's new CvCity sits on the old one's plot.
+		self.oldCityIDsByPlot[(CyCity.getX(), CyCity.getY())] = iCityID
 		# Ruin Arcology.
 		if self.iArcologyCityID != -1 and iCityID == self.iArcologyCityID:
 			CyCity.plot().setImprovementType(GC.getInfoTypeForString("IMPROVEMENT_CITY_RUINS_ARCOLOGY"))
@@ -2655,6 +2665,8 @@ class CvEventManager:
 			for x in xrange(iX - 1, iX + 2):
 				for y in xrange(iY - 1, iY + 2):
 					CyPlot = GC.getMap().plot(x, y)
+					if CyPlot is None:
+						continue
 					iCulture = CyPlot.getCulture(iOwnerOld) / 10
 					CyPlot.changeCulture(iOwnerOld,-iCulture, True)
 					CyPlot.changeCulture(iOwnerNew, iCulture, True)
@@ -2694,7 +2706,7 @@ class CvEventManager:
 								CvUtil.sendMessage(szTxt, iActivePlayer, 16, artPath, eColor, iX, iY, True, True, bForce = bActive)
 
 		aWonderTuple = self.aWonderTuple
-		iOldCityID = self.iOldCityID
+		iOldCityID = self.oldCityIDsByPlot.pop((city.getX(), city.getY()), None)
 		if iOldCityID in aWonderTuple[3]:
 			iCityID = city.getID()
 			iTeamN = GC.getPlayer(iOwnerNew).getTeam()
@@ -2723,9 +2735,9 @@ class CvEventManager:
 						if CyPlayerX.isHuman() or not CyPlayerX.isAlive():
 							continue
 						if not bObsolete and iPlayerX != iOwnerNew:
-							CyPlayerX.AI_changeAttitudeExtra(iTeamN, 2)
+							CyPlayerX.AI_changeAttitudeExtra(iOwnerNew, 2)
 						if iPlayerX != iOwnerOld:
-							CyPlayerX.AI_changeAttitudeExtra(iTeamO, -2)
+							CyPlayerX.AI_changeAttitudeExtra(iOwnerOld, -2)
 
 				elif KEY == "TSUKIJI":
 					IMP = GC.getInfoTypeForString('IMPROVEMENT_FISHING_BOATS')
@@ -2734,7 +2746,6 @@ class CvEventManager:
 					if not bObsolete:
 						CyTeamN.changeImprovementYieldChange(IMP, 0, 1)
 						CyTeamN.changeImprovementYieldChange(IMP, 2, 1)
-			self.iOldCityID = None
 
 
 	'''
@@ -2839,11 +2850,13 @@ class CvEventManager:
 		CvScreensInterface.mainInterface.viewportMinimap.updateSelectionCursor()
 		CvScreensInterface.mainInterface.viewportMinimap.sampleCamera()
 		# OOS Logger
-		if self.bNetworkMP and CyInterface().isOOSVisible():
-			# Flip the flag before attempting the log write so a failure inside writeLog()
-			# can't leave isOOSVisible() + bNetworkMP both true, which would otherwise
-			# retry (and fail) on every subsequent turn slice forever.
-			self.bNetworkMP = False
+		if self.bNetworkMP and not self.bOOSLogged and CyInterface().isOOSVisible():
+			# Flip a dedicated one-shot flag before attempting the log write so a failure inside
+			# writeLog() can't leave isOOSVisible() true and retry (and fail) on every turn slice
+			# forever. Must NOT reuse bNetworkMP for this: it gates single-player-only behavior all
+			# over this file (cheats, advisor popups, movies, world-builder checks), and clobbering it
+			# here would silently switch all of those on mid-game after the first OOS warning.
+			self.bOOSLogged = True
 			import OOSLogger
 			OOSLogger.writeLog()
 

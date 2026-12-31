@@ -44,7 +44,7 @@ def doRemoveWVSlavery(argsList):
 		iUnitFreedSlave = GC.getInfoTypeForString("UNIT_FREED_SLAVE")
 		iUnitEntertain = GC.getInfoTypeForString("UNIT_STORY_TELLER")
 		iUnitMerCaravan = GC.getInfoTypeForString("UNIT_EARLY_MERCHANT_C2C")
-		#iUnitFoodMerchant = GC.getInfoTypeForString("UNIT_EARLY_FOOD_MERCHANT_C2C")
+		iUnitFoodMerchant = GC.getInfoTypeForString("UNIT_EARLY_FOOD_MERCHANT_C2C")
 		iUnitHealth = GC.getInfoTypeForString("UNIT_HEALER")
 
 		bMessage = iPlayer == GAME.getActivePlayer()
@@ -104,9 +104,9 @@ def doRemoveWVSlavery(argsList):
 
 					elif i == iSlaveFood:
 						for j in xrange(iCount):
-							player.initUnit(iUnitMerCaravan, iCityX, iCityY, UnitAITypes.NO_UNITAI, DirectionTypes.DIRECTION_SOUTH)
+							player.initUnit(iUnitFoodMerchant, iCityX, iCityY, UnitAITypes.NO_UNITAI, DirectionTypes.DIRECTION_SOUTH)
 						if bMessage:
-							msg = TRNSLTR.getText("TXT_KEY_MSG_FREED_SLAVES_AS", (sCityName, GC.getUnitInfo(iUnitMerCaravan).getDescription(), iCount))
+							msg = TRNSLTR.getText("TXT_KEY_MSG_FREED_SLAVES_AS", (sCityName, GC.getUnitInfo(iUnitFoodMerchant).getDescription(), iCount))
 							CvUtil.sendMessage(msg, iPlayer, 12, 'Art/Interface/Buttons/Civics/Serfdom.dds', ColorTypes(44), iCityX, iCityY, True, True)
 
 					elif i == iSlaveHealth:
@@ -169,9 +169,11 @@ def doRemoveWVHumanSacrifice(argsList):
 			# Remove the main worldview building
 			if CyCity.hasBuilding(iWVSacrifice):
 				CyCity.changeHasBuilding(iWVSacrifice, False)
-				CyAudioGame().Play2DSound("AS2D_DISCOVERBONUS")
-
-				CyInterface().addMessage(CyPlayer.getID(),False,25,TRNSLTR.getText("TXT_KEY_MSG_NO_HUMAN_SACRIFICE",(CyCity.getName(),)),"AS2D_BUILD_BANK",InterfaceMessageTypes.MESSAGE_TYPE_INFO,CyUnit.getButton(),ColorTypes(8),CyCity.getX(),CyCity.getY(),True,True)
+				# Only the active (human) player should get the sound + popup, like doRemoveWVCannibalism -
+				# otherwise every AI civ's sacrifice-removal spams the human's screen.
+				if CyPlayer.getID() == GC.getGame().getActivePlayer():
+					CyAudioGame().Play2DSound("AS2D_DISCOVERBONUS")
+					CyInterface().addMessage(CyPlayer.getID(),False,25,TRNSLTR.getText("TXT_KEY_MSG_NO_HUMAN_SACRIFICE",(CyCity.getName(),)),"AS2D_BUILD_BANK",InterfaceMessageTypes.MESSAGE_TYPE_INFO,CyUnit.getButton(),ColorTypes(8),CyCity.getX(),CyCity.getY(),True,True)
 
 			# Remove the worldview token building
 			CyCity.changeHasBuilding(iToken, False)
@@ -707,7 +709,7 @@ def canBuildLlamaBonus(argsList):
 	# Check if Feature or Terrain makes invalid.
 	if pPlot.getTerrainType() not in (
 		GC.getInfoTypeForString("TERRAIN_BARREN"),	GC.getTERRAIN_DESERT(),	GC.getInfoTypeForString("TERRAIN_SCRUB"),
-		GC.getInfoTypeForString("TERRAIN_ROCKEY"),	GC.getInfoTypeForString("TERRAIN_BADLAND")
+		GC.getInfoTypeForString("TERRAIN_ROCKY"),	GC.getInfoTypeForString("TERRAIN_BADLAND")
 		): return 0
 	return 1
 
@@ -731,7 +733,7 @@ def canBuildLlamaBonusAndPasture(argsList):
 	# Check if Feature or Terrain makes invalid.
 	if pPlot.getTerrainType() not in (
 		GC.getInfoTypeForString("TERRAIN_BARREN"),	GC.getTERRAIN_DESERT(),	GC.getInfoTypeForString("TERRAIN_SCRUB"),
-		GC.getInfoTypeForString("TERRAIN_ROCKEY"),	GC.getInfoTypeForString("TERRAIN_BADLAND")
+		GC.getInfoTypeForString("TERRAIN_ROCKY"),	GC.getInfoTypeForString("TERRAIN_BADLAND")
 		): return 0
 	return 1
 
@@ -782,9 +784,11 @@ def canBuildPigBonusAndPasture(argsList):
 	if pPlot.isCity() or pPlot.getBonusType(-1) > -1: return 0
 	# Check if Feature or Terrain makes invalid.
 	if pPlot.getFeatureType() in (GC.getInfoTypeForString("FEATURE_MANGROVE"), GC.getInfoTypeForString("FEATURE_PEAT_BOG")): return 0
-	if pPlot.getTerrainType() not in (
-		GC.getInfoTypeForString("TERRAIN_SCRUB"), GC.getInfoTypeForString("TERRAIN_GRASSLAND"), GC.getInfoTypeForString("TERRAIN_PLAINS"),
-		GC.getInfoTypeForString("TERRAIN_LUSH"), GC.getInfoTypeForString("TERRAIN_MUDDY"), GC.getInfoTypeForString("TERRAIN_MARSH")
+	if pPlot.getTerrainType() in (
+		GC.getInfoTypeForString("TERRAIN_SALT_FLATS"), GC.getInfoTypeForString("TERRAIN_DUNES"), GC.getTERRAIN_DESERT(),
+		GC.getInfoTypeForString("TERRAIN_TAIGA"), GC.getInfoTypeForString("TERRAIN_ICE"), GC.getInfoTypeForString("TERRAIN_TUNDRA"),
+		GC.getInfoTypeForString("TERRAIN_PERMAFROST"), GC.getInfoTypeForString("TERRAIN_JAGGED"), GC.getInfoTypeForString("TERRAIN_BADLAND"),
+		GC.getInfoTypeForString("TERRAIN_BARREN"), GC.getInfoTypeForString("TERRAIN_MARSH")
 		): return 0
 	return 1
 

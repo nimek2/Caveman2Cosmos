@@ -7,6 +7,11 @@ import CvScreensInterface
 UsrPrfl = CyUserProfile()
 g_iResChange = 0
 
+# The alarm clock has no engine backing in this build (see CvOptionsScreen.py), so this
+# Alarm On checkbox callback is an inert stub rather than a NameError-raising bare global.
+def toggleAlarm(bValue, iHour, iMin):
+	pass
+
 def saveProfile():
 	if UsrPrfl.getProfileName() != "":
 		UsrPrfl.writeToFile(UsrPrfl.getProfileName())
@@ -17,8 +22,11 @@ def getOptionsScreen():
 def getTabControl():
 	return getOptionsScreen().getTabControl()
 
-def refresh():
-	getOptionsScreen().refreshScreen()
+def applyPendingResolutionChange():
+	# Applies a resolution change queued by handleResolutionDropdownInput: recalibrates the font/
+	# screen metrics and fires the ResolutionChanged event. Called from refresh() and from Exit so
+	# that a "change resolution then Exit" (with no other option change in between) still takes effect
+	# instead of being left pending for some unrelated later refresh() to fire with stale data.
 	global g_iResChange
 	if g_iResChange:
 		import ScreenResolution as SR
@@ -31,6 +39,10 @@ def refresh():
 		import CvEventInterface
 		CvEventInterface.getEventManager().fireEvent("ResolutionChanged", g_iResChange - 100)
 		g_iResChange = 0
+
+def refresh():
+	getOptionsScreen().refreshScreen()
+	applyPendingResolutionChange()
 
 def restartPopup(bForceShowing = False):
 
@@ -135,7 +147,7 @@ def handleGraphicsReset(argsList):
 	# Resets these options
 	UsrPrfl.resetOptions(TabGroupTypes.TABGROUP_GRAPHICS)
 	refresh()
-	restartPopup()
+	restartPopup(True)
 	saveProfile()
 	return 1
 
@@ -184,7 +196,7 @@ def handleVolumeCheckboxesInput(argsList):
 def handleCustomMusicPathCheckboxInput(argsList):
 	# Handles Custom Music Path text changed input
 	if argsList[0]:
-		UsrPrfl.setMusicPath(getOptionsScreen().getMusicPath().encode('latin_1'))
+		UsrPrfl.setMusicPath(getOptionsScreen().getMusicPath().encode('latin_1', 'replace'))
 	else:
 		UsrPrfl.setMusicPath("")
 	return 1
@@ -297,7 +309,7 @@ def handleProfilesDropdownInput(argsList):
 def handleNewProfileButtonInput(argsList):
 	# Handles New Profile Button clicked input
 	szNewProfileName = getOptionsScreen().getProfileEditCtrlText()
-	szNarrow = szNewProfileName.encode("latin_1")
+	szNarrow = szNewProfileName.encode("latin_1", "replace")
 	UsrPrfl.setProfileName(szNarrow)
 	UsrPrfl.writeToFile(szNarrow)
 	# Recalculate file info when new file is saved out
@@ -312,7 +324,7 @@ def handleNewProfileButtonInput(argsList):
 
 def handleDeleteProfileButtonInput(argsList):
 	# Handles Delete Profile Button clicked input
-	szProfileName = getOptionsScreen().getProfileEditCtrlText().encode('latin_1')
+	szProfileName = getOptionsScreen().getProfileEditCtrlText().encode('latin_1', 'replace')
 
 	# Note that this function automatically checks to see if the string passed is a valid file to be deleted.
 	# It must have the proper file extension though.
@@ -384,6 +396,7 @@ def loadProfile(szProfile):
 
 def handleExitButtonInput(argsList):
 	# Exits the screen
+	applyPendingResolutionChange()
 	saveProfile()
 	getTabControl().destroy()
 	return 1
@@ -394,34 +407,25 @@ def handleExitButtonInput(argsList):
 # * *  **  * * #
 def handleAutomatedBuildCheckboxClicked(argsList):
 	bValue, szName = argsList
-	print "szName for Option is %s" %szName
 
-	GC = CyGlobalContext()
 	iPlayer = CyGame().getActivePlayer()
-	CyPlayer = GC.getPlayer(iPlayer)
+	# szName is the checkbox's data token "cityID,buildID" (see ANDAutomationsTab.py). Parse it
+	# exactly instead of substring-matching the city/build names: name matching toggled the wrong
+	# city on prefix collisions (a player can legally name cities "Pa" and "Paris") over the synced
+	# net channel.
+	iCityID, iBuild = szName.split(",")
 
-	import TextUtil
-	iNumBuildInfos = GC.getNumBuildInfos()
-	for CyCity in CyPlayer.cities():
-		if szName.rfind(TextUtil.convertToAscii(CyCity.getName())) > -1:
-			iCityID = CyCity.getID()
-			for k in range(iNumBuildInfos):
-				if szName.rfind(GC.getBuildInfo(k).getDescription()) > -1:
-					import AutomatedSettings
-					CyMessageControl().sendModNetMessage(AutomatedSettings.getCanAutoBuildEventID(), iPlayer, iCityID, k, int(bValue))
-					return 1
-	return 0
+	import AutomatedSettings
+	CyMessageControl().sendModNetMessage(AutomatedSettings.getCanAutoBuildEventID(), iPlayer, int(iCityID), int(iBuild), int(bValue))
+	return 1
 
 def handleNationalAutomatedBuildCheckboxClicked(argsList):
 	bValue, szName = argsList
-	print "szName for Option is %s" %szName
 
 	iPlayer = CyGame().getActivePlayer()
-	GC = CyGlobalContext()
-
-	for i in range(GC.getNumBuildInfos()):
-		if szName.rfind(GC.getBuildInfo(i).getDescription()) > -1:
-			import AutomatedSettings
-			CyMessageControl().sendModNetMessage(AutomatedSettings.getCanPlayerAutoBuildEventID(), iPlayer, -1, i, int(bValue))
-			return 1
-	return 0
+	# szName is the checkbox's data token "buildID" (see ANDAutomationsTab.py). Parse it exactly
+	# instead of substring-matching build descriptions, which could toggle the wrong build when one
+	# description is a substring of another.
+	import AutomatedSettings
+	CyMessageControl().sendModNetMessage(AutomatedSettings.getCanPlayerAutoBuildEventID(), iPlayer, -1, int(szName), int(bValue))
+	return 1

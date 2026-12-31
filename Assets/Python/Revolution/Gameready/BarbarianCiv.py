@@ -40,11 +40,11 @@ class BarbarianCiv:
 		'''
 		MAX_PC_PLAYERS = self.MAX_PC_PLAYERS
 
-		# Start As Minors has every civ begin minor and grow into a major civ deliberately;
+		# Start as Barbarians has every civ begin minor and grow into a major civ deliberately;
 		# this odds-based auto-promotion was designed for incidental barbarian-city growth and
 		# was never reconciled with that ruleset (see GH issue #156), so skip it entirely while
 		# that option is active rather than have the two systems fight over the same civs.
-		if not GAME.isOption(GameOptionTypes.GAMEOPTION_UNSUPPORTED_START_AS_MINORS):
+		if not GAME.isOption(GameOptionTypes.GAMEOPTION_START_AS_BARBARIANS):
 			for iPlayerX in xrange(MAX_PC_PLAYERS):
 				CyPlayerX = GC.getPlayer(iPlayerX)
 				if CyPlayerX.isAlive() and CyPlayerX.isMinorCiv():
@@ -279,12 +279,14 @@ class BarbarianCiv:
 				if iKnownRatio >= iTechFrac:
 					CyTeam.setHasTech(iTech, True, iPlayer, False, False)
 
-		CyTeam.setIsMinorCiv(True)
+		# Inherited technologies were granted before the team became minor.
+		if not GAME.isOption(GameOptionTypes.GAMEOPTION_START_AS_BARBARIANS) or not CyTeam.isHasTech(GC.getDefineINT("START_AS_BARBARIANS_MAJOR_TECH")):
+			CyTeam.setIsMinorCiv(True)
 
 		# Units
 		iNumBarbDefenders = GC.getHandicapInfo(GAME.getHandicapType()).getBarbarianInitialDefenders()
 
-		iDefender, iCounter, iAttack, iMobile, iAttackCity, iWorker, iSettler, iExplorer, iMerchant = self.getUnitsForPlayer(iPlayer, CyTeam)
+		iDefender, iCounter, iAttack, iAttackCity, iMobile, iWorker, iSettler, iExplorer, iMerchant = self.getUnitsForPlayer(iPlayer, CyTeam)
 
 		# Put stuff in city
 		fMilitaryMod = self.RevOpt.getMilitaryStrength()
@@ -511,19 +513,24 @@ class BarbarianCiv:
 				# Get raw radius
 				iRadX = X - iX
 				iRadY = Y - iY
-				# Check if coordinates are valid and translate wrap edge crossing.
-				if iX < 0 or iX >= iWidth:
+				# Check if coordinates are valid and translate wrap edge crossing. Wrap a separate pair of
+				# plot coordinates, never the loop variables: iX is the OUTER loop variable, so correcting
+				# it in place leaked the wrapped value into the remaining inner (iY) iterations of the same
+				# outer pass, making iRadX = X - iX above compute a bogus radius for plots past the X-wrap seam.
+				iPlotX = iX
+				iPlotY = iY
+				if iPlotX < 0 or iPlotX >= iWidth:
 					if bWrapX:
-						if iX < 0:
-							iX += iWidth
-						else: iX -= iWidth
+						if iPlotX < 0:
+							iPlotX += iWidth
+						else: iPlotX -= iWidth
 					else: continue
 
-				if iY < 0 or iY >= iHeight:
+				if iPlotY < 0 or iPlotY >= iHeight:
 					if bWrapY:
-						if iY < 0:
-							iY += iHeight
-						else: iY -= iHeight
+						if iPlotY < 0:
+							iPlotY += iHeight
+						else: iPlotY -= iHeight
 					else : continue
 				# Get efective radius
 				if iRadX < 0:
@@ -534,7 +541,7 @@ class BarbarianCiv:
 					iRadius = iRadX
 				else: iRadius = iRadY
 
-				aList.append([iRadius, MAP.plot(iX, iY)])
+				aList.append([iRadius, MAP.plot(iPlotX, iPlotY)])
 		# Convert nearby barbarian
 		iPlayerBarb = self.BARBARIAN_PLAYER
 
@@ -645,10 +652,12 @@ class BarbarianCiv:
 		if not bNewWorld:
 			iScoreSum = 0
 			iMinScore = ""
-			iPlayerX = -1
 			iCount = 0
-			while iPlayerX < MAX_PC_PLAYERS:
-				iPlayerX += 1
+			# range(MAX_PC_PLAYERS) covers only the real PC slots (0..MAX_PC_PLAYERS-1). The old
+			# "iPlayerX = -1 / while iPlayerX < MAX_PC_PLAYERS / iPlayerX += 1" pre-increment loop ran the
+			# body one slot past the end (index MAX_PC_PLAYERS == BEAST_PLAYER), whose near-zero score
+			# corrupted this weakest-rival average that gates the newly-promoted BarbCiv's bonus package.
+			for iPlayerX in range(MAX_PC_PLAYERS):
 				if iPlayerX == iPlayer: continue
 				CyPlayerX = GC.getPlayer(iPlayerX)
 				if not CyPlayerX.isAlive() or CyPlayerX.isMinorCiv(): continue
@@ -664,7 +673,7 @@ class BarbarianCiv:
 		iX = CyCity1.getX(); iY = CyCity1.getY()
 		if bNewWorld or bLowScore:
 
-			iDefender, iCounter, iAttack, iMobile, iAttackCity, iWorker, iSettler, iExplorer, iMerchant = self.getUnitsForPlayer(iPlayer, CyTeam)
+			iDefender, iCounter, iAttack, iAttackCity, iMobile, iWorker, iSettler, iExplorer, iMerchant = self.getUnitsForPlayer(iPlayer, CyTeam)
 			iEra = CyPlayer.getCurrentEra()
 			iHighestEra = GAME.getHighestEra()
 

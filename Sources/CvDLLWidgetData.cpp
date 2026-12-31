@@ -3732,7 +3732,11 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 	szBuffer.append(NEWLINE);
 	if (kPlayer.isMinorCiv())
 	{
-		szBuffer.assign(worldTurnText("TXT_KEY_REV_CONTACT_MINOR", kPlayer.getCivilizationDescription()));
+		if (kPlayer.usesBarbarianAppearance())
+			szBuffer.assign(worldTurnText("TXT_KEY_START_AS_BARBARIANS_CONTACT", GAMETEXT.getCivilizationDescription(kPlayer).GetCString(),
+				GC.getTechInfo((TechTypes)GC.getDefineINT("START_AS_BARBARIANS_MAJOR_TECH")).getDescription()));
+		else
+			szBuffer.assign(worldTurnText("TXT_KEY_REV_CONTACT_MINOR", kPlayer.getCivilizationDescription()));
 		return;
 	}
 	TeamTypes eTeam = (TeamTypes) kPlayer.getTeam();
@@ -4552,12 +4556,6 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 	if (eActivePlayer == ePlayer || gDLL->ctrlKey() && GC.getGame().isDebugMode())
 	{
 		parseScoreHelp(widgetDataStruct, szBuffer);
-		return;
-	}
-
-	if (GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).isMinorCiv())
-	{
-		szBuffer.append(worldTurnText("TXT_KEY_REV_CONTACT_MINOR", GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).getCivilizationDescription()));
 		return;
 	}
 

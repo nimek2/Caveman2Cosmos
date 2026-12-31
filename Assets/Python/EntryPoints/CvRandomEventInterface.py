@@ -343,10 +343,8 @@ def canTriggerSpicy(argsList):
 
 	plot = GC.getMap().plot(data.iPlotX, data.iPlotY)
 	if not plot:
-		try:
-			raise "ERROR in canTriggerSpicy from bad trigger definition"
-		except:
-			return False
+		# Bad trigger definition (no plot at the trigger coords); nothing to validate.
+		return False
 
 	if not plot.canHaveBonus(iSpice, False):
 		return False
@@ -917,6 +915,8 @@ def applyInfluenza2(argsList):
 
   player = GC.getPlayer(data.ePlayer)
   eventCity = player.getCity(data.iCityId)
+  if eventCity is None:
+    return
 
   iNumCities = 2 + GAME.getSorenRandNum(3, "Influenza event number of cities")
 
@@ -941,7 +941,7 @@ def applyInfluenza2(argsList):
 
 
 def getHelpInfluenza2(argsList):
-	return TRNSLTR.getText("TXT_KEY_EVENT_INFLUENZA_HELP_2", (2, ))
+	return TRNSLTR.getText("TXT_KEY_EVENT_INFLUENZA_HELP_2", (1, ))
 
 ######## SOLO FLIGHT ###########
 
@@ -1248,7 +1248,7 @@ def applyEarthDay2(argsList):
   listPlayers.sort()
 
   if len(listPlayers) > 3:
-    listPlayers = listPlayers[:2]
+    listPlayers = listPlayers[:3]
 
   for (iValue, iPlayer) in listPlayers:
     GC.getPlayer(iPlayer).setCivics(iCivicOption, iCivic)
@@ -1401,7 +1401,7 @@ def canTriggerGreatMediator(argsList):
 
   # Minor civ teams can't use normal war/peace diplomacy, so making peace here would
   # leave them stuck unable to ever declare war again.
-  if GAME.isOption(GameOptionTypes.GAMEOPTION_UNSUPPORTED_START_AS_MINORS):
+  if GAME.isOption(GameOptionTypes.GAMEOPTION_START_AS_BARBARIANS):
     return False
 
   if not GC.getTeam(player.getTeam()).canChangeWarPeace(destPlayer.getTeam()):
@@ -2509,7 +2509,7 @@ def canTriggerGreed(argsList):
 
 	iSize = len(bonuses)
 	shuffledRange = [0]*iSize
-	shuffleList(iSize, GAME.getMapRand(), shuffledRange)
+	shuffleList(iSize, GAME.getSorenRand(), shuffledRange)
 	MAP = GC.getMap()
 	iNumPlots = MAP.numPlots()
 	listPlots = []
@@ -3537,9 +3537,14 @@ def Carnation2Callback(argsList):
   if iButton == 0:
     destPlayer = GC.getPlayer(iData1)
     player = GC.getPlayer(iData2)
+    iCivicType1 = GC.getInfoTypeForString("CIVIC_REPUBLIC")
+    iCivicOptionType1 = GC.getInfoTypeForString("CIVICOPTION_GOVERNMENT")
+    iCivicType3 = GC.getInfoTypeForString("CIVIC_PLANNED")
+    iCivicOptionType3 = GC.getInfoTypeForString("CIVICOPTION_ECONOMY")
     destPlayer.forcePeace(iData2)
-    destPlayer.AI_changeAttitudeExtra(iData2, 1)
-    player.AI_changeAttitudeExtra(iData1, 1)
+    player.setCivics(iCivicOptionType1, iCivicType1)
+    player.setCivics(iCivicOptionType3, iCivicType3)
+    player.changeAnarchyTurns(2)
 
   return 0
 
@@ -5190,7 +5195,7 @@ def applyEarthquake1(argsList):
 	for iDX in xrange(-1, 2):
 		for iDY in xrange(-1, 2):
 			plotX = plotXY(data.iPlotX, data.iPlotY, iDX, iDY)
-			if plotX and plotX.getImprovementType() > 1:
+			if plotX and not plotX.isWater() and plotX.getImprovementType() > 1:
 				plots.append((plotX, plotX.getImprovementType()))
 				iPlots += 1
 
@@ -5296,7 +5301,7 @@ def _doEarthquakeCore(argsList, minDestroy, maxDestroy, popLossPercent):
 
     # --- POPULATION BONUS APPLIED TO MAX ONLY ---
     pop = CyCity.getPopulation()
-    popBonus = pop // 10  # pop 0–9 = 0, 10–19 = 1, 20–29 = 2, etc.
+    popBonus = pop // 10  # pop 0-9 = 0, 10-19 = 1, 20-29 = 2, etc.
     destroyCount += popBonus
 
     # --- Shuffle using Civ4 RNG ---
@@ -5327,15 +5332,18 @@ def _doEarthquakeCore(argsList, minDestroy, maxDestroy, popLossPercent):
                 True, True
             )
 
-        if popLossPercent > 0:
-            currentPop = CyCity.getPopulation()
-            if currentPop > 1: # only apply if city has more than 1 pop
-                popLoss = int(currentPop * popLossPercent / 100)
+    # Population loss applies once per earthquake, not per building destroyed. The original code
+    # re-read and re-applied the percentage inside the destroy loop above, compounding a "15%" quake
+    # into ~50% loss on a developed city (30 -> 26 -> 23 -> 20 -> 17 -> 15 across 5 buildings).
+    if popLossPercent > 0:
+        currentPop = CyCity.getPopulation()
+        if currentPop > 1: # only apply if city has more than 1 pop
+            popLoss = int(currentPop * popLossPercent / 100)
 
-                # don’t kill the city—make sure at least 1 pop survives
-                if popLoss >= 1:
-                    popLoss = min(popLoss, currentPop - 1)
-                    CyCity.changePopulation(-popLoss)
+            # don't kill the city, make sure at least 1 pop survives
+            if popLoss >= 1:
+                popLoss = min(popLoss, currentPop - 1)
+                CyCity.changePopulation(-popLoss)
 
 
 ####### Assassin Discovered #######
@@ -5401,6 +5409,8 @@ def applyBlackDeath2(argsList):
 
   player = GC.getPlayer(data.ePlayer)
   eventCity = player.getCity(data.iCityId)
+  if eventCity is None:
+    return
 
   iNumCities = 2 + GAME.getSorenRandNum(3, "Black Death event number of cities")
 
@@ -5452,6 +5462,8 @@ def applySmallpox2(argsList):
 
   player = GC.getPlayer(data.ePlayer)
   eventCity = player.getCity(data.iCityId)
+  if eventCity is None:
+    return
 
   iNumCities = 1 + GAME.getSorenRandNum(3, "Smallpox event number of cities")
 
@@ -5476,7 +5488,7 @@ def applySmallpox2(argsList):
 
 
 def getHelpSmallpox2(argsList):
-	return TRNSLTR.getText("TXT_KEY_EVENT_SMALLPOX_HELP_2", (2, ))
+	return TRNSLTR.getText("TXT_KEY_EVENT_SMALLPOX_HELP_2", (1, ))
 
 
 ####### Measles ########
@@ -5748,7 +5760,6 @@ def getHelpCompulsoryDem2(argsList):
 	szType = ""
 
 	if iEvent == GC.getInfoTypeForString("EVENT_COMPULSORY_DEM_2"):
-		print "Event #2"
 		eGovCivic = CyPlayer.getCivics(GC.getInfoTypeForString("CIVICOPTION_GOVERNMENT"))
 		eRuleCivic = CyPlayer.getCivics(GC.getInfoTypeForString("CIVICOPTION_RULE"))
 		iFederal = GC.getInfoTypeForString("CIVIC_FEDERALISM")
@@ -5757,26 +5768,19 @@ def getHelpCompulsoryDem2(argsList):
 
 		if eRuleCivic != iFederal and CyPlayer.canDoCivics(iFederal):
 			szType = GC.getCivicInfo(iFederal).getTextKey()
-			print "Can Switch to Federal"
 
 		elif eGovCivic != iDemocracy and CyPlayer.canDoCivics(iDemocracy):
 			szType = GC.getCivicInfo(iDemocracy).getTextKey()
-			print "Can Switch to Democracy"
 
 		elif eGovCivic != iRepublic and CyPlayer.canDoCivics(iRepublic):
 			szType = GC.getCivicInfo(iRepublic).getTextKey()
-			print "Can Switch to Republic"
 	else:
-		print "Event #3"
 		if CyPlayer.canDoCivics(GC.getInfoTypeForString("CIVIC_TOTALITARIANISM")):
 			szType = GC.getCivicInfo(GC.getInfoTypeForString("CIVIC_TOTALITARIANISM")).getTextKey()
-			print "Can Switch to Fascist"
 		elif CyPlayer.canDoCivics(GC.getInfoTypeForString("CIVIC_MONARCHY")):
 			szType = GC.getCivicInfo(GC.getInfoTypeForString("CIVIC_MONARCHY")).getTextKey()
-			print "Can Switch to Monarchy"
 		elif CyPlayer.canDoCivics(GC.getInfoTypeForString("CIVIC_DESPOTISM")):
 			szType = GC.getCivicInfo(GC.getInfoTypeForString("CIVIC_DESPOTISM")).getTextKey()
-			print "Can Switch to Despotism"
 
 	return TRNSLTR.getText("TXT_KEY_EVENT_CHANGE_CIVICS", (szType,))
 
@@ -6206,7 +6210,7 @@ def triggerNewWorldCities(argsList):
 		CyPlayer.found(pBestPlot.getX(), pBestPlot.getY())
 
 		CyCity = pBestPlot.getPlotCity()
-		if CyCity is None:
+		if not CyCity:
 			BugUtil.warn("New World event %d for player %d could not found a city at (%d, %d)",
 				iEvent, iPlayer, pBestPlot.getX(), pBestPlot.getY())
 			return
@@ -7006,7 +7010,7 @@ def applyCivilWar(argsList):
 	pPlayer = GC.getPlayer(data.ePlayer)
 	pCity = pPlayer.getCity(data.iCityId)
 	DeclareWar = True
-	dice = GAME.getMapRand()
+	dice = GAME.getSorenRand()
 
 	iMaxCiv = GC.getMAX_PC_PLAYERS()
 	usedCivs = set(GC.getPlayer(i).getCivilizationType() for i in xrange(iMaxCiv))

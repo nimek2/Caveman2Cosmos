@@ -5,6 +5,8 @@
 #include "CvCity.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
+#include "CvInfos.h"
+#include "CvInitCore.h"
 #include "CvMessageControl.h"
 #include "CvPlayerAI.h"
 #include "ScoreboardDisplay.h"
@@ -221,14 +223,26 @@ std::wstring CyPlayer::getCivilizationAdjectiveKey() const
 	return m_pPlayer->getCivilizationAdjectiveKey();
 }
 
+bool CyPlayer::usesBarbarianAppearance() const
+{
+	return m_pPlayer->usesBarbarianAppearance();
+}
+
+// WorldBuilder saves the scenario flag or the original civilization flag.
 std::wstring CyPlayer::getFlagDecal() const
 {
-	return m_pPlayer->getFlagDecal();
+	const CvWString& decal = GC.getInitCore().getFlagDecal(m_pPlayer->getID());
+	if (!decal.empty())
+		return decal;
+	return CvWString(GC.getCivilizationInfo(m_pPlayer->getCivilizationType()).getFlagTexture());
 }
 
 bool CyPlayer::isWhiteFlag() const
 {
-	return m_pPlayer->isWhiteFlag();
+	const PlayerTypes player = m_pPlayer->getID();
+	if (!GC.getInitCore().getFlagDecal(player).empty())
+		return GC.getInitCore().getWhiteFlag(player);
+	return GC.getCivilizationInfo(m_pPlayer->getCivilizationType()).getArtInfo()->isWhiteFlag();
 }
 
 std::wstring CyPlayer::getStateReligionName(int iForm) const
@@ -1125,7 +1139,7 @@ int CyPlayer::getTeam() const
 
 int /*PlayerColorTypes*/ CyPlayer::getPlayerColor() const
 {
-	return (int) m_pPlayer->getPlayerColor();
+	return (int) GC.getInitCore().getColor(m_pPlayer->getID());
 }
 
 int CyPlayer::getPlayerTextColorR() const

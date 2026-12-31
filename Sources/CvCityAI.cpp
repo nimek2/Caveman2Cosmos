@@ -4351,21 +4351,29 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 		}
 	}
 
+	const std::vector<UnitTypes>* detectors = NULL;
+	if (tempCriteria.m_eVisibility != NO_INVISIBLE
+		&& (eUnitAI == UNITAI_SEE_INVISIBLE || eUnitAI == UNITAI_SEE_INVISIBLE_SEA)
+		&& !GC.getGame().isOption(GAMEOPTION_COMBAT_HIDE_SEEK))
+	{
+		detectors = &GC.getSeeInvisibleUnits(tempCriteria.m_eVisibility);
+	}
 	bGrowMore=growth.get(*this,player,tempCriteria.m_bIgnoreGrowth,&CvCityAI::AI_countGoodTiles);
 
 	std::vector<UnitTypes> trainableCandidates;
 #ifdef CAN_TRAIN_CACHING
 	// Negative-property criteria evaluate expressions before canTrain; retain
 	// their full traversal. Other criteria only inspect immutable unit metadata.
-	const bool indexedCandidates = !bAsync && !tempCriteria.m_bNoNegativeProperties && copyTrainableUnitCandidates(trainableCandidates);
+	const bool indexedCandidates = !detectors && !bAsync && !tempCriteria.m_bNoNegativeProperties && copyTrainableUnitCandidates(trainableCandidates);
 #else
 	const bool indexedCandidates = false;
 #endif
 	// AI behavior change: skip XML-ineligible roles before property valuation.
 	// This can omit expression side effects for units whose value was zero.
 	// Property criteria and asynchronous callers retain the original traversal.
-	const bool indexedRole = !bAsync && !tempCriteria.m_bNoNegativeProperties && unitAIRequiresXMLAssignment(eUnitAI);
-	const std::vector<UnitTypes>* roleCandidates = indexedRole && !indexedCandidates ? &GC.getRoleAssociatedUnits(eUnitAI) : NULL;
+	const bool indexedRole = !detectors && !bAsync && !tempCriteria.m_bNoNegativeProperties && unitAIRequiresXMLAssignment(eUnitAI);
+	const std::vector<UnitTypes>* roleCandidates = detectors ? detectors :
+		(indexedRole && !indexedCandidates ? &GC.getRoleAssociatedUnits(eUnitAI) : NULL);
 	const int candidateCount = indexedCandidates ? (int)trainableCandidates.size() : roleCandidates ? (int)roleCandidates->size() : GC.getNumUnitInfos();
 	for (int candidate = 0; candidate < candidateCount; ++candidate)
 	{
@@ -15795,9 +15803,14 @@ bool CvCityAI::AI_establishSeeInvisibleCoverage()
 
 	if (pPlot != NULL)
 	{
+		const bool hideSeek = GC.getGame().isOption(GAMEOPTION_COMBAT_HIDE_SEEK);
 		for (int iI = 0; iI < GC.getNumInvisibleInfos(); iI++)
 		{
 			const InvisibleTypes eVisible = (InvisibleTypes)iI;
+			if (!hideSeek && GC.getSeeInvisibleUnits(eVisible).empty())
+			{
+				continue;
+			}
 			CvUnitSelectionCriteria criteria;
 			criteria.m_eVisibility = eVisible;
 			criteria.m_bNoNegativeProperties = true;

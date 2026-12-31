@@ -12,6 +12,15 @@ localText = CyTranslator()
 app = None
 bAdmin = False
 
+# KNOWN LIMITATION: app starts as a PbWizard.StartupIFace and is swapped for a PbAdmin.AdminIFace by
+# the one-shot bAdmin flip in update() below, but the two classes have disjoint method sets
+# (patchAvailable/patchProgress/patchDownloadComplete/upToDate/refreshCustomMapOptions/
+# refreshAdvancedStartPoints exist only on StartupIFace; getMotD/addChatMessage only on AdminIFace) and
+# nothing here guards which wrappers are valid to call before vs. after the swap. Calling a wizard-only
+# wrapper after update() has swapped to AdminIFace (or an admin-only one before it) raises AttributeError.
+# Left undocumented-but-unguarded on purpose: PitBoss has no call sites anywhere in Sources/*.cpp and its
+# own module headers say it is "not yet adapted for C2C," so this is believed dormant in this mod today.
+
 #
 # entry point function
 #
@@ -60,6 +69,7 @@ def patchDownloadComplete(argsList):
 	app.patchDownloadComplete(bSuccess)
 
 def appUpToDate():
+	global app
 	app.upToDate()
 
 def refreshRow(argsList):
@@ -170,6 +180,7 @@ def sendEmail(argsList):
 	except smtplib.SMTPServerDisconnected:
 		print "Not connected to any SMTP server"
 		return 1
-	except:
+	except Exception, e:
+		print "Unexpected error sending e-mail: %s" % (e,)
 		return 1
 	return 0

@@ -253,11 +253,11 @@ void CvContractBroker::lookingForWork(const CvUnit* pUnit, int iMinPriority)
 }
 
 //	Unit fulfilled its work and is no longer advertising as available
-void CvContractBroker::removeUnit(const CvUnit* pUnit)
+void CvContractBroker::removeUnit(const CvUnit* pUnit, bool bEmployed)
 {
 	PROFILE_EXTRA_FUNC();
 
-	internalRemoveUnit(pUnit->getID());
+	internalRemoveUnit(pUnit->getID(), bEmployed);
 
 	logContractBroker(1,
 		"      Unit %S (%d) at (%d,%d) has been removed from worklist",
@@ -269,11 +269,11 @@ void CvContractBroker::removeUnit(const CvUnit* pUnit)
 
 }
 
-void CvContractBroker::removeUnit(const int iUnitId)
+void CvContractBroker::removeUnit(const int iUnitId, bool bEmployed)
 {
 	PROFILE_EXTRA_FUNC();
 
-	internalRemoveUnit(iUnitId);
+	internalRemoveUnit(iUnitId, bEmployed);
 
 	logContractBroker(1, "      Unit (%d) has been removed from worklist", iUnitId);
 }
@@ -667,10 +667,14 @@ void CvContractBroker::finalizeTenderContracts()
 								int iBaseValue = iValue;
 
 								// Adjust value for production time and distance
-								const int64_t iUnitTurns = pCity->getProductionTurnsLeft(eUnit, 1);
+								// The unit is appended behind the current build only if a unit is already
+								// training at the front; otherwise it would be the front item itself
+								// (orderIndex 0, so accumulated overflow production applies to it).
+								const bool bQueuedBehindUnit = pCity->isProduction() && pCity->getOrderData(0).eOrderType == ORDER_TRAIN;
+								const int64_t iUnitTurns = pCity->getProductionTurnsLeft(eUnit, bQueuedBehindUnit ? 1 : 0);
 								const int64_t iTurns =
 									(
-										pCity->isProduction() && pCity->getOrderData(0).eOrderType == ORDER_TRAIN
+										bQueuedBehindUnit
 										?
 										pCity->getTotalProductionQueueTurnsLeft() + iUnitTurns
 										:
@@ -1325,6 +1329,22 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 				}
 			}
 
+			// A requested capability is a hard requirement, not just a scoring bonus:
+			// skip any unit that has none of the capabilities the request asked for
+			// (e.g. a 0-defense unit must not be eligible for a DEFENSIVE contract).
+			if (request.eUnitFlags != NO_UNITCAPABILITIES)
+			{
+				const bool bHasRequestedCapability =
+					((request.eUnitFlags & DEFENSIVE_UNITCAPABILITIES) != 0 && unitInfo.iDefensiveValue > 0)
+					|| ((request.eUnitFlags & OFFENSIVE_UNITCAPABILITIES) != 0 && unitInfo.iOffensiveValue > 0)
+					|| ((request.eUnitFlags & WORKER_UNITCAPABILITIES) != 0 && unitInfo.bIsWorker)
+					|| ((request.eUnitFlags & HEALER_UNITCAPABILITIES) != 0 && unitInfo.bIsHealer);
+				if (!bHasRequestedCapability)
+				{
+					continue;
+				}
+			}
+
 			if (checkBalance)
 			{
 				OffensiveStackBalance::Counts added;
@@ -1360,11 +1380,11 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 						}
 					}
 				}
-				else if (unitInfo.bIsWorker)
+				else if ((request.eUnitFlags & WORKER_UNITCAPABILITIES) != 0 && unitInfo.bIsWorker)
 				{
 					iValue = 100;
 				}
-				else if (unitInfo.bIsHealer)
+				else if ((request.eUnitFlags & HEALER_UNITCAPABILITIES) != 0 && unitInfo.bIsHealer)
 				{
 					iValue = 100;
 				}
@@ -1450,7 +1470,7 @@ UnitValueFlags CvContractBroker::unitCapabilities2UnitValueFlags(unitCapabilitie
 	return valueFlags;
 }
 
-void CvContractBroker::internalRemoveUnit(const int unitId)
+void CvContractBroker::internalRemoveUnit(const int unitId, bool bEmployed)
 {
 	m_pendingDefenders.erase(unitId);
 	m_defenseReservations.erase(unitId);
@@ -1463,7 +1483,12 @@ void CvContractBroker::internalRemoveUnit(const int unitId)
 			if ((size_t)iI < m_defenseScanned) m_defenseScanned = 0;
 
 			logContractBroker(1, "     <%S> Number of units Remaining in worklist: [%d]", m_ownerName, m_advertisingUnits.size());
-			m_iEmployedUnits++;
+			// Only genuine employment counts; bailout removals (path failure, no-work
+			// regroup) leave the unit without work and must not inflate this stat.
+			if (bEmployed)
+			{
+				m_iEmployedUnits++;
+			}
 			break;
 		}
 	}

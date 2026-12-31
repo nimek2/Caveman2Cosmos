@@ -517,6 +517,7 @@ public:
 
 	int getNumInvisibleInfos() const;
 	CvInvisibleInfo& getInvisibleInfo(InvisibleTypes e) const;
+	const std::vector<UnitTypes>& getSeeInvisibleUnits(InvisibleTypes eType) const;
 
 	int getNumCategoryInfos() const;
 	CvCategoryInfo& getCategoryInfo(CategoryTypes e) const;
@@ -731,7 +732,7 @@ public:
 	CvString& getAutomateTypes(AutomateTypes e);
 
 	CvString*& getDirectionTypes();
-	CvString& getDirectionTypes(AutomateTypes e);
+	CvString& getDirectionTypes(DirectionTypes e);
 
 	CvString*& getBuildingCostSizeTypes();
 	CvString& getBuildingCostSizeTypes(BuildingCostSizeTypes e);
@@ -933,6 +934,7 @@ protected:
 	// Bonus, XML UnitAI and conscription rows; shared across all civilizations.
 	mutable std::vector<std::vector<UnitTypes> > m_bonusAssociatedUnits;
 	void cacheUnitAssociations() const;
+	mutable std::vector<std::vector<UnitTypes> > m_seeInvisibleUnits;
 
 	/***********************************************************************************************************************
 	Globals loaded from XML

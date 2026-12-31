@@ -371,8 +371,6 @@ bool NewPathTurnEndValidityCheckRequired(const CvSelectionGroup* pGroup, int iFl
 
 int baseYieldToSymbol(int iNumYieldTypes, int iYieldStack);
 
-bool isPickableName(const char* szName);
-
 DllExport int* shuffle(int iNum, CvRandom& rand);
 void shuffleArray(int* piShuffle, int iNum, CvRandom& rand);
 void shuffle(int* piShuffle, int iNum, CvRandom& rand);
@@ -442,7 +440,7 @@ protected:
 };
 
 // Toffer
-void makeValueString(CvWString& szValue, const int iValue, const bool bWholeNumberCutDecimals = false, int iNumDecimals = 2);
+void makeValueString(CvWString& szValue, const int iValue, const bool bWholeNumberCutDecimals = false);
 // ! Toffer
 
 int applyDistanceScoringFactor(int score, const CvPlot* sourcePlot, const CvPlot* targetPlot, const int currentPlotBoost = 1);
@@ -464,9 +462,5 @@ CvString MissionAITypeToString(MissionAITypes eMissionAI);
 CvString MissionAITypeToDescription(MissionAITypes eMissionAI);
 
 CvString AutomateTypeToDescription(AutomateTypes eAutomateAI);
-
-char remove_diacritic_char(unsigned char c);
-
-CvString remove_diacritics(const CvString& input);
 
 #endif

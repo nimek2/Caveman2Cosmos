@@ -50,6 +50,7 @@ CvPropertyPropagator::~CvPropertyPropagator()
 {
 	GC.removeDelayedResolution((int*)&m_eProperty);
 	SAFE_DELETE(m_pExprActive);
+	SAFE_DELETE(m_pExprTargetCondition);
 }
 
 PropertyTypes CvPropertyPropagator::getProperty() const

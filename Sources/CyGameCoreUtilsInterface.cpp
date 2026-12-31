@@ -1,6 +1,7 @@
 #include "CvGameCoreDLL.h"
 #include <boost/python/extract.hpp>
 #include "TechDiffusion.h"
+#include "FlagColorScope.h"
 #include "CvRandom.h"
 #include "CyGameCoreUtils.h"
 #include "CyCity.h"
@@ -42,6 +43,12 @@ static void triggerMapEffect(int effect,const NiPoint3& point)
     MapUnits::triggerEffect(effect,point);
 }
 
+static void drawLocalFlag(const python::object& draw)
+{
+	const FlagColorScope flagColor;
+	draw();
+}
+
 void CyGameCoreUtilsPythonInterface()
 {
 	OutputDebugString("Python Extension Module - CyGameCoreUtilsPythonInterface\n");
@@ -50,6 +57,7 @@ void CyGameCoreUtilsPythonInterface()
 	python::def("deferCaptureMessage", deferCaptureMessage);
 	python::def("triggerMapEffect", triggerMapEffect);
 
+	python::def("drawLocalFlag", drawLocalFlag, "Draw the active player's flag in its assigned color.");
 	python::def("cyIntRange", cyIntRange,"int (int iNum, int iLow, int iHigh)");
 	python::def("cyFloatRange", cyFloatRange,"float (float fNum, float fLow, float fHigh)");
 	python::def("dxWrap", cyDxWrap,"int (int iDX)");

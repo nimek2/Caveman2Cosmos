@@ -97,6 +97,28 @@ void CvTeamAI::AI_init()
 
 void CvTeamAI::AI_uninit() {}
 
+void CvTeamAI::AI_resetRelationsWith(TeamTypes eOther)
+{
+	m_aiWarPlanStateCounter[eOther] = 0;
+	m_aiAtWarCounter[eOther] = 0;
+	m_aiAtPeaceCounter[eOther] = 0;
+	m_aiHasMetCounter[eOther] = 0;
+	m_aiOpenBordersCounter[eOther] = 0;
+	m_aiDefensivePactCounter[eOther] = 0;
+	m_aiShareWarCounter[eOther] = 0;
+	m_aiWarSuccess[eOther] = 0;
+	m_aiEnemyPeacetimeTradeValue[eOther] = 0;
+	m_aiEnemyPeacetimeGrantValue[eOther] = 0;
+	m_aeWarPlan[eOther] = NO_WARPLAN;
+}
+
+void CvTeamAI::AI_forgetMinorRelations(TeamTypes eOther)
+{
+	AI_resetRelationsWith(eOther);
+	m_endWarValueCache[eOther] = -1;
+	if (m_eWorstEnemy == eOther) m_eWorstEnemy = NO_TEAM;
+}
+
 void CvTeamAI::AI_reset(bool bConstructor)
 {
 	PROFILE_EXTRA_FUNC();
@@ -108,34 +130,12 @@ void CvTeamAI::AI_reset(bool bConstructor)
 
 	for (int iI = 0; iI < MAX_TEAMS; iI++)
 	{
-		m_aiWarPlanStateCounter[iI] = 0;
-		m_aiAtWarCounter[iI] = 0;
-		m_aiAtPeaceCounter[iI] = 0;
-		m_aiHasMetCounter[iI] = 0;
-		m_aiOpenBordersCounter[iI] = 0;
-		m_aiDefensivePactCounter[iI] = 0;
-		m_aiShareWarCounter[iI] = 0;
-		m_aiWarSuccess[iI] = 0;
-		m_aiEnemyPeacetimeTradeValue[iI] = 0;
-		m_aiEnemyPeacetimeGrantValue[iI] = 0;
-		m_aeWarPlan[iI] = NO_WARPLAN;
-		m_endWarValueCache[iI] = - 1;
+		AI_resetRelationsWith((TeamTypes)iI);
+		m_endWarValueCache[iI] = -1;
 
 		if (!bConstructor && getID() != NO_TEAM)
 		{
-			TeamTypes eLoopTeam = (TeamTypes) iI;
-			CvTeamAI& kLoopTeam = GET_TEAM(eLoopTeam);
-			kLoopTeam.m_aiWarPlanStateCounter[getID()] = 0;
-			kLoopTeam.m_aiAtWarCounter[getID()] = 0;
-			kLoopTeam.m_aiAtPeaceCounter[getID()] = 0;
-			kLoopTeam.m_aiHasMetCounter[getID()] = 0;
-			kLoopTeam.m_aiOpenBordersCounter[getID()] = 0;
-			kLoopTeam.m_aiDefensivePactCounter[getID()] = 0;
-			kLoopTeam.m_aiShareWarCounter[getID()] = 0;
-			kLoopTeam.m_aiWarSuccess[getID()] = 0;
-			kLoopTeam.m_aiEnemyPeacetimeTradeValue[getID()] = 0;
-			kLoopTeam.m_aiEnemyPeacetimeGrantValue[getID()] = 0;
-			kLoopTeam.m_aeWarPlan[getID()] = NO_WARPLAN;
+			GET_TEAM((TeamTypes)iI).AI_resetRelationsWith(getID());
 		}
 	}
 
@@ -842,7 +842,7 @@ bool CvTeamAI::AI_shareWar(TeamTypes eTeam) const
 		return false;
 	}
 
-	// Only accumulate if someone actually declared war, not a left over from StartAsMinors
+	// Only accumulate if someone actually declared war, not a left over from Start as Barbarians
 	for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
 	{
 		if (iI != getID() && iI != eTeam && isAtWar((TeamTypes)iI) && team.isAtWar((TeamTypes)iI))
@@ -850,6 +850,7 @@ bool CvTeamAI::AI_shareWar(TeamTypes eTeam) const
 			const CvTeam& teamX = GET_TEAM((TeamTypes)iI);
 
 			if (teamX.isAlive() && !teamX.isMinorCiv()
+			&& !isMinorPeacePending((TeamTypes)iI) && !team.isMinorPeacePending((TeamTypes)iI)
 			&& (
 				AI_getWarPlan((TeamTypes)iI) != WARPLAN_LIMITED
 				|| team.AI_getWarPlan((TeamTypes)iI) != WARPLAN_LIMITED
@@ -2101,7 +2102,8 @@ int CvTeamAI::AI_getWarSuccessCapitulationRatio() const
 	int iSum = 0;
 	for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
 	{
-		if (iI != getID() && GET_TEAM((TeamTypes)iI).isAlive() && isAtWar((TeamTypes)iI))
+		if (iI != getID() && GET_TEAM((TeamTypes)iI).isAlive() && isAtWar((TeamTypes)iI)
+		&& !isStartAsBarbariansPair((TeamTypes)iI))
 		{
 			iSum += AI_getWarSuccess((TeamTypes)iI) - GET_TEAM((TeamTypes)iI).AI_getWarSuccess(getID());
 		}
@@ -2121,7 +2123,7 @@ int CvTeamAI::AI_getEnemyPowerPercent( bool bConsiderOthers ) const
 	for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
 	{
 		if (iI != getID() && GET_TEAM((TeamTypes)iI).isAlive()
-		&& isHasMet((TeamTypes)iI) && GET_TEAM((TeamTypes)iI).isMinorCiv())
+		&& isHasMet((TeamTypes)iI) && GET_TEAM((TeamTypes)iI).isMinorCiv() && !isStartAsBarbariansPair((TeamTypes)iI))
 		{
 			iMinors++;
 		}
@@ -2131,6 +2133,7 @@ int CvTeamAI::AI_getEnemyPowerPercent( bool bConsiderOthers ) const
 	{
 		if (iI != getID() && GET_TEAM((TeamTypes)iI).isAlive() && isHasMet((TeamTypes)iI))
 		{
+			if (isStartAsBarbariansPair((TeamTypes)iI)) continue;
 			if (isAtWar((TeamTypes)iI))
 			{
 				int iTempPower = 220 * GET_TEAM((TeamTypes)iI).getPower(false);
@@ -3042,6 +3045,7 @@ void CvTeamAI::AI_updateWorstEnemy()
 		const CvTeam& teamX = GET_TEAM(eTeamX);
 
 		if (teamX.isAlive() && iI != getID() && !teamX.isVassal(getID()) && isHasMet(eTeamX)
+		&& !isStartAsBarbariansPair(eTeamX)
 		&& AI_getAttitude(eTeamX) < (bRuthless ? ATTITUDE_FRIENDLY : ATTITUDE_CAUTIOUS))
 		{
 			const int iValue =
@@ -3364,6 +3368,12 @@ void CvTeamAI::AI_setWarPlan(TeamTypes eIndex, WarPlanTypes eNewValue, bool bWar
 {
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
+
+	// Forced hostility permits combat but does not imply an offensive plan.
+	if (eNewValue != NO_WARPLAN && isStartAsBarbariansPair(eIndex))
+	{
+		eNewValue = NO_WARPLAN;
+	}
 
 	if (AI_getWarPlan(eIndex) != eNewValue && (bWar || !isAtWar(eIndex)))
 	{
@@ -3862,6 +3872,15 @@ void CvTeamAI::AI_doCounter()
 		{
 			if (iI != getID())
 			{
+				const TeamTypes eOther = (TeamTypes)iI;
+				if (isStartAsBarbariansPair(eOther))
+				{
+					// Discard inherited plans and counters from older saves.
+					AI_setWarPlan(eOther, NO_WARPLAN);
+					AI_setAtWarCounter(eOther, 0);
+					continue;
+				}
+
 				AI_changeWarPlanStateCounter(((TeamTypes)iI), 1);
 
 				if (isAtWar((TeamTypes)iI))

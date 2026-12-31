@@ -34,12 +34,14 @@ def publish(path, data):
 def serve(assets, root, once):
     # Per-session failures do not poison the next attempt after art changes.
     failed = set()
-    sidecars = {'.keys': '.evt', '.steps': '.run', '.actions': '.act', '.salvo': '.sie', '.work': '.wrk'}
+    sidecars = {'.keys': '.evt', '.steps': '.run', '.actions': '.act', '.salvo': '.sie', '.work': '.wrk',
+                '.stride': '.gait'}
     while True:
         jobs = sorted(root.glob('*.req'), key=lambda f: f.stat().st_mtime_ns)
         jobs.extend(root.glob('*.salvo'))
         jobs.extend(root.glob('*.actions'))
         jobs.extend(root.glob('*.steps'))
+        jobs.extend(root.glob('*.stride'))
         jobs.extend(root.glob('*.work'))
         jobs.extend(root.glob('*.keys'))
         for job in jobs:
@@ -54,9 +56,15 @@ def serve(assets, root, once):
                     # The key sidecar also works with pre-existing UNT packs.
                     # A missing attachment must never disable a usable rig.
                     records = (movement_keys(assets, kfm, job.suffix == '.work')
-                               if job.suffix in ('.steps', '.work') else
+                               if job.suffix in ('.steps', '.work', '.stride') else
                                combat_keys(assets, name, kfm, mission=job.suffix == '.actions',
                                            siege=job.suffix == '.salvo'))
+                    if job.suffix == '.stride':
+                        try:
+                            records += combat_keys(assets, name, kfm, movement=True)
+                        except Exception as exc:
+                            print('Movement audio only', name, str(exc), file=sys.stderr, flush=True)
+                        records = records[:512 * struct.calcsize('<If3f96s')]
                     publish(job.with_suffix(sidecars[job.suffix]), b'UEV1' + data + records)
                     job.unlink(missing_ok=True)
                     continue

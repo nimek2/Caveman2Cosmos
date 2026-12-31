@@ -88,8 +88,8 @@ struct UnitRequests {
         Request request;
         if (root.empty() || key.second.empty() || !describe(key,request)) return;
         auto stem=root+name(request);
-        static const wchar_t* const outputs[]={L".evt",L".run",L".act",L".sie",L".wrk"};
-        static const wchar_t* const jobs[]={L".keys",L".steps",L".actions",L".salvo",L".work"};
+        static const wchar_t* const outputs[]={L".evt",L".gait",L".act",L".sie",L".wrk"};
+        static const wchar_t* const jobs[]={L".keys",L".stride",L".actions",L".salvo",L".work"};
         keys.path=stem+outputs[channel];
         if (!exists(keys.path)) publish(stem+jobs[channel],request);
     }

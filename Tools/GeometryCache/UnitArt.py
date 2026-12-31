@@ -289,10 +289,8 @@ def selection_art(assets):
     return header + b''.join(poses) + b''.join(meshes) + b''.join(images[i] for i in range(3))
 
 
-def movement_keys(assets, kfm, work=False):
-    """Extract running or work sounds without opening the mesh."""
+def movement_clips(assets, kfm, work=False):
     categories = range(50, 68) if work else (10,)
-    records = []
     raw = assets.read(kfm)
     for code, (file, index) in (animations(raw) if raw else {}).items():
         if code % 1000 not in categories:
@@ -303,6 +301,13 @@ def movement_keys(assets, kfm, work=False):
             continue
         if not clip or not clip.text_keys or clip.stop_time <= clip.start_time:
             continue
+        yield code, clip
+
+
+def movement_keys(assets, kfm, work=False):
+    """Extract running or work sounds without opening the mesh."""
+    records = []
+    for code, clip in movement_clips(assets, kfm, work):
         for keyframe in clip.text_keys.text_keys:
             if not clip.start_time <= keyframe.time <= clip.stop_time:
                 continue
@@ -318,18 +323,27 @@ def movement_keys(assets, kfm, work=False):
     return b''.join(records[:512])
 
 
-def combat_keys(assets, name, kfm, mission=False, siege=False):
+def combat_keys(assets, name, kfm, mission=False, siege=False, movement=False):
     """Sample each emitter at its KF text key, in the skin's local plot space."""
+    if movement:
+        selected = [(code, clip) for code, clip in movement_clips(assets, kfm)
+                    if any(b'effect:' in k.value.lower() for k in clip.text_keys.text_keys)]
+        if not selected:
+            return b''
+    else:
+        selected = clips(assets, kfm, False)[1].items()
     model = N.Data()
     model.read(io.BytesIO(assets.read(name)))
     nodes = {n.name.lower(): n for n in model.get_global_iterator() if isinstance(n, N.NiAVObject)}
     basis = np.diag([1/180, 1/180, 1/180, 1])
     result = []
     categories = (1, 2, 15, 16, 17, 40) if mission else (22, 32, 24, 33, 42)
+    if movement:
+        categories = (10,)
     if siege:
         # Keep the extra fortification and hit tracks out of old .evt files.
         categories += (20, 23, 30)
-    for code, clip in clips(assets, kfm, False)[1].items():
+    for code, clip in selected:
         if code % 1000 not in categories or not clip.text_keys:
             continue
         duration = clip.stop_time - clip.start_time
@@ -344,6 +358,8 @@ def combat_keys(assets, name, kfm, mission=False, siege=False):
                 fields = line.strip().split(b':')
                 point = (0, 0, 0)
                 if len(fields) == 2 and fields[0].lower() == b'sound':
+                    if movement:
+                        continue  # movement_keys already keeps the complete audio list
                     tags = fields[1].split(b',')
                     if siege:
                         # The ballista flight sound shares a key with the
@@ -373,6 +389,8 @@ def combat_keys(assets, name, kfm, mission=False, siege=False):
                         track = tracks[node]
                         point = track[min(len(track)-1, round(len(track)*seconds/duration))]
                     tag = fields[2].strip().upper()
+                    if movement and tag == b'FOOTPRINT':
+                        tag = b'EFFECT_FOOTPRINT'
                 else:
                     continue
                 if len(tag) < 96 and tag.startswith((b'EFFECT_', b'AS3D_')):

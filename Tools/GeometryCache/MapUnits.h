@@ -281,6 +281,7 @@ struct FormationMesh {
         UINT role=0;
         UnitMarks::Mark* shadow=nullptr;
         UnitMarks::Mark* trail=nullptr;
+        const char* tread=nullptr;
         DWORD idleEnd=0;
         const void* owner=nullptr;
         ULONGLONG due=0;
@@ -829,7 +830,12 @@ struct FormationMesh {
             }
             if (fig.style.mechanical&UnitMotion::Mechanical) fig.data.light=0;
             if (fig.style.shadow) fig.shadow=marks.find(path(fig.style.shadow));
-            if (fig.style.trail) fig.trail=marks.find(path(fig.style.trail));
+            if (fig.style.trail) {
+                const auto name=path(fig.style.trail);
+                if (name=="art/shared/tanktread.dds") fig.tread="art/shared/tanktread.dds";
+                if (name=="art/shared/wheeltread.dds") fig.tread="art/shared/wheeltread.dds";
+                fig.trail=marks.find(name);
+            }
             fig.style.trail=nullptr;
             fig.style.shadow=nullptr;
             if (s.figures.back().style.belowWater) s.figures.back().data.baseZ=model->keel;
@@ -1121,9 +1127,8 @@ struct FormationMesh {
         return action<0 ? -1.f : float(m.h.rows+action*(m.h.rows/2));
     }
     // Invert the shader clock frac(phase + cycles*t) at submission time.
-    // Use the lead figure once per formation, including partial first/last
-    // strides. No per-frame animation or positional audio updates are needed.
-    void runSounds(UnitMotion::Events& out,const Stack& s,const UnitMotion::Actor& a,
+    // One audio track per formation, but each foot has its own marker.
+    void runKeys(UnitMotion::Events* out,const Stack& s,const UnitMotion::Actor& a,
                    const Figure& f,UINT index,float begin,float duration,float cycles,bool returning=false) {
         const Model& m=*f.model;
         const int run=m.action(10);
@@ -1136,10 +1141,11 @@ struct FormationMesh {
         const Point& origin=route ? s.path.back() : s.path.front();
         for (const auto& key:m.steps.entries) {
             if (key.code!=clip.code || !(key.seconds>=0 && key.seconds<=clip.seconds)
-                || key.tag[95] || strncmp(key.tag,"AS3D_",5)) continue;
+                || key.tag[95] || !(fabsf(key.x)<8 && fabsf(key.y)<8 && fabsf(key.z)<8)) continue;
+            const bool effect=!strncmp(key.tag,"EFFECT_",7);
+            if (!effect && (!out || strncmp(key.tag,"AS3D_",5))) continue;
             const float delta=key.seconds/clip.seconds-v.phase;
             for (float offset=delta-floorf(delta);offset<cycles;offset+=1.f) {
-                if (out.count>=out.capacity) return;
                 const float t=offset/cycles;
                 const UINT ms=UINT(begin+t*duration+.5f);
                 if (ms>=s.duration || ms>=begin+duration) break;
@@ -1149,7 +1155,7 @@ struct FormationMesh {
                 const Point& p=s.path[i];
                 const Point& q=s.path[i+1];
                 const float dx=q.x-p.x,dy=q.y-p.y;
-                auto& cue=out.cues[out.count++];
+                UnitMotion::Cue cue={};
                 cue.side=s.side;
                 cue.milliseconds=ms;
                 cue.x=p.x-origin.x+dx*(progress-i);
@@ -1161,7 +1167,21 @@ struct FormationMesh {
                     cue.y+=dx*shift;
                 }
                 cue.angle=0;
+                if (effect) {
+                    const float heading=atan2f(dx,-dy)+(returning ? 3.14159265f : 0);
+                    const float cs=cosf(heading),sn=sinf(heading);
+                    const float x=v.dx+v.c*key.x-v.s*key.y,y=v.dy+v.s*key.x+v.c*key.y;
+                    cue.x+=cs*x-sn*y;
+                    cue.y+=sn*x+cs*y;
+                    const float turn=heading+atan2f(v.s,v.c);
+                    if (route && fx.emit(s.owner,key.tag,s.start+ms,origin.x+cue.x,origin.y+cue.y,
+                                         origin.slot+cue.z*step,turn)) continue;
+                    cue.angle=turn*57.2957795f;
+                    cue.z+=key.z*sqrtf(v.c*v.c+v.s*v.s);
+                }
+                if (!out || out->count>=out->capacity) continue;
                 memcpy(cue.tag,key.tag,sizeof(cue.tag));
+                out->cues[out->count++]=cue;
             }
         }
     }
@@ -1292,11 +1312,11 @@ struct FormationMesh {
                     const UINT previous=engage ? plan.rounds[engage-1].alive[s.side] : s.regular;
                     const float crossing=v.melee>0 ? 2.f : 4.f;
                     if (n==(naval ? previous : 1) && n<=previous)
-                        runSounds(*events,s,a,f,n-1,v.melee*plan.slice,crossing*plan.slice,crossing*v.interval);
+                        runKeys(events,s,a,f,n-1,v.melee*plan.slice,crossing*plan.slice,crossing*v.interval);
                     const UINT survivors=plan.rounds[plan.count-1].alive[s.side];
                     if (!v.hold && survivors && n==(naval ? survivors : 1)) {
                         const float back=naval ? 3.f : 6.f;
-                        runSounds(*events,s,a,f,n-1,(10+6*plan.count-back)*plan.slice,back*plan.slice,back*v.interval,true);
+                        runKeys(events,s,a,f,n-1,(10+6*plan.count-back)*plan.slice,back*plan.slice,back*v.interval,true);
                     }
                 }
                 const UINT index=tower ? a.count-1 : n-1;
@@ -1608,11 +1628,38 @@ struct FormationMesh {
         Stack next;
         if (!prepare(d,*q,next)) return false;
         if (start) *start=next.start;
-        if (events && !next.figures.empty() && !next.flyby.action && !next.sequence.count) {
-            const auto& lead=next.figures.front();
-            runSounds(*events,next,*q->actor,lead,0,0,float(next.duration),-lead.data.frame);
-        }
+        const bool run=!next.flyby.action && !next.sequence.count;
+        if (run && fx.open(d,requests.root))
+            for (auto& f:next.figures) if (f.tread) f.trail=nullptr;
         install(next);
+        if (run) {
+            const auto& stack=active.at(q->actor->key);
+            for (UINT i=0;i<stack.figures.size() && i<q->actor->count;++i) {
+                const auto& f=stack.figures[i];
+                if (f.role) continue;
+                runKeys(i ? nullptr : events,stack,*q->actor,f,i,0,float(stack.duration),-f.data.frame);
+                if (!f.tread || !fx.atlas) continue;
+                const auto& v=f.data;
+                const float scale=sqrtf(v.c*v.c+v.s*v.s);
+                const float width=step*f.style.width*scale;
+                // The plot pivot is inside the hull. The first imprint
+                // belongs under the rear of the moving tracks.
+                const float rear=.48f*scale*f.model->h.span;
+                for (UINT j=1;j<stack.path.size();++j) {
+                    const auto& a=stack.path[j-1];
+                    const auto& b=stack.path[j];
+                    const float dx=b.x-a.x,dy=b.y-a.y;
+                    const float length=sqrtf(dx*dx+dy*dy);
+                    if (!(length>0)) continue;
+                    const float side=v.dx/length,back=(rear+v.dy)/length;
+                    const float span=stack.duration/float(stack.path.size()-1);
+                    fx.emit(stack.owner,f.tread,stack.start+DWORD((j-1)*span),
+                        .5f*(a.x+b.x)-dx*back-dy*side,.5f*(a.y+b.y)-dy*back+dx*side,
+                        .5f*(a.slot+b.slot),atan2f(dx,-dy),
+                        nullptr,width,step*length,f.style.delay,f.style.falloff,span*.001f);
+                }
+            }
+        }
         return true;
     }
 

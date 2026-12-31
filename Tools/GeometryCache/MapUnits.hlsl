@@ -247,7 +247,6 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
 
 // Reuse the resident instance stream. No CPU geometry is generated for
 // moving shadows, flight or the wake of a naval unit.
-float4 stamp : register(c13);
 // The selection and enemy NIFs share the unit pose texture layout.
 float4 ringPose(float frame,float row,float column)
 {
@@ -363,13 +362,14 @@ void unitFxVS(float4 v:POSITION,float4 anchor:TEXCOORD0,float4 shape:TEXCOORD1,
 }
 
 void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : TEXCOORD5,
+                float4 stamp : TEXCOORD6,
                 float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
                 float4 transition : TEXCOORD12, float4 event : TEXCOORD13, float4 timing : TEXCOORD14,
                 out float4 pos : POSITION, out float3 uv : TEXCOORD0)
 {
     uv=float3(v.zw,1);
     float2 offset=local.xy;
-    float2 shape=float2(dot(v.xy,float2(local.z,-local.w)),dot(v.xy,local.wz))*stamp.x;
+    float2 shape=float2(dot(v.xy,float2(local.z,-local.w)),dot(v.xy,local.wz))*stamp.x*sceneTime.w;
     if (anchor.w==3) {
         offset=rotateBy(float2(flight.z,0),flight.w*6.2831853+local.x);
         shape=rotateBy(shape,flight.w*6.2831853+local.x+3.14159265);

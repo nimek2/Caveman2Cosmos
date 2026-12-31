@@ -179,6 +179,22 @@ struct FormationMesh {
         std::vector<Figure*> members;
         IDirect3DVertexBuffer9* vb=nullptr;
         UINT capacity=0,first=~0u,end=0;
+        // Members are the active prefix. Keep the tail mirrored in the VB
+        // so restoring a culled formation can reuse an unchanged slot.
+        void assign(UINT i,const Instance& value) {
+            if (i==data.size()) data.push_back(value);
+            else {
+                if (!memcmp(&data[i],&value,sizeof(value))) return;
+                data[i]=value;
+            }
+            change(i);
+        }
+        UINT add(Figure& f,const Instance& value) {
+            UINT i=UINT(members.size());
+            members.push_back(&f);
+            assign(i,value);
+            return i;
+        }
         void change(UINT i) {
             first=(std::min)(first,i);
             end=(std::max)(end,i+1);
@@ -188,11 +204,13 @@ struct FormationMesh {
             capacity=0;
         }
         bool upload(IDirect3DDevice9* d) {
-            const UINT n=UINT(data.size());
+            const UINT n=UINT(members.size());
+            // A dirty or invalidated tail has no matching copy on the device.
+            if (end>n || capacity<n) data.resize(n);
             if (capacity<n) {
                 lost();
                 UINT count=(n+7)&~7u;
-                if (FAILED(d->CreateVertexBuffer(count*sizeof(Instance),D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vb,nullptr)))
+                if (FAILED(d->CreateVertexBuffer(count*sizeof(Instance),D3DUSAGE_WRITEONLY|D3DUSAGE_DYNAMIC,0,D3DPOOL_DEFAULT,&vb,nullptr)))
                     return false;
                 capacity=count;
                 first=0; end=n;
@@ -201,7 +219,10 @@ struct FormationMesh {
             if (first>=end) return true;
             void* ptr=nullptr;
             UINT bytes=(end-first)*sizeof(Instance);
-            if (FAILED(vb->Lock(first*sizeof(Instance),bytes,&ptr,0))) return false;
+            // Replacing the entire live range need not wait for the previous draw.
+            const DWORD flags=first==0 && end==n ? D3DLOCK_DISCARD : 0;
+            if (flags) data.resize(n);
+            if (FAILED(vb->Lock(first*sizeof(Instance),bytes,&ptr,flags))) return false;
             memcpy(ptr,&data[first],bytes);
             if (FAILED(vb->Unlock())) return false;
             first=~0u; end=0;
@@ -216,7 +237,6 @@ struct FormationMesh {
         UINT64 offset=0;
         UINT bytes=0,refs=0;
         Group group;
-        UINT trails=0;
         Header h={};
         UINT rows=0;
         float keel=0;
@@ -289,7 +309,21 @@ struct FormationMesh {
         float value=0;
         bool branch=false;
         UINT seed=0,variant=0;
+        UINT markSlot[2]={~0u,~0u};
     };
+    // Many models share a ground shadow or a wake. Only moving figures
+    // need a wake. The mark shader uses the figure's own scale and timing.
+    std::map<UnitMarks::Mark*,Group> stamps[2];
+    static void detach(Group& g,UINT i,UINT channel) {
+        if (i+1!=g.members.size()) {
+            Figure* moved=g.members.back();
+            if (channel<2) moved->markSlot[channel]=i;
+            else moved->slot=i;
+            g.members[i]=moved;
+            g.assign(i,g.data[g.members.size()-1]);
+        }
+        g.members.pop_back();
+    }
     struct Stack {
         const void* owner=nullptr;
         bool shown=false,working=false;
@@ -353,6 +387,7 @@ struct FormationMesh {
     UINT width=0,height=0,wrap=0;
     static constexpr UINT routeWidth=128,routeCount=128;
     IDirect3DTexture9* routes=nullptr;
+    bool restorePaths=false;
     bool occupied[routeCount]={};
     float step=0;
     HANDLE file=INVALID_HANDLE_VALUE;
@@ -369,6 +404,8 @@ struct FormationMesh {
         marks.reset();
         fx.reset();
         MapModels::release(markVS); MapModels::release(markPS); MapModels::release(markDecl);
+        for (auto& pass:stamps) for (auto& entry:pass) entry.second.lost();
+        if (routes) restorePaths=true;
         MapModels::release(routes);
         MapModels::release(decl); MapModels::release(vs);
         MapModels::release(ps);
@@ -731,17 +768,10 @@ struct FormationMesh {
             Model& model=*f.model;
             --model.refs;
             if (f.slot==~0u) continue;
-            if (f.trail && f.data.rate>0) --model.trails;
-            Group& g=model.group;
-            if (f.slot!=g.data.size()-1) {
-                g.members[f.slot]=g.members.back();
-                g.members[f.slot]->slot=f.slot;
-                g.data[f.slot]=g.data.back();
-                g.change(f.slot);
-            }
-            g.members.pop_back();
-            g.data.pop_back();
-            if (g.data.empty()) groups.erase(&model);
+            for (UINT k=0;k<2;++k) if (f.markSlot[k]!=~0u)
+                detach(stamps[k].at(k ? f.trail : f.shadow),f.markSlot[k],k);
+            detach(model.group,f.slot,2);
+            if (model.group.members.empty()) groups.erase(&model);
         }
         used-=UINT(s.figures.size());
     }
@@ -864,12 +894,17 @@ struct FormationMesh {
                 f.owner=stack.owner;
                 schedule(f,stack);
             }
-            if (f.trail && f.data.rate>0) ++f.model->trails;
-            Group& g=f.model->group;
-            f.slot=UINT(g.data.size());
-            g.members.push_back(&f);
-            g.data.push_back(f.data);
-            g.change(f.slot);
+            f.slot=f.model->group.add(f,f.data);
+            for (UINT k=0;k<2;++k) {
+                auto mark=k ? f.trail : f.shadow;
+                if (!mark || (k && (f.data.rate<=0 || f.data.rounds>0 || f.data.pose>=2))) continue;
+                Instance v=f.data;
+                v.r=f.style.shadowScale;
+                v.g=k ? f.style.width : 0;
+                v.b=f.style.length/step;
+                v.phase=(std::max)(.1f,f.style.delay+f.style.falloff);
+                f.markSlot[k]=stamps[k][mark].add(f,v);
+            }
             groups.insert(f.model);
         }
     }
@@ -882,6 +917,7 @@ struct FormationMesh {
             if (!key) {
                 exits[0]=exits[1]=BattleExit{};
                 while (!active.empty()) erase(active.begin()->first);
+                restorePaths=false;
                 fx.items.clear();
             }
             else erase(key);
@@ -975,8 +1011,7 @@ struct FormationMesh {
     void schedule(Figure& f,Stack& s) {
         const ULONGLONG now=GetTickCount64();
         if (advance(s,f,now) && f.slot!=~0u) {
-            f.model->group.data[f.slot]=f.data;
-            f.model->group.change(f.slot);
+            f.model->group.assign(f.slot,f.data);
         }
         if (f.pc!=-1 && s.sequence.count>1) {
             f.due=now+(std::max)(DWORD(1),f.idleEnd-DWORD(now));
@@ -1673,8 +1708,13 @@ struct FormationMesh {
         const DWORD now=GetTickCount();
         const float mode[]={surface.texture && field.valid(width,height) ? 1.f : 0.f,
                             float(now&65535)*.001f,0,float(now>>16)};
-        if (!routes) for (const auto& item:active)
-            if (item.second.route>=0 && !sendPath(d,item.second)) { failed=true; return; }
+        // New orders upload their paths immediately. Only a lost device
+        // invalidates the rows of orders that are already in flight.
+        if (restorePaths) {
+            for (const auto& item:active)
+                if (item.second.route>=0 && !sendPath(d,item.second)) { failed=true; return; }
+            restorePaths=false;
+        }
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;
         if (FAILED(d->SetVertexDeclaration(decl)) || FAILED(d->SetVertexShader(vs)) || FAILED(d->SetPixelShader(ps)) ||
             FAILED(d->SetVertexShaderConstantF(0,clip,4)) || FAILED(d->SetVertexShaderConstantF(7,grid,1)) ||
@@ -1732,7 +1772,7 @@ struct FormationMesh {
                 FAILED(d->SetTexture(1,m->atlas)) || FAILED(d->SetTexture(z+1,m->poses)) ||
                 FAILED(d->SetStreamSource(0,m->vb,0,40)) || FAILED(d->SetIndices(m->ib)) ||
                 FAILED(d->SetStreamSource(1,g.vb,0,sizeof(Instance))) ||
-                FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(g.data.size()))) ||
+                FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(g.members.size()))) ||
                 FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,m->h.vertices,0,m->h.indices/3))) {
                 failed=true; return;
             }
@@ -1745,19 +1785,14 @@ struct FormationMesh {
         d->SetVertexShader(markVS);
         d->SetPixelShader(markPS);
         d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
-        for (Model* m:groups) {
-            Group& g=m->group;
-            const Figure& f=*g.members.front();
-            for (unsigned trail=0;trail<2;++trail) {
-                auto mark=trail ? f.trail : f.shadow;
-                if (!mark || (trail && !m->trails) || !mark->bind(d)) continue;
-                const float params[]={zoom*f.style.shadowScale,trail ? f.style.width : 0,
-                    f.style.length/step,(std::max)(.1f,f.style.delay+f.style.falloff)};
-                if (SUCCEEDED(d->SetVertexShaderConstantF(13,params,1)) &&
-                    SUCCEEDED(d->SetStreamSource(1,g.vb,0,sizeof(Instance))) &&
-                    SUCCEEDED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(g.data.size()))))
-                    d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,UINT(mark->points.size()),0,UINT(mark->points.size()/3));
-            }
+        for (auto& pass:stamps) for (auto& entry:pass) {
+            Group& g=entry.second;
+            if (g.members.empty()) continue;
+            auto mark=entry.first;
+            if (g.upload(d) && mark->bind(d) &&
+                SUCCEEDED(d->SetStreamSource(1,g.vb,0,sizeof(Instance))) &&
+                SUCCEEDED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(g.members.size()))))
+                d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,UINT(mark->points.size()),0,UINT(mark->points.size()/3));
         }
     }
 };

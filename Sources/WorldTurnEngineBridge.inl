@@ -2,6 +2,7 @@
 #include "WorldTurnRpc.h"
 #include "BackgroundAutoSave.h"
 #include "CvUnit.h"
+#include "MapUnits.h"
 #include "CvPopupInfo.h"
 #include "CyArgsList.h"
 #include "CvDLLEngineIFaceBase.h"
@@ -601,6 +602,7 @@ public:
   dispatch(call,"CvDLLEngineIFaceBase::addLandmark");
  }
  void TriggerEffect(int iEffect, NiPoint3 pt3Point, float rotation)  {
+  if(MapUnits::deferEffect(iEffect,pt3Point,rotation))return;
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef int Arg0;Arg0* p0;
    typedef NiPoint3 Arg1;Arg1* p1;
@@ -1538,6 +1540,7 @@ public:
   return call.result;
  }
  void playGeneralSound(const char* pszSound, NiPoint3 vPos)  {
+  if(MapUnits::deferSound(pszSound,vPos))return;
   struct Invoke : Call { CvDLLInterfaceIFaceBase* backend;
    typedef const char* Arg0;Arg0* p0;
    typedef NiPoint3 Arg1;Arg1* p1;
@@ -1548,6 +1551,7 @@ public:
   dispatch(call,"CvDLLInterfaceIFaceBase::playGeneralSound");
  }
  void playGeneralSound(int iSoundId, int iSoundType, NiPoint3 vPos)  {
+  if(MapUnits::deferSound(iSoundId,iSoundType,vPos))return;
   struct Invoke : Call { CvDLLInterfaceIFaceBase* backend;
    typedef int Arg0;Arg0* p0;
    typedef int Arg1;Arg1* p1;

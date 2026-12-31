@@ -3,6 +3,7 @@
 class CvUnit;
 class CvPlot;
 class CvMap;
+class NiPoint3;
 class CvSelectionGroup;
 
 namespace MapUnits
@@ -23,6 +24,9 @@ namespace MapUnits
     bool holdsBattleCamera();
     void commission(CvUnit& unit,MissionTypes mission);
     bool sabotage(CvUnit* spy,const CvPlot& target,bool nuclear);
+    bool deferEffect(int effect,NiPoint3 position,float angle);
+    bool deferSound(const char* sound,NiPoint3 position);
+    bool deferSound(int id,int type,NiPoint3 position);
     bool deferResult(PlayerTypes player,bool force,int length,const CvWString& text,const char* sound,
                      InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on);
     void configure(bool enable);

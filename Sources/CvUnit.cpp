@@ -2049,7 +2049,7 @@ void CvUnit::NotifyEntity(MissionTypes eMission)
 	{
 		MapUnits::recordOrder(getGroup(), show);
 	}
-	if (show)
+	if (show && !MapUnits::deferNotification(*this, eMission))
 	{
 		gDLL->getEntityIFace()->NotifyEntity(getUnitEntity(), eMission);
 	}

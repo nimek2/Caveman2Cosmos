@@ -477,6 +477,77 @@ namespace MapUnits
             && !u.isInvisible(team,false);
     }
 
+    // WorldTurn cancels these together with the unpublished turn. Own all
+    // arguments, including the sound tag. No pointer to a game entity can
+    // survive publication: a mission may consume it before the next frame.
+    template<class F>
+    struct Visual : WorldTurn::Call
+    {
+        PlayerTypes viewer;
+        MapTypes map;
+        F play;
+        explicit Visual(const F& fn) : viewer(GC.getGame().getActivePlayer()),map(GC.getMap().getType()),play(fn)
+        {
+            afterWorldPublication=true;
+        }
+        void execute()
+        {
+            if (viewer==GC.getGame().getActivePlayer() && map==GC.getMap().getType()) play();
+        }
+    };
+
+    static bool deferVisuals()
+    {
+        return WorldTurn::onWorker() && WorldTurn::continuous() && fastScene();
+    }
+
+    template<class F>
+    static bool queueVisual(const char* method,const F& fn)
+    {
+        return WorldTurn::deferCompletion(new Visual<F>(fn),method);
+    }
+
+    bool deferEffect(int effect,NiPoint3 position,float angle)
+    {
+        if (!deferVisuals()) return false;
+        return queueVisual("CvDLLEngineIFaceBase::TriggerEffect",[=]() {
+            gDLL->getEngineIFace()->TriggerEffect(effect,position,angle);
+        });
+    }
+
+    bool deferSound(const char* sound,NiPoint3 position)
+    {
+        if (!sound || !deferVisuals()) return false;
+        const CvString tag(sound);
+        return queueVisual("CvDLLInterfaceIFaceBase::playGeneralSound",[=]() {
+            gDLL->getInterfaceIFace()->playGeneralSound(tag.c_str(),position);
+        });
+    }
+
+    bool deferSound(int id,int type,NiPoint3 position)
+    {
+        if (!deferVisuals()) return false;
+        return queueVisual("CvDLLInterfaceIFaceBase::playGeneralSound",[=]() {
+            gDLL->getInterfaceIFace()->playGeneralSound(id,type,position);
+        });
+    }
+
+    static bool deferNotification(const CvUnit& unit,MissionTypes mission)
+    {
+        if (!deferVisuals() || unit.getOwner()==NO_PLAYER || !unit.plot()) return false;
+        const PlayerTypes player=unit.getOwner();
+        const UnitTypes type=unit.getUnitType();
+        const int id=unit.getID(),tile=GC.getMap().plotIndexIfOwned(unit.plot());
+        if (tile<0) return false;
+        return queueVisual("CvDLLEntityIFaceBase::NotifyEntity",[=]() {
+            CvUnit* u=GET_PLAYER(player).getUnit(id);
+            if (u && u->getUnitType()==type && u->plot()==GC.getMap().plotByIndex(tile)
+                && u->getGroup() && !u->isDead() && !u->isDelayedDeath()
+                && !u->isUsingDummyEntities() && visible(*u,*u->plot()))
+                u->NotifyEntity(mission);
+        });
+    }
+
     static bool movable(const CvUnit& u)
     {
         return motion && owner && !WorldTurn::pending() && !CvPlotPaging::landmarksOnly()

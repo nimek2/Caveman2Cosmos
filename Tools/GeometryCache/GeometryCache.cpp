@@ -390,6 +390,7 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapObjects1(
     if (!tag && variety==-3) return models.active && !art.attempted;
     if (!models.active || !art.active) return 0;
     if (tag && variety==-3) return models.improvements.wonder(tag);
+    if (tag && variety<=-4 && variety>=-19) return models.improvements.feature(tag,-4-variety);
     if (tag) return art.lookup(tag,variety);
     if (data) {
         if (count!=UINT(models.w*models.h)) return 0;

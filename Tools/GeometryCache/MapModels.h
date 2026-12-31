@@ -291,7 +291,7 @@ struct MapModels {
     std::vector<Block> blocks,previous;
     std::vector<DWORD> map;
     UINT networkModels=0;
-    bool spans=false;
+    bool spans=false,flood=false;
     int w=0,h=0,wrap=0;
     float scale=0,matrix[28]={};
     bool active=false;
@@ -395,7 +395,9 @@ struct MapModels {
         File file;
         struct { char magic[4]; UINT models,parts,images,variants,points,indexCount; } head;
         if (!file.open(L"C2CMapModels.bin") || !file.read(&head,sizeof(head))) return false;
-        spans=!memcmp(head.magic,"AMR3",4);
+        flood=!memcmp(head.magic,"AMR4",4);
+        if (flood && head.images<2) return false;
+        spans=flood || !memcmp(head.magic,"AMR3",4);
         if ((!spans && memcmp(head.magic,"AMR2",4)) || (spans && head.models<=3) ||
             !head.models || head.models>4096 || !head.parts || head.parts>8192 ||
             !head.images || head.images>128 || !head.variants || head.variants>65535 ||
@@ -514,21 +516,27 @@ struct MapModels {
         const UINT key=y*w+x;
         if (corner<0) return map[key];
         const DWORD value=objects.cells[key];
-        return value | ((value&(1u<<20)) ? improvements.clearance(key,corner)<<21 : 0);
+        return (value&0x1fffffu) | ((value&(1u<<20)) ? improvements.clearance(key,corner)<<21 : 0);
     }
-    void emit(Builder& build,UINT id,Instance p,UINT octant) const {
-        if (!triangles) { build.add(id,p); return; }
+    void emit(Builder& build,UINT id,Instance p,UINT octant,UINT bank=0) const {
+        if (!triangles) { p.flow*=1+8*bank; build.add(id,p); return; }
         for (const Part& part:parts[id])
-            build.add(part.batch,{p.x,p.y,float(part.start),float(part.count),p.flow*(octant+1)});
+            build.add(part.batch,{p.x,p.y,float(part.start),float(part.count),p.flow*(octant+1+8*bank)});
     }
-    UINT place(UINT slot,UINT seed,float x,float y,UINT flow,Builder* build) {
+    UINT place(UINT slot,UINT seed,float x,float y,UINT flow,Builder* build,UINT wetlands=0) {
         const Range& r=ranges[slot];
         if (!r.count) return 0;
         const Choice& c=choices[r.first+seed%r.count];
         if (!build) return 4u*(c.model+1)+c.turn;
         static const float cosine[]={1,0,-1,0}, sine[]={0,1,0,-1};
         const float dir=flow && c.outlet && !(flow&c.outlet) ? -1.f : 1.f;
-        emit(*build,c.model,{x,y,cosine[c.turn],sine[c.turn],dir},2*c.turn);
+        UINT bank=0;
+        if (wetlands && flood) {
+            // Atlas quadrants run clockwise from NW in the unrotated NIF.
+            static const BYTE index[]={13,0,1,4,3,15,7,10,2,6,14,11,5,8,9,12};
+            bank=1+index[((wetlands*17)>>c.turn)&15];
+        }
+        emit(*build,c.model,{x,y,cosine[c.turn],sine[c.turn],dir},2*c.turn,bank);
         return 0;
     }
     static bool rail(UINT type) { return type==5 || (type>=7 && type<=11); }
@@ -560,10 +568,18 @@ struct MapModels {
         DWORD data=cell(x,y);
         if (build && objects.active && !objects.cells.empty()) {
             DWORD q[]={cell(x,y,0),cell(x+1,y,1),cell(x+1,y-1,2),cell(x,y-1,3)};
-            if ((q[0]>>27) && improvements.active)
-                improvements.selectWonder(*build,q[0]>>27,x+.5f,y+.5f,(data&4096) ? objects.sea : -1.f);
+            // Keep the full model id separate from transient tree clearance.
+            const UINT key=((y%h+h)%h)*w+(x%w+w)%w;
+            const DWORD art=objects.cells[key];
+            const float support=(data&4096) ? objects.sea : -1.f;
+            if ((art&(1u<<21)) && improvements.active) {
+                const UINT id=art>>22;
+                if (id && id<=improvements.features.size())
+                    build->add(improvements.offset+improvements.features[id-1],{x+.5f,y+.5f,0,0,support});
+            } else if ((art>>27) && improvements.active)
+                improvements.selectWonder(*build,art>>27,x+.5f,y+.5f,support);
             if ((q[0] & (1u<<20)) && improvements.active)
-                improvements.select(*build,((y%h+h)%h)*w+(x%w+w)%w,x+.5f,y+.5f);
+                improvements.select(*build,key,x+.5f,y+.5f);
             if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(*build,x,y,q,seed);
         }
         UINT packed=0;
@@ -575,7 +591,9 @@ struct MapModels {
             // Straight channels have eight shapes with two rotations each.
             // Raw coordinate bits pair the same shape and alternate its turn.
             const UINT riverSeed=(seed^(seed>>16))*0x7feb352du;
-            packed=place(16*sea+arms,riverSeed^(riverSeed>>15),x+1.f,float(y),(data>>8)&15,build);
+            const UINT banks=((data>>14)&1) | ((cell(x+1,y)>>13)&2) |
+                ((cell(x+1,y-1)>>12)&4) | ((cell(x,y-1)>>11)&8);
+            packed=place(16*sea+arms,riverSeed^(riverSeed>>15),x+1.f,float(y),(data>>8)&15,build,banks);
         }
         if (style && style<=12) {
             static const int dx[]={1,1,0,-1,-1,-1,0,1}, dy[]={0,1,1,1,0,-1,-1,-1};
@@ -799,7 +817,9 @@ struct MapModels {
         if (FAILED(d->SetVertexShaderConstantF(0,matrix,7)) || FAILED(d->SetVertexShaderConstantF(7,grid,1))
             || FAILED(d->SetVertexShaderConstantF(8,inv,1)) || FAILED(d->SetTexture(z,field.terrain))
             || FAILED(d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1))) return false;
-        for (DWORD sampler:{1ul,2ul,z}) {
+        if (flood && (FAILED(d->SetTexture(3,textures[textures.size()-2])) ||
+                      FAILED(d->SetTexture(4,textures.back())))) return false;
+        for (DWORD sampler:{1ul,2ul,3ul,4ul,z}) {
             DWORD addr=sampler==z ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP;
             DWORD filter=sampler==z ? D3DTEXF_POINT : D3DTEXF_LINEAR;
             d->SetSamplerState(sampler,D3DSAMP_MINFILTER,filter);

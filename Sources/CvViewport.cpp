@@ -1499,6 +1499,16 @@ namespace LandscapeOverlays
 				featureArt[16*i] = objectArt(f.getArtDefineTag(), -3, NULL, 0) << 27;
 				continue;
 			}
+			if (art->getTileArtType()==TILE_ART_TYPE_NONE && improvementsReady && !art->isRiverArt())
+			{
+				// A registered standalone mesh owns only its exact XML variety.
+				for (int j=0; j<art->getNumVarieties() && j<16; ++j)
+				{
+					const unsigned id = objectArt(f.getArtDefineTag(), -4-j, NULL, 0);
+					if (id && id<=1023) featureArt[16*i+j] = (id<<22) | (1u<<21);
+				}
+				continue;
+			}
 			if (art->getTileArtType()==TILE_ART_TYPE_HALF_TILING)
 			{
 				// Only a complete IcePack catalogue can claim this variety.
@@ -1598,7 +1608,11 @@ namespace LandscapeOverlays
 			improvementPlacements.erase(index);
 			improvementArt(plot.getX(), plot.getY(), NULL, NULL, NULL, NULL, NULL, 0, 0, 0);
 		}
-		if (!revealed) return 0;
+		if (!revealed)
+		{
+			const FeatureTypes f = plot.getFeatureType();
+			return f != NO_FEATURE && GC.getFeatureInfo(f).isVisibleAlways() ? featureId(plot) : 0;
+		}
 		BonusTypes type;
 		bool improved, worked;
 		plot.getMapBonusState(type, improved, worked);
@@ -1665,6 +1679,9 @@ namespace LandscapeOverlays
 		if (p.isWOfRiver()) { arms |= 2; if (p.getRiverNSDirection() == CARDINALDIRECTION_NORTH) flow |= 2; }
 		if (east && east->isNOfRiver()) { arms |= 4; if (east->getRiverWEDirection() == CARDINALDIRECTION_EAST) flow |= 4; }
 		if (south && south->isWOfRiver()) { arms |= 8; if (south->getRiverNSDirection() == CARDINALDIRECTION_SOUTH) flow |= 8; }
+		const FeatureTypes feature = p.getFeatureType();
+		const CvArtInfoFeature* art = feature==NO_FEATURE ? NULL : GC.getFeatureInfo(feature).getArtInfo();
+		if (art && art->isRiverArt()) flow |= 64; // Shared bank mask, bit 14.
 		const DWORD style = routeStyle(p.getRevealedRouteType(team, true));
 		const bool visible = p.isVisible(team, true);
 		const DWORD state = borders ? ((visible ? 128 : 0) | DWORD(p.getRevealedOwner(team, true)+1)) : (visible ? 255 : 0);

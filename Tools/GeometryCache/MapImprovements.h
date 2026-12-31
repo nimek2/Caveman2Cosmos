@@ -16,7 +16,7 @@ struct Improvements {
     PlotCatalog catalog;
     std::vector<Entry> models;
     std::vector<Draw> draws;
-    std::vector<UINT> visible, wonders;
+    std::vector<UINT> visible, wonders, features;
     std::map<UINT,Site> sites;
     float atlasScale[4]={1.f/32,1.f/32,0,0};
     IDirect3DTexture9 *poses=nullptr,*leaves=nullptr,*atlas=nullptr;
@@ -36,7 +36,7 @@ struct Improvements {
         release(pixel); release(ib); release(poses); release(leaves); release(atlas);
         release(slots); release(order); release(cropDecl);
         visible.clear();
-        wonders.clear();
+        wonders.clear(); features.clear();
     }
     bool open(IDirect3DDevice9* d, std::vector<Bucket>& buckets) {
         File file;
@@ -105,8 +105,13 @@ struct Improvements {
         for (UINT i=0;i<count;++i) static_cast<WORD*>(dst)[i]=WORD(i);
         if (FAILED(order->Unlock())) return false;
         for (UINT i=0;i<h.models;++i)
-            if (!strncmp(models[i].tag,"@wonder:",8) && models[i].moving && wonders.size()<31)
+            if (!strncmp(models[i].tag,"@feature:",9) && features.size()<1023)
+                features.push_back(i);
+            else if (!strncmp(models[i].tag,"@wonder:",8) && models[i].moving && wonders.size()<31)
+            {
                 wonders.push_back(i);
+                features.push_back(i); // Some feature and natural wonder tags are shared.
+            }
         offset=UINT(buckets.size());
         crops=offset+h.models;
         buckets.resize(crops+2);
@@ -166,6 +171,17 @@ struct Improvements {
         site.trees.add(treeCuts,farm.overlay);
         sites.emplace(key,std::move(site));
         return 1+2*combined;
+    }
+
+    UINT feature(const char* tag,int variety) const {
+        if (!active) return 0;
+        char name[96];
+        if (_snprintf_s(name,sizeof(name),_TRUNCATE,"@feature:%d:%s",variety,tag)<0) return 0;
+        for (UINT i=0;i<features.size();++i) {
+            const char* entry=models[features[i]].tag;
+            if (!strcmp(name,entry) || (!variety && !strncmp(entry,"@wonder:",8) && !strcmp(entry+8,tag))) return i+1;
+        }
+        return 0;
     }
 
     UINT wonder(const char* tag) const {

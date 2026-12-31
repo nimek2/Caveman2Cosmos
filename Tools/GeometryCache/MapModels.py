@@ -300,8 +300,10 @@ def compile_models(bts, mod, output):
         ranges.extend(struct.pack('<HH', len(choices)//4, len(cell)))
         for path, turn in cell:
             choices.extend(struct.pack('<HBB', paths.index(path), turn, rotate(outlets.get(path, 0), turn)))
+    textures.extend(key(field(art[tag], 'Path')) for tag in
+                    ('RIVER_FLOOD_PLAIN_TEXTURE','RIVER_FLOOD_PLAIN_MASK_TEXTURE'))
     with output.open('wb') as f:
-        f.write(struct.pack('<4s6I', b'AMR3', len(paths), len(shapes), len(textures),
+        f.write(struct.pack('<4s6I', b'AMR4', len(paths), len(shapes), len(textures),
                             len(choices)//4, len(vertices)//24, len(indices)//2))
         f.write(ranges + choices)
         # The animated riverbed covers road decals up to the actual banks.

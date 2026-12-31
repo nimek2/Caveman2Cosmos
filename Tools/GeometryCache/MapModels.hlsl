@@ -5,7 +5,10 @@ sampler2D triangles : register(s1);
 void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
           float4 placement : TEXCOORD1, float direction : TEXCOORD2,
           out float4 position : POSITION, out float4 tex : TEXCOORD0,
-          out float2 fog : TEXCOORD1, out float4 color : TEXCOORD2) {
+          out float2 fog : TEXCOORD1, out float4 color : TEXCOORD2, out float3 bank : TEXCOORD3) {
+    float region=floor((abs(direction)-1)*.125);
+    direction-=sign(direction)*8*region;
+    bank=0;
     [branch] if (material.w>0) {
         if (v.x>=placement.w) {
             position=float4(0,0,-1,1); tex=0; fog=0; color=0; return;
@@ -29,6 +32,11 @@ void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
     // reverses the axis to reach the opposite bank.
     float2 rotated = v.xy*placement.z + float2(v.y,-v.x)*placement.w;
     float2 tile = placement.xy + rotated/180;
+    if (material.z==0 && region>0) {
+        float index=region-1;
+        float2 uniformUV=float2(v.x,-v.y)/180+.5;
+        bank=float3((float2(fmod(index,4),floor(index/4))+.00390625+.9921875*uniformUV)*.25,1);
+    }
     fog = tile/grid.xy;
     float z;
     [branch] if (material.z>=3) {
@@ -53,11 +61,19 @@ void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
 sampler2D mapData : register(s0);
 sampler2D baseMap : register(s1);
 sampler2D detailMap : register(s2);
+sampler2D floodBase : register(s3);
+sampler2D floodMask : register(s4);
 float4 material : register(c1);
-float4 main(float4 tex : TEXCOORD0, float2 fog : TEXCOORD1, float4 color : TEXCOORD2) : COLOR0 {
+float4 main(float4 tex : TEXCOORD0, float2 fog : TEXCOORD1, float4 color : TEXCOORD2, float3 bank : TEXCOORD3) : COLOR0 {
     float4 state = tex2D(mapData,fog);
     clip(state.r-15.5/255);
     float4 base = tex2D(baseMap,tex.xy)*color;
+    [branch] if (bank.z>.5) {
+        float4 wet=tex2Dlod(floodBase,float4(tex.xy,0,0));
+        float alpha=tex2Dlod(floodMask,float4(bank.xy,0,0)).a*wet.a*(1-base.a);
+        base.rgb=(base.rgb*base.a+wet.rgb*color.rgb*alpha)/max(.00001,base.a+alpha);
+        base.a+=alpha;
+    }
     if (material.z>=3) clip(base.a-.5);
     if (material.z==1) base.rgb = saturate(2*base.rgb*tex2D(detailMap,tex.zw).rgb);
     base.rgb *= fogShade(state,fog);

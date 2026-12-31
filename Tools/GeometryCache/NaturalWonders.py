@@ -85,6 +85,10 @@ class Motion:
                 raise ValueError('Unsupported wonder decal')
             if c.texture_slot not in (0, 6) or c.operation not in (0, 1):
                 raise ValueError('Unsupported texture animation')
+            # Some resource NIFs expose slots driven only by an external
+            # KFM. A feature without that KFM keeps the base coordinates.
+            if not c.interpolator or not c.interpolator.data:
+                continue
             keys = c.interpolator.data.data.keys
             rate = (keys[-1].value-keys[0].value)*c.frequency / (keys[-1].time-keys[0].time)
             scroll.setdefault(c.texture_slot, [0, 0])[c.operation] = round(4096*rate)
@@ -105,38 +109,43 @@ def compile_wonders(mod, atlas, entries, skinned, ib):
     tags = {field(n, 'ArtDefineTag') for n in features.iterfind('.//{*}FeatureInfo')
             if (field(n, 'Type') or '').startswith('FEATURE_PLATY_')
             or field(n, 'Type') in ('FEATURE_VOLCANO_ACTIVE', 'FEATURE_VOLCANO_DORMANT', 'FEATURE_FALLOUT')}
-    arts = ET.parse(mod/'XML/Art/CIV4ArtDefines_Feature.xml')
+    paths = [mod/'XML/Art/CIV4ArtDefines_Feature.xml', *sorted((mod/'Modules').rglob('*ArtDefines_Feature*.xml'))]
+    arts = {field(a, 'Type'): a for path in paths for a in ET.parse(path).iterfind('.//{*}FeatureArtInfo')}
     atlas.wonders = True
-    for art in arts.iterfind('.//{*}FeatureArtInfo'):
-        tag = field(art, 'Type')
-        if tag not in tags:
+    # Preserve the legacy wonder ordering and its atlas budget first.
+    for tag,art in sorted(arts.items(),key=lambda pair: pair[0] not in tags):
+        if field(art,'TileArtType') != 'TILE_ART_TYPE_NONE' or field(art,'bRiverArt') == '1':
             continue
-        pieces = art.findall('.//{*}ModelFile')
-        if len(pieces) != 1 or field(art, 'TileArtType') != 'TILE_ART_TYPE_NONE':
-            continue
-        name = key(pieces[0].text)
-        raw = atlas.assets.read(name)
-        if not raw:
-            print('Missing wonder:', name)
-            continue
-        scale = float(field(art, 'fScale'))
-        motion = Motion(atlas, scale)
-        batches = []
-        try:
-            result = geometry(legacy_mesh(raw), name, scale, atlas, [batches], None, motion=motion)
-        except (AttributeError, IndexError, ValueError, TypeError, OSError, struct.error) as exc:
-            print('Keeping native wonder:', name, exc)
-            continue
-        if not result:
-            continue
-        v, i = result
-        count = len(v)//24
-        rig = motion.rig
-        rig.extend(bytes(16*count-len(rig)))  # Particle vertices use emitterVS.
-        entry = (True, len(skinned)//40, count, len(ib)//2, len(i)//6, batches)
-        entries.append((b'@wonder:'+tag.encode('ascii'), entry))
-        for j in range(count):
-            skinned.extend(v[24*j:24*j+24])
-            skinned.extend(rig[16*j:16*j+16])
-        ib.extend(i)
-        print('Wonder:', tag, count, 'vertices,', len(motion.axes), 'rotation tracks')
+        for variety,group in enumerate(art.findall('.//{*}FeatureVariety')):
+            pieces = group.findall('.//{*}ModelFile')
+            if len(pieces) == 1 and pieces[0].text and variety < 16:
+                label = '@wonder:' if tag in tags else '@feature:%d:' % variety
+                compile_feature(art, key(pieces[0].text), label+tag, atlas, entries, skinned, ib)
+
+
+def compile_feature(art, name, label, atlas, entries, skinned, ib):
+    raw = atlas.assets.read(name)
+    if not raw:
+        print('Missing wonder:', name)
+        return
+    scale = float(field(art, 'fScale'))
+    motion = Motion(atlas, scale)
+    batches = []
+    try:
+        result = geometry(legacy_mesh(raw), name, scale, atlas, [batches], None, motion=motion)
+    except (AttributeError, IndexError, ValueError, TypeError, OSError, struct.error) as exc:
+        print('Keeping native wonder:', name, exc)
+        return
+    if not result:
+        return
+    v, i = result
+    count = len(v)//24
+    rig = motion.rig
+    rig.extend(bytes(16*count-len(rig)))  # Particle vertices use emitterVS.
+    entry = (True, len(skinned)//40, count, len(ib)//2, len(i)//6, batches)
+    entries.append((label.encode('ascii'), entry))
+    for j in range(count):
+        skinned.extend(v[24*j:24*j+24])
+        skinned.extend(rig[16*j:16*j+16])
+    ib.extend(i)
+    print('Feature:', label, count, 'vertices,', len(motion.axes), 'rotation tracks')

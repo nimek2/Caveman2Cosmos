@@ -42,6 +42,15 @@ namespace RollingTerrainMaterials
             && (!write || (info.Protect == PAGE_READWRITE && (info.Type == MEM_PRIVATE
                 || (mappedCorners && info.Type == MEM_MAPPED && p == info.AllocationBase))));
     }
+    static bool imageRange(const BYTE* base, const void* p, size_t bytes, DWORD access)
+    {
+        MEMORY_BASIC_INFORMATION info;
+        if (!VirtualQuery(p, &info, sizeof(info)) || info.AllocationBase != base || info.Type != MEM_IMAGE
+            || info.State != MEM_COMMIT || (info.Protect & PAGE_GUARD) || !(info.Protect & access)) return false;
+        return bytes <= info.RegionSize - (size_t(p) - size_t(info.BaseAddress));
+    }
+    static const DWORD codeAccess = PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    static const DWORD dataAccess = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY;
     // This adapter never patches code. Reject unknown executable layouts and
     // validate our complete output against a native rebuild before first use.
     static bool supportedLayout()
@@ -49,10 +58,13 @@ namespace RollingTerrainMaterials
 #if defined(_M_IX86)
         const BYTE* base = reinterpret_cast<const BYTE*>(GetModuleHandleA(NULL));
         if (size_t(base) != 0x400000) return false;
-        const IMAGE_NT_HEADERS* pe = reinterpret_cast<const IMAGE_NT_HEADERS*>(
-            base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
-        return pe->FileHeader.TimeDateStamp == 0x4a0c27e6 && pe->OptionalHeader.SizeOfImage == 0xc0a000
+        return imageRange(base, base + 0x88733c, sizeof(void*), dataAccess)
+            && imageRange(base, base + 0xd7740, 0x2c, codeAccess)
+            && imageRange(base, base + 0x772d0, 22, codeAccess)
+            && imageRange(base, base + 0x79210, 13, codeAccess)
             && !memcmp(base + 0xd7740, "\xa1\x3c\x73\xc8\x00\x8b\x80\x8c\x00\x00\x00\x85\xc0", 13)
+            && !memcmp(base + 0xd7764, "\xe8\x67\xfb\xf9\xff\xc2\x10\x00", 8)
+            && !memcmp(base + 0x79210, "\x83\xec\x48\x53\x55\x56\x57\xff\x15\x5c\x19\xbc\x00", 13)
             && !memcmp(base + 0x772d0, "\x51\x80\x7c\x24\x18\x00\x53\x55\x8b\x6c\x24\x10\x56\x57\x74\x06\x55\xe8\x2a\x1f\x00\x00", 22);
 #else
         return false;

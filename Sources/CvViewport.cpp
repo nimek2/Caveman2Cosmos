@@ -1427,7 +1427,7 @@ namespace LandscapeOverlays
 	static TeamTypes surfaceTeam = NO_TEAM;
 	static bool surfaceDebug = false;
 
-	bool surfaceRivers() { return (layers & 1) != 0; }
+	bool surfaceRivers() { return MapUnits::exclusive() || (layers & 1) != 0; }
 
 	// Visibility and remembered routes can change while the simulation is
 	// on a worker. Batch edits until the next render update.
@@ -1438,6 +1438,7 @@ namespace LandscapeOverlays
 
 	bool ownsModels(const CvPlot& plot)
 	{
+		if (MapUnits::exclusive()) return true;
 		if (!artReady || !improvementsReady || (layers & 3) != 3) return false;
 		const unsigned i = GC.getMap().plotNum(plot.getX(), plot.getY());
 		return i/32 < nativeArt.size() && !(nativeArt[i/32] & (1u << (i%32)));
@@ -1448,7 +1449,7 @@ namespace LandscapeOverlays
 		return unsigned(type) < routeStyles.size() ? routeStyles[type] : 0;
 	}
 
-	bool surfaceRoute(RouteTypes type) { return (layers & 2) && routeStyle(type); }
+	bool surfaceRoute(RouteTypes type) { return MapUnits::exclusive() || ((layers & 2) && routeStyle(type)); }
 
 	void invalidateSurface(const CvPlot& plot, bool heights)
 	{
@@ -1470,9 +1471,19 @@ namespace LandscapeOverlays
 		return variety < 16 ? featureArt[16*feature+variety] : 0;
 	}
 
+	static bool riverArt(const CvPlot& p)
+	{
+		const FeatureTypes feature = p.getFeatureType();
+		const CvArtInfoFeature* art = feature==NO_FEATURE ? NULL : GC.getFeatureInfo(feature).getArtInfo();
+		return art && art->isRiverArt();
+	}
+
 	bool surfaceTileArt(const CvPlot& plot)
 	{
-		if (artReady) return featureId(plot) != 0;
+		if (MapUnits::exclusive() || (artReady && featureId(plot))) return true;
+		// Only a river pass with floodplain textures can own the bank mask.
+		if ((layers & 4) && riverArt(plot)) return true;
+		if (artReady) return false;
 		// The first terrain draw opens the model pack. Avoid constructing
 		// temporary native entities while the bridge is still loading it.
 		return pendingWonders && upload && objectArt && improvementArt && CvPlot::isSurfaceLandmark(plot.getFeatureType());
@@ -1481,6 +1492,7 @@ namespace LandscapeOverlays
 
 	bool surfaceImprovement(const CvPlot& plot)
 	{
+		if (MapUnits::exclusive()) return true;
 		if (!artReady || !improvementsReady) return false;
 		const unsigned i = GC.getMap().plotNum(plot.getX(), plot.getY());
 		return i < objects.size() && (objects[i] & ownedImprovement);
@@ -1627,6 +1639,18 @@ namespace LandscapeOverlays
 		native = (route != NO_ROUTE && !routeStyle(route))
 			|| (type != NO_BONUS && !surfaceBonus(type))
 			|| (improvement != NO_IMPROVEMENT && !(placed & 1));
+		if (MapUnits::exclusive())
+		{
+			if (route != NO_ROUTE && !routeStyle(route))
+				MapUnits::missing("route", GC.getRouteInfo(route).getType(), &plot);
+			if (type != NO_BONUS && !surfaceBonus(type))
+				MapUnits::missing("bonus", GC.getBonusInfo(type).getType(), &plot);
+			if (improvement != NO_IMPROVEMENT && !(placed & 1))
+				MapUnits::missing("improvement", GC.getImprovementInfo(improvement).getType(), &plot);
+			if (plot.getFeatureType() != NO_FEATURE && !featureId(plot) && !riverArt(plot))
+				MapUnits::missing("feature", GC.getFeatureInfo(plot.getFeatureType()).getType(), &plot);
+			native = false;
+		}
 		const DWORD id = surfaceBonus(type) && !(placed & 2) ? bonuses[type] : 0;
 		return ((placed & 1) ? ownedImprovement : 0) | featureId(plot) | (id << 8) | (improved << 16) | (worked << 17)
 			| (plot.isCity() << 18) | ((plot.getRevealedImprovementType(team, true)!=NO_IMPROVEMENT) << 19);
@@ -1687,9 +1711,7 @@ namespace LandscapeOverlays
 		if (p.isWOfRiver()) { arms |= 2; if (p.getRiverNSDirection() == CARDINALDIRECTION_NORTH) flow |= 2; }
 		if (east && east->isNOfRiver()) { arms |= 4; if (east->getRiverWEDirection() == CARDINALDIRECTION_EAST) flow |= 4; }
 		if (south && south->isWOfRiver()) { arms |= 8; if (south->getRiverNSDirection() == CARDINALDIRECTION_SOUTH) flow |= 8; }
-		const FeatureTypes feature = p.getFeatureType();
-		const CvArtInfoFeature* art = feature==NO_FEATURE ? NULL : GC.getFeatureInfo(feature).getArtInfo();
-		if (art && art->isRiverArt()) flow |= 64; // Shared bank mask, bit 14.
+		if (riverArt(p)) flow |= 64; // Shared bank mask, bit 14.
 		const DWORD style = routeStyle(p.getRevealedRouteType(team, true));
 		const bool visible = p.isVisible(team, true);
 		const DWORD state = borders ? ((visible ? 128 : 0) | DWORD(p.getRevealedOwner(team, true)+1)) : (visible ? 255 : 0);
@@ -1817,13 +1839,18 @@ namespace LandscapeOverlays
 		const unsigned old = layers;
 		layers = upload(map.getGridWidth(), map.getGridHeight(), GC.getPLOT_SIZE(),
 			map.isWrapX() | (map.isWrapY() << 1) | (InterlockedExchange(&heightsDirty, 0) << 2), &cells[0]);
+		// The first object upload also publishes the floodplain capability.
+		// Reporting within objectCell would flag supported river art too early.
+		if (artReady && layers && !(layers & 4) && MapUnits::exclusive())
+			MapUnits::missing("terrain layer", "floodplains", NULL);
 		if (!layers) MapCityArt::reset();
 		else
 			for (size_t i = 0; i < cityUpdates.size(); ++i) MapCityArt::refresh(*cityUpdates[i]);
 		if (layers) MapCityArt::updateWalls(map);
 		if (artReady && (!layers || !objectArt(NULL, -1, &objects[0], objects.size())))
 			artReady = false;
-		if (old != layers || handover || ready != artReady)
+		// No native tile, river or builder was created in exclusive mode.
+		if (!MapUnits::exclusive() && (old != layers || handover || ready != artReady))
 		{
 			clearSavedModels();
 			for (int i = 0; i < map.numPlots(); ++i)
@@ -1847,6 +1874,14 @@ namespace LandscapeOverlays
 			&& RollingTerrainMaterials::ground(NULL, x, y))
 		{
 			if (heights) engine->RebuildPlot(x, y, true, false);
+			return;
+		}
+		// Simulation requests still pass through the graphics-thread bridge below.
+		if (MapUnits::exclusive() && !WorldTurn::inSimulation())
+		{
+			// Height updates still supply picking, even with no native scene.
+			if (heights) engine->RebuildPlot(x, y, true, false);
+			if (textures) MapUnits::missing("terrain update", "ground", &plot);
 			return;
 		}
 		if (textures && upload && DynamicViewportOptions::fastTerrainRedraw()
@@ -2111,11 +2146,19 @@ namespace LandscapeOverlays
 		upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface3"));
 		crossingArt = upload != NULL;
 		if (!upload) upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface2"));
-		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? RollingCameraScroll::compatibleImage() : NULL;
+		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? reinterpret_cast<const BYTE*>(GetModuleHandleA(NULL)) : NULL;
 		const BYTE lookup[] = { 0x6A, 0x01, 0x51, 0x8B, 0xC8, 0xFF, 0x15, 0x58, 0x29, 0xBC, 0x00, 0x83, 0xF8, 0xFF };
-		if (image && !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup)))
+		HMODULE core = GetModuleHandleA("CvGameCoreDLL.dll");
+		const FARPROC owner = core ? GetProcAddress(core, "?getRevealedOwner@CvPlot@@QBE?AW4PlayerTypes@@W4TeamTypes@@_N@Z") : NULL;
+		if (owner && size_t(image) == 0x400000
+			&& RollingTerrainMaterials::imageRange(image, image + 0x1FCEFE, sizeof(lookup), RollingTerrainMaterials::codeAccess)
+			&& RollingTerrainMaterials::imageRange(image, image + 0x7C2958, sizeof(owner), RollingTerrainMaterials::dataAccess)
+			&& !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup))
+			&& !memcmp(image + 0x7C2958, &owner, sizeof(owner)))
 			borderReader = image + 0x1FCF09;
 		if (upload && RollingTerrainMaterials::ground) MapCityArt::configure();
+		MapUnits::requireGPU(units && upload && RollingTerrainMaterials::ground && objectArt && improvementArt
+			&& GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapFlags1"));
 		if (adaptive && upload && RollingTerrainMaterials::ground)
 			terrainView = reinterpret_cast<ViewBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapView1"));
 		if (upload && RollingTerrainMaterials::ground)
@@ -2191,8 +2234,9 @@ namespace LandscapeOverlays
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
 		updateBorders(!all && !globe);
-		if (unitRenderer) MapUnits::update(map, !all && !CvPlotPaging::landmarksOnly(), globe);
-		if (unitRenderer) MapFlags::sync(map, !all, !globe && !gDLL->getInterfaceIFace()->isBareMapMode());
+		if (unitRenderer) MapUnits::update(map, !all, globe);
+		if (unitRenderer) MapFlags::sync(map, !all, !globe && !CvPlotPaging::landmarksOnly()
+			&& !gDLL->getInterfaceIFace()->isBareMapMode());
 		if (all) MapCityArt::display(false);
 		// Special views, fading exploration and the city screen can deliberately
 		// shade a visible plot differently from the active team visibility.

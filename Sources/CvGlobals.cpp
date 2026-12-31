@@ -3250,7 +3250,12 @@ void cvInternalGlobals::setIsBug()
 	bBugInitCalled = true;
 
 	::setIsBug();
-	if (getBugOptionBOOL("MainInterface__FPKRAMCache", true)) FpkRamStore::start();
+	if (getBugOptionBOOL("MainInterface__FPKRAMCache", true))
+	{
+		FpkRamStore::start();
+		if (getBugOptionBOOL("MainInterface__FastTerrainRedraw", true)
+			&& getBugOptionBOOL("MainInterface__FastGPUUnitRenderer", true)) FpkRamStore::publish();
+	}
 	else FpkRamStore::shutdown();
 	refreshOptionsBUG();
 	CvViewport::configureStartupOptions();

@@ -651,6 +651,14 @@ void CvPlot::showRequiredGraphics(bool nativeTileArtReady, bool routeUpdatePendi
 	}
 }
 
+// Showing or restoring a full-map layer is not a feature edit. An empty
+// slot has no native tile art to rebuild while the surface pass is active.
+static bool emptySurfaceTile(const CvPlot& plot)
+{
+	return plot.getFeatureType() == NO_FEATURE && !plot.isGraphicPagingEnabled()
+		&& LandscapeOverlays::surfaceRivers() && !GC.viewportsEnabled();
+}
+
 void CvPlot::updateGraphics(ECvPlotGraphics::type toShow, bool nativeTileArtReady)
 {
 	if (GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this))
@@ -683,7 +691,7 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow, bool nativeTileArtRead
 		// Sector paging can suppress tree art until FEATURE becomes visible.
 		const bool alreadyBuilt = (rolledModels & ECvPlotGraphics::FEATURE)
 			&& (getFeatureType() == NO_FEATURE || !isCameraPagedPlot(*this));
-		updateFeatureSymbol(false, nativeTileArtReady || alreadyBuilt);
+		updateFeatureSymbol(false, nativeTileArtReady || alreadyBuilt || emptySurfaceTile(*this));
 	}
 	if (toShow & ECvPlotGraphics::RIVER)
 	{
@@ -904,8 +912,7 @@ void CvPlot::enableGraphicsPaging()
 
 void CvPlot::disableGraphicsPaging()
 {
-	FAssertMsg(isGraphicPagingEnabled(), "Graphics paging is already disabled");
-	// Show all graphics, as we aren't paging any more
+	// The first full-map pass also runs if paging was never enabled.
 	setRequireGraphicsVisible(ECvPlotGraphics::ALL, true);
 	// Disable paging
 	pageGraphicsOut();
@@ -1689,8 +1696,13 @@ bool CvPlot::setPagingGraphicsLimited(bool limited, bool fort)
 		return false;
 	}
 	m_pagingGraphicsLimited = limited;
-	if (limited) MapFlags::remove(*this);
-	else if (MapFlags::active() && getNumUnits()) setFlagDirty(true);
+	// The GPU hides its whole layer. Only native flags need per-plot restoration.
+	const bool retain = MapUnits::retainsPlots();
+	if (!retain)
+	{
+		if (limited) MapFlags::remove(*this);
+		else if (MapFlags::active() && getNumUnits()) setFlagDirty(true);
+	}
 	m_pagingFortVisible = limited && fort;
 	if (m_graphics && m_graphics->feature)
 	{
@@ -1723,9 +1735,13 @@ bool CvPlot::setPagingGraphicsLimited(bool limited, bool fort)
 	{
 		gDLL->getFlagEntityIFace()->setVisible(m_graphics->offsetFlag, !limited);
 	}
-	foreach_(CvUnit* unit, units())
+	if (!MapUnits::exclusive())
 	{
-		unit->setPagingGraphicsHidden(limited);
+		foreach_(CvUnit* unit, units())
+		{
+			if (!CvUnit::isRealEntity(unit->getEntity()) || (retain && MapUnits::retained(*unit))) continue;
+			unit->setPagingGraphicsHidden(limited);
+		}
 	}
 	if (limited)
 	{
@@ -1742,16 +1758,28 @@ void CvPlot::refreshPagingGraphics(ECvPlotGraphics::type layers)
 	}
 
 	updateVisibility();
-	if (layers & ECvPlotGraphics::FEATURE)
+	if ((layers & ECvPlotGraphics::FEATURE) && ((m_graphics && m_graphics->feature)
+		|| (!emptySurfaceTile(*this) && !LandscapeOverlays::surfaceTileArt(*this))))
 	{
-		updateFeatureSymbol();
+		updateFeatureSymbol(false, emptySurfaceTile(*this));
 	}
-	if (layers & ECvPlotGraphics::RIVER)
+	if ((layers & ECvPlotGraphics::RIVER) && (!LandscapeOverlays::surfaceRivers()
+		|| (m_graphics && m_graphics->river)))
 	{
 		updateRiverSymbol();
 	}
-	if (layers & ECvPlotGraphics::UNIT)
+	// Retained stacks are updated by actual unit, selection and visibility changes.
+	if ((layers & ECvPlotGraphics::UNIT) && !MapUnits::retainsPlots())
 	{
+		// An empty plot can still have a move destination or a native flag.
+		// Otherwise remove any old GPU flag without scheduling a unit rescan.
+		if (MapFlags::active() && !isUnit() && !m_pCenterUnit
+			&& !(m_graphics && (m_graphics->flag || m_graphics->offsetFlag))
+			&& gDLL->getInterfaceIFace()->getSingleMoveGotoPlot() != this)
+		{
+			MapFlags::remove(*this);
+			return;
+		}
 		updateCenterUnit();
 		setFlagDirty(true);
 	}
@@ -10511,7 +10539,7 @@ PlayerTypes CvPlot::getRevealedOwnerExternal(TeamTypes eTeam, bool bDebug) const
 {
 #if defined(_WIN32) && defined(_M_IX86)
 	if (LandscapeOverlays::borderReader && _ReturnAddress() == LandscapeOverlays::borderReader
-		&& (LandscapeOverlays::gpuBorders || LandscapeOverlays::outside(*this))) return NO_PLAYER;
+		&& (MapUnits::exclusive() || LandscapeOverlays::gpuBorders || LandscapeOverlays::outside(*this))) return NO_PLAYER;
 #endif
 	return GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*this) ? NO_PLAYER : getRevealedOwner(eTeam, bDebug);
 }
@@ -10844,7 +10872,8 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 						if (pAdjacentPlot->isWater() && !pAdjacentPlot->isRevealed(eTeam, false) && pAdjacentPlot->isInViewport())
 						{
 							const bool terrainDeferred = viewport->isRollingTerrainDeferred(*pAdjacentPlot);
-							gDLL->getEngineIFace()->RebuildPlot(pAdjacentPlot->getViewportX(), pAdjacentPlot->getViewportY(), true, !terrainDeferred);
+							if (MapUnits::exclusive()) LandscapeOverlays::rebuildTerrain(*pAdjacentPlot, true, !terrainDeferred);
+							else gDLL->getEngineIFace()->RebuildPlot(pAdjacentPlot->getViewportX(), pAdjacentPlot->getViewportY(), true, !terrainDeferred);
 							pAdjacentPlot->setLayoutDirty(true);
 						}
 					}
@@ -10860,7 +10889,8 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 						|| (!terrainDeferred && bNewValue && viewport->restoreRollingBlackPlotArt(*this));
 					if (!nativeTileArtReady)
 					{
-						gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, !terrainDeferred);
+						if (MapUnits::exclusive()) LandscapeOverlays::rebuildTerrain(*this, true, !terrainDeferred);
+						else gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, !terrainDeferred);
 					}
 				}
 				if (bNewValue)
@@ -11651,7 +11681,7 @@ void CvPlot::updateFlagSymbol()
 		ePlayerOffset = NO_PLAYER;
 	}
 
-	if (MapFlags::supply(*this, m_pagingGraphicsLimited ? NO_PLAYER : ePlayer, ePlayerOffset))
+	if (MapFlags::supply(*this, m_pagingGraphicsLimited && !MapUnits::retainsPlots() ? NO_PLAYER : ePlayer, ePlayerOffset) || MapUnits::exclusive())
 	{
 		if (m_graphics && m_graphics->flag) gDLL->getFlagEntityIFace()->destroy(m_graphics->flag);
 		if (m_graphics && m_graphics->offsetFlag) gDLL->getFlagEntityIFace()->destroy(m_graphics->offsetFlag);
@@ -14030,7 +14060,7 @@ void CvPlot::getMapImprovementState(ImprovementTypes& eType, bool& bWorked) cons
 void CvPlot::getVisibleBonusState(BonusTypes& eType, bool& bImproved, bool& bWorked) const
 {
 	getMapBonusState(eType, bImproved, bWorked);
-	if (LandscapeOverlays::surfaceBonus(eType))
+	if (MapUnits::exclusive() || LandscapeOverlays::surfaceBonus(eType))
 	{
 		eType = NO_BONUS;
 		bImproved = bWorked = false;

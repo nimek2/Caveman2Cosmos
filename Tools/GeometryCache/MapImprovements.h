@@ -305,7 +305,7 @@ struct Improvements {
         }
     }
 
-    void select(const MapModels& map,Builder& build,UINT key,float x,float y) const {
+    void select(const MapModels& map,Builder& build,UINT key,float x,float y,float sea) const {
         auto it=sites.find(key);
         if (it==sites.end()) return;
         const Site& a=it->second;
@@ -317,7 +317,9 @@ struct Improvements {
                 const UINT role=a.bank==9 ? 3 : a.bank>4 ? 2 : 1;
                 flags+=role*512;
             }
-            build.add(offset+id-1,{x+layout.x,y+layout.y,float(layout.rotation),float(flags),0});
+            // Match the particle and wonder streams. 0 = ground, 1 = field,
+            // values above 1 are the actual elevation of the water plane.
+            build.add(offset+id-1,{x+layout.x,y+layout.y,float(layout.rotation),float(flags),sea});
         }
         auto part=[&](const FarmLayouts::Piece& p) {
             build.add(offset+p.model-1,{x,y,float(p.x),float(p.y),-2.f-(a.flags*8+p.turn)});

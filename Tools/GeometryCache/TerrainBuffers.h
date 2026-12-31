@@ -17,6 +17,7 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     MapGround ground;
     MapFlags flags;
     FormationMesh units;
+    bool unitsHidden=false;
     UnitRings rings;
     TerrainBuffer* proxies[1024]={};
     bool recording=false,recordsStream=false;

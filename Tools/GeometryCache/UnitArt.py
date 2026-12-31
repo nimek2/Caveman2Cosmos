@@ -15,6 +15,23 @@ def resize_decal(image, side):
     # at every mip level instead of premultiplying it by the mask.
     return Image.merge('RGBA', [c.resize((side, side), Image.Resampling.LANCZOS) for c in image.split()])
 
+def surface_stage(chain):
+    # Gamebryo inherits render properties. The nearest property of each
+    # type wins. Match the material passes used by the improvement renderer.
+    props = {type(p): p for node in chain if isinstance(node, N.NiAVObject) for p in node.properties}
+    alpha = props.get(N.NiAlphaProperty)
+    flags = int(alpha.flags) if alpha else 0
+    depth = props.get(N.NiZBufferProperty)
+    writes = not depth or int(depth.flags) & 2
+    # Test-only cutouts have opaque surviving pixels. Blended layers with
+    # no depth write follow solids and depth-writing cutouts. ONE/ONE is last.
+    if (flags & 0x1ff) == 1:
+        return 3
+    if flags & 1:
+        return 1 if writes and flags & 0x200 else 2
+    return 0 if writes else 2
+
+
 class Atlas:
     def __init__(self, assets):
         self.assets = assets
@@ -32,7 +49,8 @@ class Atlas:
         props = shape.properties
         texture = next((p.base_texture.source for p in props
                         if isinstance(p, N.NiTexturingProperty) and p.has_base_texture), None)
-        if not texture:
+        detail = not texture
+        if detail:
             texture = next((p.detail_texture.source for p in props
                             if isinstance(p, N.NiTexturingProperty) and p.has_detail_texture), None)
         if not texture or not texture.file_name:
@@ -40,7 +58,10 @@ class Atlas:
         name = key(texture.file_name.decode('latin1'))
         if any(x in name for x in ('shadow','waves.dds','wake.dds','ripple')):
             return None
-        team = name == 'teamcolor.bmp'
+        # The mechanical shader's detail map uses alpha as the player
+        # colour mask. The same DDS on rigging can be an ordinary cutout.
+        team = name == 'teamcolor.bmp' or (detail and shape.has_shader and
+                                           shape.shader_name.lower().startswith(b'tciv4mech'))
         if name == 'teamcolor.bmp':
             source = next((p.decal_0_texture.source for p in props if team
                            and isinstance(p, N.NiTexturingProperty) and getattr(p, 'has_decal_0_texture', False)
@@ -60,7 +81,7 @@ class Atlas:
         for candidate in candidates:
             label = (candidate, 'team' if team else alpha)
             if label in self.images:
-                return self.images[label][0], 0
+                return self.images[label][0], team
             raw = self.assets.read(candidate)
             if not raw:
                 continue
@@ -85,12 +106,14 @@ class Atlas:
             cell = len(self.images)
             tile = resize_decal(image, side) if team else image.resize((side, side), Image.Resampling.LANCZOS)
             self.images[label] = (cell, tile)
-            return cell, 0
+            return cell, team
         return None
 
 
 def mesh(nif, name, atlas, formation):
-    vertices, indices, skins = [], [], []
+    # Draw opaque parts before blended ones in the same indexed draw.
+    # Otherwise rigging can write depth before the deck behind it exists.
+    vertices, passes, skins = [], [[], [], [], []], []
     roots = nif.roots if isinstance(nif,N.Data) else [nif]
     # Bone LOD controllers and the scene tree can both reference a shape.
     for shape in dict.fromkeys(nif.get_global_iterator()):
@@ -114,7 +137,8 @@ def mesh(nif, name, atlas, formation):
             continue
         if material is None:
             continue
-        tile, _ = material
+        tile, team = material
+        faces = passes[0 if team else surface_stage(chain)]
         transform = shape.get_transform(parent) if parent != shape else shape.get_transform()
         m = transform.as_list()
         def xyz(v, w):
@@ -138,7 +162,8 @@ def mesh(nif, name, atlas, formation):
         for face in data.get_triangles():
             if min(face) < 0 or max(face) >= len(data.vertices):
                 raise ValueError('Bad indices')
-            indices.extend(first+i for i in face)
+            faces.extend(first+i for i in face)
+    indices = [idx for faces in passes for idx in faces]
     if not indices or len(vertices) > 65535 or len(indices) > (65535 if atlas.aircraft else 30000):
         return None
     return formation(vertices, indices, skins)
@@ -323,7 +348,7 @@ def movement_keys(assets, kfm, work=False):
     return b''.join(records[:512])
 
 
-def combat_keys(assets, name, kfm, mission=False, siege=False, movement=False):
+def combat_keys(assets, name, kfm, mission=False, movement=False):
     """Sample each emitter at its KF text key, in the skin's local plot space."""
     if movement:
         selected = [(code, clip) for code, clip in movement_clips(assets, kfm)
@@ -337,12 +362,9 @@ def combat_keys(assets, name, kfm, mission=False, siege=False, movement=False):
     nodes = {n.name.lower(): n for n in model.get_global_iterator() if isinstance(n, N.NiAVObject)}
     basis = np.diag([1/180, 1/180, 1/180, 1])
     result = []
-    categories = (1, 2, 15, 16, 17, 40) if mission else (22, 32, 24, 33, 42)
+    categories = (1, 2, 15, 16, 17, 40) if mission else (20, 22, 23, 24, 25, 30, 32, 33, 34, 42)
     if movement:
         categories = (10,)
-    if siege:
-        # Keep the extra fortification and hit tracks out of old .evt files.
-        categories += (20, 23, 30)
     for code, clip in selected:
         if code % 1000 not in categories or not clip.text_keys:
             continue
@@ -360,15 +382,10 @@ def combat_keys(assets, name, kfm, mission=False, siege=False, movement=False):
                 if len(fields) == 2 and fields[0].lower() == b'sound':
                     if movement:
                         continue  # movement_keys already keeps the complete audio list
-                    tags = fields[1].split(b',')
-                    if siege:
-                        # The ballista flight sound shares a key with the
-                        # mechanism, including two copies of PULL_BOW.
-                        tags = dict.fromkeys(t.strip().upper() for t in tags)
-                    elif not mission:
-                        tags = tags[:1]
+                    # One KF key can contain several distinct sounds and
+                    # repeated copies of one of them (e.g. ballista PULL_BOW).
+                    tags = dict.fromkeys(t.strip().upper() for t in fields[1].split(b','))
                     for tag in tags:
-                        tag = tag.strip().upper()
                         if len(tag) < 96 and tag.startswith(b'AS3D_'):
                             result.append(struct.pack('<If3f96s', code, seconds, *point, tag))
                     continue
@@ -460,6 +477,30 @@ def damage_tiles(assets, name, kfm, shapes, vertices, images):
     return result
 
 
+def needs_material_update(raw):
+    """Check legacy meshes without baking poses or generating a new catalogue."""
+    if not raw:
+        return False
+    if b'tciv4mech' in raw.lower():
+        return True
+    if b'NiAlphaProperty' not in raw and b'NiZBufferProperty' not in raw:
+        return False
+    model = N.Data()
+    model.read(io.BytesIO(raw))
+    last = 0
+    for shape in dict.fromkeys(model.get_global_iterator()):
+        if not isinstance(shape, (N.NiTriShape, N.NiTriStrips)) or not shape.data or shape.flags & 1:
+            continue
+        chain = next(filter(None, (r.find_chain(shape) for r in model.roots if isinstance(r, N.NiAVObject))), None)
+        if not chain:
+            continue
+        stage = surface_stage(chain)
+        if stage < last:
+            return True
+        last = stage
+    return False
+
+
 def cook(assets, name, kfm, attach=''):
     atlas = Atlas(assets)
     atlas.mech = {}
@@ -468,8 +509,20 @@ def cook(assets, name, kfm, attach=''):
         name = name[5:]
         atlas.clip_dir = kfm.rpartition('/')[0]
     tracks, actions = clips(assets, kfm, atlas.aircraft)
+    raw = assets.read(name)
+    if not raw and not kfm:
+        # Some XML paths predate the move into cultural unit folders.
+        # Accept only an unambiguous match, preferring the same parent.
+        suffix = '/' + name.rsplit('/', 1)[-1]
+        matches = [path for path in assets.packed if path.endswith(suffix)]
+        if len(matches)>1:
+            suffix = '/' + '/'.join(name.split('/')[-2:])
+            matches = [path for path in matches if path.endswith(suffix)]
+        if len(matches)==1:
+            name = matches[0]
+            raw = assets.read(name)
     model = N.Data()
-    model.read(io.BytesIO(assets.read(name)))
+    model.read(io.BytesIO(raw))
 
     def formation(vertices, indices, shapes):
         # Coordinates are in plot widths before applying the art's fScale.
@@ -491,7 +544,9 @@ def cook(assets, name, kfm, attach=''):
                     if not chain:
                         raise ValueError('missing bone')
                     index = len(bones)
-                    bones.append((chain[1:], np.array(group.get_transform().as_list()).T @ inverse))
+                    # ArrowProjectile3D weights its vertices to the root
+                    # itself, with no child transform below the skeleton.
+                    bones.append((chain[1:] or [bone], np.array(group.get_transform().as_list()).T @ inverse))
                     for w in group.vertex_weights:
                         if w.weight > 0:
                             weights[start+w.index].append((w.weight, index))

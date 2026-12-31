@@ -1430,7 +1430,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 //////////////////////////////////////
 void CvUnit::setPagingGraphicsHidden(bool hidden)
 {
-	if (!isRealEntity(getEntity()) || m_pagingGraphicsHidden == hidden)
+	if (MapUnits::exclusive() || !isRealEntity(getEntity()) || m_pagingGraphicsHidden == hidden)
 	{
 		return;
 	}
@@ -1476,6 +1476,7 @@ void CvUnit::initInputPreview(const CvUnit& source)
 	m_szName = source.m_szName;
 	if (isUsingDummyEntities()) { --g_dummyUsage; setEntity(NULL); }
 	if (!getEntity()) CvDLLEntity::createUnitEntity(this);
+	if (MapUnits::exclusive()) return;
 	CvDLLEntity::setup();
 	bGraphicsSetup = true;
 	// Ordinary setupGraphical initializes the native multi-unit scene this way.
@@ -1501,7 +1502,7 @@ void CvUnit::setupGraphical()
 
 	if (isRealEntity(getEntity()))
 	{
-		if (MapUnits::setup(*this)) return;
+		if (MapUnits::setup(*this) || MapUnits::exclusive()) return;
 		CvDLLEntity::setup();
 		// Setup can replace the scene instance after a viewport or map switch.
 		m_pagingGraphicsHidden = false;
@@ -2043,6 +2044,12 @@ void CvUnit::NotifyEntity(MissionTypes eMission)
 	// independently by ExecuteMove, including native members of the group.
 	if (eMission == MISSION_BUILD && MapUnits::active()) MapUnits::accepted(*this);
 	if (MapUnits::perform(*this,eMission)) return;
+	if (MapUnits::exclusive())
+	{
+		if (MapUnits::deferNotification(*this,eMission)) return;
+		if (MapUnits::active() && MapUnits::order && MapUnits::runAhead()) MapUnits::recordOrder(getGroup(),false);
+		return;
+	}
 	const bool show = !isUsingDummyEntities() && isInViewport();
 	if (MapUnits::active() && MapUnits::order && eMission >= 0 && eMission < GC.getNumMissionInfos()
 		&& GC.getMissionInfo(eMission).getTime() > 0 && MapUnits::runAhead())
@@ -3725,6 +3732,11 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 						&& !m_combatResult.bAttackerOnslaught && getGroup();
 					nativeBattle = kBattle.isValid() && !CvPlotPaging::landmarksOnly()
 						&& !MapUnits::battle(kBattle, defenderLeaves, requestedBattleCamera);
+					if (nativeBattle && MapUnits::exclusive())
+					{
+						MapUnits::missing("battle",getUnitInfo().getType(),plot());
+						nativeBattle = false;
+					}
 					if (nativeBattle) addMission(kBattle);
 				}
 				// An unseen fight has no clip to wait for either. Keep the
@@ -31383,24 +31395,32 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 	{
 		if (!MapUnits::active())
 		{
-			gDLL->getEntityIFace()->AddMission(&mission);
+			if (!MapUnits::exclusive()) gDLL->getEntityIFace()->AddMission(&mission);
 			return;
 		}
 		if (type == MISSION_GOLDEN_AGE && MapUnits::perform(*attacker, type)) return;
 		if (!MapUnits::drop(mission) && !MapUnits::fly(mission) && !MapUnits::gesture(mission))
 		{
-			if (MapUnits::order) MapUnits::recordOrder(attacker->getGroup(), true);
-			// Unsupported missions (including intercepted drops) still
-			// need the native scene attached for their full animation.
-			for (int i=0;i<BATTLE_UNIT_COUNT;++i)
+			if (MapUnits::exclusive())
 			{
-				CvUnit* actor=mission.getUnit(BattleUnitTypes(i));
-				if (!actor || (!MapUnits::instances.count(actor) && !MapUnits::playing.count(actor))) continue;
-				MapUnits::moving[actor]=GetTickCount()+DWORD(std::max(0.f,mission.getMissionTime())*1000.f);
-				MapUnits::wake(*actor);
+				MapUnits::missing("mission",GC.getMissionInfo(type).getType(),attacker->plot());
+				if (MapUnits::order && MapUnits::runAhead()) MapUnits::recordOrder(attacker->getGroup(),false);
 			}
-			gDLL->getEntityIFace()->AddMission(&mission);
-			return;
+			else
+			{
+				if (MapUnits::order) MapUnits::recordOrder(attacker->getGroup(), true);
+				// Unsupported missions (including intercepted drops) still
+				// need the native scene attached for their full animation.
+				for (int i=0;i<BATTLE_UNIT_COUNT;++i)
+				{
+					CvUnit* actor=mission.getUnit(BattleUnitTypes(i));
+					if (!actor || (!MapUnits::instances.count(actor) && !MapUnits::playing.count(actor))) continue;
+					MapUnits::moving[actor]=GetTickCount()+DWORD(std::max(0.f,mission.getMissionTime())*1000.f);
+					MapUnits::wake(*actor);
+				}
+				gDLL->getEntityIFace()->AddMission(&mission);
+				return;
+			}
 		}
 	}
 	// A hidden mission has no native or GPU work. A submitted clip has

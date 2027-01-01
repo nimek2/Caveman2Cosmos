@@ -467,6 +467,22 @@ def damage_tiles(assets, name, kfm, shapes, vertices, images):
     return result
 
 
+def skin_offset(shape, root, basis, inverse):
+    # Bone tracks are in model space. NiSkinData maps from the skeleton
+    # root to mesh space, then the shape places that mesh in the model.
+    skin = shape.skin_instance
+    skeleton = skin.skeleton_root
+    if not skeleton or not root.find_chain(skeleton):
+        return None
+    mesh = np.array(shape.get_transform(root).as_list()).T
+    offset = mesh @ np.array(skin.data.get_transform().as_list()).T
+    if skeleton is not root:
+        frame = np.array(skeleton.get_transform(root).as_list()).T
+        offset = offset @ np.linalg.inv(frame)
+    correction = basis @ offset @ inverse
+    return None if np.allclose(correction, np.eye(4), atol=1e-6) else correction
+
+
 def preview_origin(assets, name, kfm, sample):
     # Unit poses have a shared translation removed for placement on the
     # map. Recover it from the first idle matrix without rebuilding art.
@@ -501,6 +517,11 @@ def preview_origin(assets, name, kfm, sample):
         else:
             chain, transform = root.find_chain(shape)[1:], inverse
         orig = palette(clip, [(chain, transform)], basis)[0][0,0]
+        if skin:
+            correction = skin_offset(shape, root, basis, inverse)
+            if correction is not None:
+                orig = correction[:3,:3] @ orig
+                orig[:,3] += correction[:3,3]
         if np.allclose(stored[:,:3], orig[:,:3], atol=1e-4, rtol=.001):
             return orig[:,3]-stored[:,3]
     raise ValueError('No matching idle matrix')
@@ -555,12 +576,8 @@ def cook(assets, name, kfm, attach=''):
                     for w in group.vertex_weights:
                         if w.weight > 0:
                             weights[start+w.index].append((w.weight, index))
-                # A ground ballista reuses the elephant skeleton but relocates
-                # the bow mesh. Its shape and skin transforms no longer cancel.
-                if skin.skeleton_root is root and name.endswith('/khmer_elephantballista.nif'):
-                    shape_world = np.array(shape.get_transform(root).as_list()).T
-                    mesh_from_skin = np.array(skin.data.get_transform().as_list()).T
-                    correction = basis @ shape_world @ mesh_from_skin @ inverse
+                correction = skin_offset(shape, root, basis, inverse)
+                if correction is not None:
                     skin_offsets.append((slice(first,len(bones)), correction))
             else:
                 index = len(bones)

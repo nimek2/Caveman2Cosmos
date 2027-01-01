@@ -1583,7 +1583,8 @@ void CvPlot::updateFog(const bool bApplyDecay)
 
 	// Real sight changes already invalidate the fast terrain mask. Preserve
 	// the normal path for decay, unsupported devices and special views.
-	if (MapUnits::publishingMovement() && LandscapeOverlays::previewFogReady())
+	if (LandscapeOverlays::previewFogReady()
+		&& (MapUnits::publishingMovement() || MapUnits::turnGraphics("plotFog")))
 	{
 		LandscapeOverlays::invalidateSurface(*this);
 		return;

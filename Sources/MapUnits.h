@@ -24,6 +24,10 @@ namespace MapUnits
     };
     bool holdsBattleCamera();
     bool fluidGraphics();
+    bool turnGraphics(const char* operation);
+    bool turnTileArt(int x,int y);
+    void nativeGraphics(const char* operation);
+    void reportGraphics(int turn);
     bool publishingMovement();
     bool previewLeg(CvUnit& unit,const void* key,int from,int to,unsigned milliseconds);
     bool previewRoute(CvUnit& unit,WorldTurn::UnitMotionPreview& preview,unsigned milliseconds);

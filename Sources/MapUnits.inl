@@ -124,6 +124,63 @@ namespace MapUnits
         return active() && motion && owner && !hidden && !CvPlotPaging::landmarksOnly();
     }
 
+    // The renderer must own both layers. A suspended, paged, or native
+    // scene still needs the ordinary engine updates. Never skip simulation,
+    // selection handles, or destruction of an existing entity.
+    static bool ownsTurnScene()
+    {
+        if (!owner || hidden || !fastScene() || GC.viewportsEnabled() || GC.isGraphicalPaging()
+            || CvPlotPaging::landmarksOnly() || CvMap::isSwitchInProgress()) return false;
+        return WorldTurn::engineRpcActive() || WorldTurn::pending();
+    }
+
+    // Calls are serialized by WorldTurn's handoff. Report once on publication,
+    // never perform file I/O on a render request or a worker.
+    static const char* graphicsLog()
+    {
+        static const char* path=getenv("C2C_WORLD_GRAPHICS_LOG");
+        return path && *path ? path : NULL;
+    }
+
+    typedef std::map<std::string,unsigned> GraphicsCounts;
+    static GraphicsCounts redirected, delivered;
+
+    void nativeGraphics(const char* operation)
+    {
+        if (graphicsLog() && (WorldTurn::engineRpcActive() || WorldTurn::pending())) ++delivered[operation];
+    }
+
+    void reportGraphics(int turn)
+    {
+        const char* path=graphicsLog();
+        if (!path) return;
+        if (FILE* file=fopen(path,"a"))
+        {
+            for (const auto& item:redirected) fprintf(file,"%d\tfast\t%s\t%u\n",turn,item.first.c_str(),item.second);
+            for (const auto& item:delivered) fprintf(file,"%d\tnative\t%s\t%u\n",turn,item.first.c_str(),item.second);
+            fclose(file);
+        }
+        redirected.clear();
+        delivered.clear();
+    }
+
+    bool turnGraphics(const char* operation)
+    {
+        if (!ownsTurnScene()) return false;
+        if (graphicsLog()) ++redirected[operation];
+        return true;
+    }
+
+    bool turnTileArt(int x,int y)
+    {
+        if (!ownsTurnScene()) return false;
+        CvPlot* plot=GC.getMap().plot(x,y);
+        if (!plot || (!LandscapeOverlays::ownsModels(*plot) && !LandscapeOverlays::surfaceTileArt(*plot))) return false;
+        LandscapeOverlays::invalidateSurface(*plot);
+        if (graphicsLog()) ++redirected["RebuildTileArt"];
+        return true;
+    }
+
     static bool fluidReplay()
     {
         return WorldTurn::publishingMission() && fluidGraphics();
@@ -2411,7 +2468,13 @@ namespace MapUnits
 
     static bool setup(CvUnit& u)
     {
-        if (!active() || !u.plot()) return false;
+        if (!u.plot()) return false;
+        if (!restoring && turnGraphics("unitSetup"))
+        {
+            mark(u.plot());
+            return true;
+        }
+        if (!active()) return false;
         // Refreshing the planning camera can also visit neighbouring AI
         // units. Do not bootstrap their EXE scene via ExecuteMove(0).
         if ((WorldTurn::inputPresentation() && fluidGraphics() || publishingMovement()))

@@ -40,6 +40,7 @@ namespace Multitask { void seedCulture(const CvCity&, const std::vector<int>&, s
 #include "CvUnit.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvViewport.h"
+#include "MapUnits.h"
 #include "MapMarkers.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
@@ -13800,13 +13801,16 @@ void CvCity::setRevealed(TeamTypes eIndex, bool bNewValue)
 {
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
 
-	setupGraphical();
+	// Another team's sight cannot change the active viewer's billboard.
+	// updateVisibility sets up a missing billboard on a real viewer change.
+	const bool fast = MapUnits::turnGraphics("cityReveal");
+	if (!fast) setupGraphical();
 
 	if (isRevealed(eIndex, false) != bNewValue)
 	{
 		m_abRevealed[eIndex] = bNewValue;
 
-		updateVisibility();
+		if (!fast || eIndex == GC.getGame().getActiveTeam()) updateVisibility();
 
 		if (eIndex == GC.getGame().getActiveTeam())
 		{

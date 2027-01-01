@@ -83,13 +83,21 @@ for cls,(header,methods) in sorted(classes.items()):
    out+=[' '+ret+' '+name+'(CvWString tag,...) {throw std::runtime_error("Unwrapped variadic engine text call");}'];continue
   pars=[param(a,n)for n,a in enumerate(args)if a!='void'];signature=', '.join(t+' '+n for t,n in pars)
   out+=[' '+ret+' '+name+'('+signature+') '+qual+' {']
+  # Intercept before allocating a worker RPC or queuing a native replay.
+  unitVisuals=('PlayAnimation','StopAnimation','NotifyEntity','MoveTo','QueueMove','ExecuteMove','SetPosition',
+               'AddMission','RemoveUnitFromBattle','showPromotionGlow','updateEnemyGlow','updatePromotionLayers','SetSiegeTower')
+  fog=('LightenVisibility','DarkenVisibility','BlackenVisibility')
+  if cls=='CvDLLEntityIFaceBase' and name in unitVisuals:
+   out+=['  if(MapUnits::turnGraphics("'+name+'"))return;']
+  if cls=='CvDLLEngineIFaceBase' and name=='RebuildTileArt':
+   out+=['  if(MapUnits::turnTileArt(plotX,plotY))return;']
   if cls=='CvDLLEngineIFaceBase' and name=='TriggerEffect':
    out+=['  if(MapUnits::deferEffect('+','.join(n for t,n in pars)+'))return;']
   if cls=='CvDLLInterfaceIFaceBase' and name=='playGeneralSound':
    out+=['  if(MapUnits::deferSound('+','.join(n for t,n in pars)+'))return;']
   if cls=='CvDLLEngineIFaceBase'and name=='RebuildPlot':
    out+=['  if(CvPlotPaging::deferWorldTerrain('+','.join(n for t,n in pars)+'))return;']
-  if cls=='CvDLLEngineIFaceBase'and name in ('LightenVisibility','DarkenVisibility','BlackenVisibility'):
+  if cls=='CvDLLEngineIFaceBase'and name in fog:
    flag={'LightenVisibility':'LIGHT','DarkenVisibility':'DARK','BlackenVisibility':'BLACK'}[name]
    out+=['  if(CvPlotPaging::deferWorldFog('+pars[0][1]+',PlotRefresh::'+flag+'))return;']
   if cls=='CvDLLUtilityIFaceBase' and name=='logMsg':
@@ -101,7 +109,7 @@ for cls,(header,methods) in sorted(classes.items()):
   if cls=='CvDLLEntityIFaceBase'and name=='IsSelected':
    out+=['  if(onWorker()&&continuous()&&engineViewReady){noteCached("'+cls+'::'+name+'");return engineReadView.selectedEntities.count('+pars[0][1]+')!=0;}']
   if cls=='CvDLLEntityIFaceBase'and name in ('updateEnemyGlow','updatePromotionLayers'):
-   arg=pars[0][1];out+=['  if(onWorker()&&continuous()){struct Owned:Call{'+cls+'* backend;CvUnitEntity* entity;void execute(){backend->'+name+'(entity);}};Owned* owned=new Owned;owned->backend=backend;owned->entity='+arg+';'+('queueGlow' if name=='updateEnemyGlow' else 'queuePromotionLayers')+'(owned,'+arg+');return;}']
+   arg=pars[0][1];out+=['  if(onWorker()&&continuous()){struct Owned:Call{'+cls+'* backend;CvUnitEntity* entity;void execute(){MapUnits::nativeGraphics("'+cls+'::'+name+'");backend->'+name+'(entity);}};Owned* owned=new Owned;owned->backend=backend;owned->entity='+arg+';'+('queueGlow' if name=='updateEnemyGlow' else 'queuePromotionLayers')+'(owned,'+arg+');return;}']
   if cls in ('CvDLLInterfaceIFaceBase','CvDLLEngineIFaceBase')and name.lower()=='setdirty':
    out+=['  if(batchDirty('+str(int(cls=='CvDLLEngineIFaceBase'))+','+pars[0][1]+','+pars[1][1]+'))return;']
   if cls in ('CvDLLInterfaceIFaceBase','CvDLLEngineIFaceBase')and name.lower()=='isdirty':
@@ -144,11 +152,15 @@ for cls,(header,methods) in sorted(classes.items()):
   call='backend->'+name+'('+','.join('*p'+str(n)for n in range(len(pars)))+')'
   if cls=='CvDLLInterfaceIFaceBase'and name=='isFocused':call='engineIsFocused(backend)'
   if cls=='CvDLLEngineIFaceBase'and name=='AutoSave':call='automaticSave(backend,*p0)'
-  if cls=='CvDLLEngineIFaceBase'and name in ('LightenVisibility','DarkenVisibility','BlackenVisibility'):
+  if cls=='CvDLLEngineIFaceBase'and name in fog:
    call+=';CvPlotPaging::noteWorldFog(*p0,PlotRefresh::'+{'LightenVisibility':'LIGHT','DarkenVisibility':'DARK','BlackenVisibility':'BLACK'}[name]+')'
   if cls=='CvDLLEngineIFaceBase'and name=='RebuildPlot':call+=';CvPlotPaging::noteWorldTerrain(*p0,*p1)'
   if cls=='CvDLLInterfaceIFaceBase'and name=='setMinimapColor':call+=';PlotRefresh::minimapPublished((int)*p0,*p1,*p2,(int)*p3,*p4)'
   if cls=='CvDLLEngineIFaceBase'and name in ('RebuildAllPlots','ResetLandscape'):call+=';CvPlotPaging::invalidateWorldVisuals()'
+  if (cls=='CvDLLEntityIFaceBase' and name in unitVisuals+('setup','setVisible','createUnitEntity','destroyEntity','removeEntity')
+      or cls=='CvDLLEngineIFaceBase' and name in fog+('RebuildPlot','RebuildTileArt','RebuildAllPlots','ResetLandscape','TriggerEffect','clearColoredPlots','clearAreaBorderPlots')
+      or cls in ('CvDLLRouteIFaceBase','CvDLLFeatureIFaceBase','CvDLLRiverIFaceBase','CvDLLSymbolIFaceBase') and ret=='void'):
+   call='MapUnits::nativeGraphics("'+cls+'::'+name+'");'+call
   out+=['   void execute(){'+('result='+('&'if ref else'')if ret!='void'else'')+call+';}','  } call;call.backend=backend;']
   # Only explicit presentation-independent reads: no selection, entities,
   # Python callbacks or mutations. Unknown methods keep the full barrier.

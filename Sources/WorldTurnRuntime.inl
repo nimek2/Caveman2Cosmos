@@ -310,6 +310,7 @@ void checkpoint(){
 }
 inline __int64 cpuTicks(){FILETIME c,e,k,u;if(!GetThreadTimes(GetCurrentThread(),&c,&e,&k,&u))return 0;ULARGE_INTEGER a,b;a.LowPart=k.dwLowDateTime;a.HighPart=k.dwHighDateTime;b.LowPart=u.dwLowDateTime;b.HighPart=u.dwHighDateTime;return a.QuadPart+b.QuadPart;}
 inline void record(){
+ MapUnits::reportGraphics(active->turn);
  State& s=*active;const char* path=getenv("C2C_WORLD_WORKER_LOG");if(!path||!*path)return;
  FILE* f=fopen(path,"a");if(!f)return;fseek(f,0,SEEK_END);
  if(ftell(f)==0)fprintf(f,"turn\tworkerThread\tcreations\trpcCalls\tyields\tqueued\texecuted\tdropped\tstartQpc\tendQpc\tworkerCpu100ns\terror\tviewBegins\tviewEnds\tinputCaptured\tinputDelivered\tpaintsBlocked\twindowFound\n");

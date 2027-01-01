@@ -445,7 +445,7 @@ public:
   if(CvPlotPaging::deferWorldFog(arg0,PlotRefresh::LIGHT))return;
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef uint Arg0;Arg0* p0;
-   void execute(){backend->LightenVisibility(*p0);CvPlotPaging::noteWorldFog(*p0,PlotRefresh::LIGHT);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEngineIFaceBase::LightenVisibility");backend->LightenVisibility(*p0);CvPlotPaging::noteWorldFog(*p0,PlotRefresh::LIGHT);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEngineIFaceBase::LightenVisibility");
@@ -454,7 +454,7 @@ public:
   if(CvPlotPaging::deferWorldFog(arg0,PlotRefresh::DARK))return;
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef uint Arg0;Arg0* p0;
-   void execute(){backend->DarkenVisibility(*p0);CvPlotPaging::noteWorldFog(*p0,PlotRefresh::DARK);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEngineIFaceBase::DarkenVisibility");backend->DarkenVisibility(*p0);CvPlotPaging::noteWorldFog(*p0,PlotRefresh::DARK);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEngineIFaceBase::DarkenVisibility");
@@ -463,14 +463,14 @@ public:
   if(CvPlotPaging::deferWorldFog(arg0,PlotRefresh::BLACK))return;
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef uint Arg0;Arg0* p0;
-   void execute(){backend->BlackenVisibility(*p0);CvPlotPaging::noteWorldFog(*p0,PlotRefresh::BLACK);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEngineIFaceBase::BlackenVisibility");backend->BlackenVisibility(*p0);CvPlotPaging::noteWorldFog(*p0,PlotRefresh::BLACK);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEngineIFaceBase::BlackenVisibility");
  }
  void RebuildAllPlots()  {
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
-   void execute(){backend->RebuildAllPlots();CvPlotPaging::invalidateWorldVisuals();}
+   void execute(){MapUnits::nativeGraphics("CvDLLEngineIFaceBase::RebuildAllPlots");backend->RebuildAllPlots();CvPlotPaging::invalidateWorldVisuals();}
   } call;call.backend=backend;
   dispatch(call,"CvDLLEngineIFaceBase::RebuildAllPlots");
  }
@@ -481,7 +481,7 @@ public:
    typedef int Arg1;Arg1* p1;
    typedef bool Arg2;Arg2* p2;
    typedef bool Arg3;Arg3* p3;
-   void execute(){backend->RebuildPlot(*p0,*p1,*p2,*p3);CvPlotPaging::noteWorldTerrain(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEngineIFaceBase::RebuildPlot");backend->RebuildPlot(*p0,*p1,*p2,*p3);CvPlotPaging::noteWorldTerrain(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&plotX;
   call.p1=&plotY;
@@ -504,10 +504,11 @@ public:
   dispatch(call,"CvDLLEngineIFaceBase::RebuildRiverPlotTile");
  }
  void RebuildTileArt(int plotX, int plotY)  {
+  if(MapUnits::turnTileArt(plotX,plotY))return;
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef int Arg0;Arg0* p0;
    typedef int Arg1;Arg1* p1;
-   void execute(){backend->RebuildTileArt(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEngineIFaceBase::RebuildTileArt");backend->RebuildTileArt(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&plotX;
   call.p1=&plotY;
@@ -558,7 +559,7 @@ public:
  void clearColoredPlots(PlotLandscapeLayers layer)  {
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef PlotLandscapeLayers Arg0;Arg0* p0;
-   void execute(){backend->clearColoredPlots(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEngineIFaceBase::clearColoredPlots");backend->clearColoredPlots(*p0);}
   } call;call.backend=backend;
   call.p0=&layer;
   dispatch(call,"CvDLLEngineIFaceBase::clearColoredPlots");
@@ -580,7 +581,7 @@ public:
  void clearAreaBorderPlots(AreaBorderLayers layer)  {
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef AreaBorderLayers Arg0;Arg0* p0;
-   void execute(){backend->clearAreaBorderPlots(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEngineIFaceBase::clearAreaBorderPlots");backend->clearAreaBorderPlots(*p0);}
   } call;call.backend=backend;
   call.p0=&layer;
   dispatch(call,"CvDLLEngineIFaceBase::clearAreaBorderPlots");
@@ -607,7 +608,7 @@ public:
    typedef int Arg0;Arg0* p0;
    typedef NiPoint3 Arg1;Arg1* p1;
    typedef float Arg2;Arg2* p2;
-   void execute(){backend->TriggerEffect(*p0,*p1,*p2);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEngineIFaceBase::TriggerEffect");backend->TriggerEffect(*p0,*p1,*p2);}
   } call;call.backend=backend;
   call.p0=&iEffect;
   call.p1=&pt3Point;
@@ -732,7 +733,7 @@ public:
  void removeEntity(CvEntity* arg0)  {
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvEntity* Arg0;Arg0* p0;
-   void execute(){backend->removeEntity(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::removeEntity");backend->removeEntity(*p0);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEntityIFaceBase::removeEntity");
@@ -750,7 +751,7 @@ public:
  void setup(CvEntity* arg0)  {
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvEntity* Arg0;Arg0* p0;
-   void execute(){backend->setup(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::setup");backend->setup(*p0);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEntityIFaceBase::setup");
@@ -759,7 +760,7 @@ public:
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvEntity* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->setVisible(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::setVisible");backend->setVisible(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
@@ -776,7 +777,7 @@ public:
  void createUnitEntity(CvUnit* arg0)  {
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnit* Arg0;Arg0* p0;
-   void execute(){backend->createUnitEntity(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::createUnitEntity");backend->createUnitEntity(*p0);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEntityIFaceBase::createUnitEntity");
@@ -785,7 +786,7 @@ public:
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvEntity* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->destroyEntity(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::destroyEntity");backend->destroyEntity(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
@@ -819,6 +820,7 @@ public:
   return call.result;
  }
  void PlayAnimation(CvEntity* arg0, AnimationTypes arg1, float arg2, bool arg3, int arg4, float arg5, float arg6)  {
+  if(MapUnits::turnGraphics("PlayAnimation"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvEntity* Arg0;Arg0* p0;
    typedef AnimationTypes Arg1;Arg1* p1;
@@ -827,7 +829,7 @@ public:
    typedef int Arg4;Arg4* p4;
    typedef float Arg5;Arg5* p5;
    typedef float Arg6;Arg6* p6;
-   void execute(){backend->PlayAnimation(*p0,*p1,*p2,*p3,*p4,*p5,*p6);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::PlayAnimation");backend->PlayAnimation(*p0,*p1,*p2,*p3,*p4,*p5,*p6);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
@@ -839,59 +841,65 @@ public:
   dispatch(call,"CvDLLEntityIFaceBase::PlayAnimation");
  }
  void StopAnimation(CvEntity* arg0, AnimationTypes arg1)  {
+  if(MapUnits::turnGraphics("StopAnimation"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvEntity* Arg0;Arg0* p0;
    typedef AnimationTypes Arg1;Arg1* p1;
-   void execute(){backend->StopAnimation(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::StopAnimation");backend->StopAnimation(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
   dispatch(call,"CvDLLEntityIFaceBase::StopAnimation");
  }
  void StopAnimation(CvEntity* arg0)  {
+  if(MapUnits::turnGraphics("StopAnimation"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvEntity* Arg0;Arg0* p0;
-   void execute(){backend->StopAnimation(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::StopAnimation");backend->StopAnimation(*p0);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEntityIFaceBase::StopAnimation");
  }
  void NotifyEntity(CvUnitEntity* arg0, MissionTypes arg1)  {
+  if(MapUnits::turnGraphics("NotifyEntity"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnitEntity* Arg0;Arg0* p0;
    typedef MissionTypes Arg1;Arg1* p1;
-   void execute(){backend->NotifyEntity(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::NotifyEntity");backend->NotifyEntity(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
   dispatch(call,"CvDLLEntityIFaceBase::NotifyEntity");
  }
  void MoveTo(CvUnitEntity* arg0, const CvPlot* arg1)  {
+  if(MapUnits::turnGraphics("MoveTo"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnitEntity* Arg0;Arg0* p0;
    typedef const CvPlot* Arg1;Arg1* p1;
-   void execute(){backend->MoveTo(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::MoveTo");backend->MoveTo(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
   dispatch(call,"CvDLLEntityIFaceBase::MoveTo");
  }
  void QueueMove(CvUnitEntity* arg0, const CvPlot* arg1)  {
+  if(MapUnits::turnGraphics("QueueMove"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnitEntity* Arg0;Arg0* p0;
    typedef const CvPlot* Arg1;Arg1* p1;
-   void execute(){backend->QueueMove(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::QueueMove");backend->QueueMove(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
   dispatch(call,"CvDLLEntityIFaceBase::QueueMove");
  }
  void ExecuteMove(CvUnitEntity* arg0, float arg1, bool arg2)  {
+  if(MapUnits::turnGraphics("ExecuteMove"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnitEntity* Arg0;Arg0* p0;
    typedef float Arg1;Arg1* p1;
    typedef bool Arg2;Arg2* p2;
-   void execute(){backend->ExecuteMove(*p0,*p1,*p2);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::ExecuteMove");backend->ExecuteMove(*p0,*p1,*p2);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
@@ -899,55 +907,61 @@ public:
   dispatch(call,"CvDLLEntityIFaceBase::ExecuteMove");
  }
  void SetPosition(CvUnitEntity* arg0, const CvPlot* arg1)  {
+  if(MapUnits::turnGraphics("SetPosition"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnitEntity* Arg0;Arg0* p0;
    typedef const CvPlot* Arg1;Arg1* p1;
-   void execute(){backend->SetPosition(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::SetPosition");backend->SetPosition(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
   dispatch(call,"CvDLLEntityIFaceBase::SetPosition");
  }
  void AddMission(const CvMissionDefinition* arg0)  {
+  if(MapUnits::turnGraphics("AddMission"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef const CvMissionDefinition* Arg0;Arg0* p0;
-   void execute(){backend->AddMission(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::AddMission");backend->AddMission(*p0);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEntityIFaceBase::AddMission");
  }
  void RemoveUnitFromBattle(CvUnit* arg0)  {
+  if(MapUnits::turnGraphics("RemoveUnitFromBattle"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnit* Arg0;Arg0* p0;
-   void execute(){backend->RemoveUnitFromBattle(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::RemoveUnitFromBattle");backend->RemoveUnitFromBattle(*p0);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEntityIFaceBase::RemoveUnitFromBattle");
  }
  void showPromotionGlow(CvUnitEntity* arg0, bool arg1)  {
+  if(MapUnits::turnGraphics("showPromotionGlow"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnitEntity* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->showPromotionGlow(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::showPromotionGlow");backend->showPromotionGlow(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
   dispatch(call,"CvDLLEntityIFaceBase::showPromotionGlow");
  }
  void updateEnemyGlow(CvUnitEntity* arg0)  {
-  if(onWorker()&&continuous()){struct Owned:Call{CvDLLEntityIFaceBase* backend;CvUnitEntity* entity;void execute(){backend->updateEnemyGlow(entity);}};Owned* owned=new Owned;owned->backend=backend;owned->entity=arg0;queueGlow(owned,arg0);return;}
+  if(MapUnits::turnGraphics("updateEnemyGlow"))return;
+  if(onWorker()&&continuous()){struct Owned:Call{CvDLLEntityIFaceBase* backend;CvUnitEntity* entity;void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::updateEnemyGlow");backend->updateEnemyGlow(entity);}};Owned* owned=new Owned;owned->backend=backend;owned->entity=arg0;queueGlow(owned,arg0);return;}
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnitEntity* Arg0;Arg0* p0;
-   void execute(){backend->updateEnemyGlow(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::updateEnemyGlow");backend->updateEnemyGlow(*p0);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEntityIFaceBase::updateEnemyGlow");
  }
  void updatePromotionLayers(CvUnitEntity* arg0)  {
-  if(onWorker()&&continuous()){struct Owned:Call{CvDLLEntityIFaceBase* backend;CvUnitEntity* entity;void execute(){backend->updatePromotionLayers(entity);}};Owned* owned=new Owned;owned->backend=backend;owned->entity=arg0;queuePromotionLayers(owned,arg0);return;}
+  if(MapUnits::turnGraphics("updatePromotionLayers"))return;
+  if(onWorker()&&continuous()){struct Owned:Call{CvDLLEntityIFaceBase* backend;CvUnitEntity* entity;void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::updatePromotionLayers");backend->updatePromotionLayers(entity);}};Owned* owned=new Owned;owned->backend=backend;owned->entity=arg0;queuePromotionLayers(owned,arg0);return;}
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnitEntity* Arg0;Arg0* p0;
-   void execute(){backend->updatePromotionLayers(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::updatePromotionLayers");backend->updatePromotionLayers(*p0);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLEntityIFaceBase::updatePromotionLayers");
@@ -963,10 +977,11 @@ public:
   dispatch(call,"CvDLLEntityIFaceBase::updateGraphicEra");
  }
  void SetSiegeTower(CvUnitEntity* arg0, bool arg1)  {
+  if(MapUnits::turnGraphics("SetSiegeTower"))return;
   struct Invoke : Call { CvDLLEntityIFaceBase* backend;
    typedef CvUnitEntity* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->SetSiegeTower(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLEntityIFaceBase::SetSiegeTower");backend->SetSiegeTower(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&arg1;
@@ -1186,7 +1201,7 @@ public:
    typedef int Arg2;Arg2* p2;
    typedef int Arg3;Arg3* p3;
    typedef CvPlot* Arg4;Arg4* p4;
-   void execute(){backend->init(*p0,*p1,*p2,*p3,*p4);}
+   void execute(){MapUnits::nativeGraphics("CvDLLFeatureIFaceBase::init");backend->init(*p0,*p1,*p2,*p3,*p4);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&iID;
@@ -1210,7 +1225,7 @@ public:
    typedef CvFeature * Arg0;Arg0* p0;
    typedef const char * Arg1;Arg1* p1;
    typedef bool Arg2;Arg2* p2;
-   void execute(){backend->setDummyVisibility(*p0,*p1,*p2);}
+   void execute(){MapUnits::nativeGraphics("CvDLLFeatureIFaceBase::setDummyVisibility");backend->setDummyVisibility(*p0,*p1,*p2);}
   } call;call.backend=backend;
   call.p0=&feature;
   call.p1=&dummyTag;
@@ -1222,7 +1237,7 @@ public:
    typedef CvFeature * Arg0;Arg0* p0;
    typedef const char * Arg1;Arg1* p1;
    typedef const char * Arg2;Arg2* p2;
-   void execute(){backend->addDummyModel(*p0,*p1,*p2);}
+   void execute(){MapUnits::nativeGraphics("CvDLLFeatureIFaceBase::addDummyModel");backend->addDummyModel(*p0,*p1,*p2);}
   } call;call.backend=backend;
   call.p0=&feature;
   call.p1=&dummyTag;
@@ -1234,7 +1249,7 @@ public:
    typedef CvFeature * Arg0;Arg0* p0;
    typedef const char * Arg1;Arg1* p1;
    typedef const char * Arg2;Arg2* p2;
-   void execute(){backend->setDummyTexture(*p0,*p1,*p2);}
+   void execute(){MapUnits::nativeGraphics("CvDLLFeatureIFaceBase::setDummyTexture");backend->setDummyTexture(*p0,*p1,*p2);}
   } call;call.backend=backend;
   call.p0=&feature;
   call.p1=&dummyTag;
@@ -1258,7 +1273,7 @@ public:
  void resetModel(CvFeature * feature)  {
   struct Invoke : Call { CvDLLFeatureIFaceBase* backend;
    typedef CvFeature * Arg0;Arg0* p0;
-   void execute(){backend->resetModel(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLFeatureIFaceBase::resetModel");backend->resetModel(*p0);}
   } call;call.backend=backend;
   call.p0=&feature;
   dispatch(call,"CvDLLFeatureIFaceBase::resetModel");
@@ -1267,7 +1282,7 @@ public:
   struct Invoke : Call { CvDLLFeatureIFaceBase* backend;
    typedef CvFeature* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->destroy(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLFeatureIFaceBase::destroy");backend->destroy(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&pObj;
   call.p1=&bSafeDelete;
@@ -1277,7 +1292,7 @@ public:
   struct Invoke : Call { CvDLLFeatureIFaceBase* backend;
    typedef CvFeature* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->Hide(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLFeatureIFaceBase::Hide");backend->Hide(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&pObj;
   call.p1=&bHide;
@@ -1296,7 +1311,7 @@ public:
  void updatePosition(CvFeature* pObj)  {
   struct Invoke : Call { CvDLLFeatureIFaceBase* backend;
    typedef CvFeature* Arg0;Arg0* p0;
-   void execute(){backend->updatePosition(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLFeatureIFaceBase::updatePosition");backend->updatePosition(*p0);}
   } call;call.backend=backend;
   call.p0=&pObj;
   dispatch(call,"CvDLLFeatureIFaceBase::updatePosition");
@@ -2962,7 +2977,7 @@ public:
    typedef int Arg2;Arg2* p2;
    typedef int Arg3;Arg3* p3;
    typedef CvPlot* Arg4;Arg4* p4;
-   void execute(){backend->init(*p0,*p1,*p2,*p3,*p4);}
+   void execute(){MapUnits::nativeGraphics("CvDLLRiverIFaceBase::init");backend->init(*p0,*p1,*p2,*p3,*p4);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&iID;
@@ -2975,7 +2990,7 @@ public:
   struct Invoke : Call { CvDLLRiverIFaceBase* backend;
    typedef CvRiver* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->destroy(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLRiverIFaceBase::destroy");backend->destroy(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&pObj;
   call.p1=&bSafeDelete;
@@ -2985,7 +3000,7 @@ public:
   struct Invoke : Call { CvDLLRiverIFaceBase* backend;
    typedef CvRiver* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->Hide(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLRiverIFaceBase::Hide");backend->Hide(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&pObj;
   call.p1=&bHide;
@@ -3004,7 +3019,7 @@ public:
  void updatePosition(CvRiver* pObj)  {
   struct Invoke : Call { CvDLLRiverIFaceBase* backend;
    typedef CvRiver* Arg0;Arg0* p0;
-   void execute(){backend->updatePosition(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLRiverIFaceBase::updatePosition");backend->updatePosition(*p0);}
   } call;call.backend=backend;
   call.p0=&pObj;
   dispatch(call,"CvDLLRiverIFaceBase::updatePosition");
@@ -3029,7 +3044,7 @@ public:
    typedef int Arg2;Arg2* p2;
    typedef int Arg3;Arg3* p3;
    typedef CvPlot* Arg4;Arg4* p4;
-   void execute(){backend->init(*p0,*p1,*p2,*p3,*p4);}
+   void execute(){MapUnits::nativeGraphics("CvDLLRouteIFaceBase::init");backend->init(*p0,*p1,*p2,*p3,*p4);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&iID;
@@ -3052,7 +3067,7 @@ public:
   struct Invoke : Call { CvDLLRouteIFaceBase* backend;
    typedef CvRoute* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->destroy(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLRouteIFaceBase::destroy");backend->destroy(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&pObj;
   call.p1=&bSafeDelete;
@@ -3062,7 +3077,7 @@ public:
   struct Invoke : Call { CvDLLRouteIFaceBase* backend;
    typedef CvRoute* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->Hide(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLRouteIFaceBase::Hide");backend->Hide(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&pObj;
   call.p1=&bHide;
@@ -3081,7 +3096,7 @@ public:
  void updatePosition(CvRoute* pObj)  {
   struct Invoke : Call { CvDLLRouteIFaceBase* backend;
    typedef CvRoute* Arg0;Arg0* p0;
-   void execute(){backend->updatePosition(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLRouteIFaceBase::updatePosition");backend->updatePosition(*p0);}
   } call;call.backend=backend;
   call.p0=&pObj;
   dispatch(call,"CvDLLRouteIFaceBase::updatePosition");
@@ -3099,7 +3114,7 @@ public:
  void updateGraphicEra(CvRoute * pObj)  {
   struct Invoke : Call { CvDLLRouteIFaceBase* backend;
    typedef CvRoute * Arg0;Arg0* p0;
-   void execute(){backend->updateGraphicEra(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLRouteIFaceBase::updateGraphicEra");backend->updateGraphicEra(*p0);}
   } call;call.backend=backend;
   call.p0=&pObj;
   dispatch(call,"CvDLLRouteIFaceBase::updateGraphicEra");
@@ -3116,7 +3131,7 @@ public:
    typedef int Arg2;Arg2* p2;
    typedef int Arg3;Arg3* p3;
    typedef CvPlot* Arg4;Arg4* p4;
-   void execute(){backend->init(*p0,*p1,*p2,*p3,*p4);}
+   void execute(){MapUnits::nativeGraphics("CvDLLSymbolIFaceBase::init");backend->init(*p0,*p1,*p2,*p3,*p4);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&iID;
@@ -3137,7 +3152,7 @@ public:
   struct Invoke : Call { CvDLLSymbolIFaceBase* backend;
    typedef CvSymbol* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->destroy(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLSymbolIFaceBase::destroy");backend->destroy(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&bSafeDelete;
@@ -3147,7 +3162,7 @@ public:
   struct Invoke : Call { CvDLLSymbolIFaceBase* backend;
    typedef CvSymbol* Arg0;Arg0* p0;
    typedef float Arg1;Arg1* p1;
-   void execute(){backend->setAlpha(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLSymbolIFaceBase::setAlpha");backend->setAlpha(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&fAlpha;
@@ -3157,7 +3172,7 @@ public:
   struct Invoke : Call { CvDLLSymbolIFaceBase* backend;
    typedef CvSymbol* Arg0;Arg0* p0;
    typedef float Arg1;Arg1* p1;
-   void execute(){backend->setScale(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLSymbolIFaceBase::setScale");backend->setScale(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&fScale;
@@ -3167,7 +3182,7 @@ public:
   struct Invoke : Call { CvDLLSymbolIFaceBase* backend;
    typedef CvSymbol* Arg0;Arg0* p0;
    typedef bool Arg1;Arg1* p1;
-   void execute(){backend->Hide(*p0,*p1);}
+   void execute(){MapUnits::nativeGraphics("CvDLLSymbolIFaceBase::Hide");backend->Hide(*p0,*p1);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&bHide;
@@ -3186,7 +3201,7 @@ public:
  void updatePosition(CvSymbol* arg0)  {
   struct Invoke : Call { CvDLLSymbolIFaceBase* backend;
    typedef CvSymbol* Arg0;Arg0* p0;
-   void execute(){backend->updatePosition(*p0);}
+   void execute(){MapUnits::nativeGraphics("CvDLLSymbolIFaceBase::updatePosition");backend->updatePosition(*p0);}
   } call;call.backend=backend;
   call.p0=&arg0;
   dispatch(call,"CvDLLSymbolIFaceBase::updatePosition");
@@ -3216,7 +3231,7 @@ public:
    typedef CvSymbol * Arg0;Arg0* p0;
    typedef int Arg1;Arg1* p1;
    typedef int Arg2;Arg2* p2;
-   void execute(){backend->setTypeYield(*p0,*p1,*p2);}
+   void execute(){MapUnits::nativeGraphics("CvDLLSymbolIFaceBase::setTypeYield");backend->setTypeYield(*p0,*p1,*p2);}
   } call;call.backend=backend;
   call.p0=&arg0;
   call.p1=&iType;

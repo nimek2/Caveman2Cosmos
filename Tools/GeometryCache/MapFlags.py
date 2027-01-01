@@ -44,6 +44,76 @@ def resize(image, size):
     return Image.merge('RGBA', tuple(c.resize(size, Image.Resampling.LANCZOS) for c in image.split()))
 
 
+def medallions(assets):
+    """Read the same coin model and movement clips as BtS updateUnitInfo."""
+    import xml.etree.ElementTree as ET
+    from MapModels import field
+    misc = ET.fromstring(assets.read('XML/Art/CIV4ArtDefines_Misc.xml'))
+    info = misc.find(".//{*}MiscArtInfo[{*}Type='ART_UNITGROUP_COIN']")
+    path = key(field(info, 'NIF'))
+    kfm = key(field(info, 'KFM'))
+    root = read(assets, path)
+    scale = float(field(info, 'fScale'))
+    clips = animations(assets.read(kfm))
+
+    # The visibility and V offset are constant for each KFM state. The
+    # movement tracks use the same four offsets on all seven medallions.
+    def track(event):
+        clip = read(assets, str(PurePosixPath(kfm).parent/clips[event][0]))
+        for link in clip.controlled_blocks:
+            if isinstance(link.interpolator, N.NiFloatInterpolator):
+                name = link.string_palette.palette.palette[link.variable_1_offset:].split(b'\0')[0]
+                if name.endswith(b'TT_TRANSLATE_V'):
+                    values = {round(k.value, 6) for k in link.interpolator.data.data.keys}
+                    if len(values) == 1:
+                        return values.pop()
+        raise ValueError('Missing coin UV track %d' % event)
+
+    # State 0 = waiting/other team, 1 = full, 2 = partial, 3 = exhausted.
+    rows = {tuple(track(10*i+s) for s in (3, 1, 4, 2)) for i in range(1, 8)}
+    if len(rows) != 1:
+        raise ValueError('Inconsistent medallion UV tracks')
+    parts = {}
+    for shape in root.tree():
+        if not isinstance(shape, N.NiTriBasedGeom) or shape.flags & 1:
+            continue
+        node = root.find_chain(shape)[-2].name
+        index = 8 if node == b'UpgradeMedallion' else int(node.split(b'_')[-1])
+        source = next(p.base_texture.source.file_name for p in shape.properties
+                      if isinstance(p, N.NiTexturingProperty) and p.has_base_texture)
+        parts[index] = shape, str(PurePosixPath(path).parent/source.decode('latin1'))
+
+    def texture(i):
+        return Image.open(io.BytesIO(assets.read(parts[i][1]))).convert('RGBA')
+
+    coins, badge = texture(1), texture(8)
+    w, h = coins.width + badge.width, max(coins.height, badge.height)
+    atlas = Image.new('RGBA', (w, h))
+    atlas.paste(coins, (0, 0))
+    atlas.paste(badge, (coins.width, 0))
+    poses = np.zeros((512, 4), dtype='<f2')
+    vb, ib = [], []
+    for index in range(1, 9):
+        shape = parts[index][0]
+        transform = shape.get_transform(root)
+        image, x = (badge, coins.width) if index == 8 else (coins, 0)
+        start = len(vb)
+        for vertex, uv in zip(shape.data.vertices, shape.data.uv_sets[0]):
+            poses[len(vb), :3] = np.array((vertex * transform).as_list()) * scale
+            vb.append(((len(vb)+.5)/512, (x + uv.u*image.width)/w, uv.v*image.height/h, -index))
+        for tri in shape.data.get_triangles():
+            ib.extend(start+i for i in tri)
+    billboard = next(n for n in root.find_chain(parts[1][0]) if isinstance(n, N.NiBillboardNode))
+    x, y = billboard.get_transform(root).as_list()[3][:2]
+    thresholds = [next(p.threshold for p in parts[i][0].properties if isinstance(p, N.NiAlphaProperty))
+                  for i in (1, 8)]
+    header = struct.pack('<4sII8f', b'MED1', len(vb), len(ib), *(v*coins.height/h for v in rows.pop()),
+                         x*scale, y*scale, *(t/255 for t in thresholds))
+    # Preserve the original alpha and avoid a second block compression.
+    return (header + poses.tobytes() + np.asarray(vb, dtype='<f4').tobytes() +
+            np.asarray(ib, dtype='<u2').tobytes() + struct.pack('<4I', w, h, 1, 21) + atlas.tobytes('raw', 'BGRA'))
+
+
 def compile_flags(bts, mod, output):
     assets = Assets(bts, mod)
     art = mod/'XML/Art'
@@ -101,18 +171,10 @@ def compile_flags(bts, mod, output):
                 vb.append(((len(vb)+.5)/512, uv.u, uv.v, cell))
             for tri in shape.data.get_triangles():
                 ib.extend(start+i for i in tri)
-        top = poses[:, first:len(vb), 2].max()
-        # The stack medallions share the same instance and draw as the pole.
-        for dot in range(7):
-            start = len(vb)
-            for x, y in ((0, 0), (1, 0), (1, 1), (0, 1)):
-                poses[:, len(vb), :3] = (dot*13-26+x*11, -3, top-6+(1-y)*11)
-                vb.append(((len(vb)+.5)/512, x, y, -1-dot))
-            ib.extend(start+i for i in (0, 1, 2, 2, 3, 0))
         ranges.append((index, (len(ib)-index)//3, 1/(clip.stop_time-clip.start_time)))
         print('MapFlags', tag, len(vb)-first, 'vertices', ranges[-1][1], 'triangles')
     with output.open('wb') as f:
-        f.write(struct.pack('<4sIII', b'FLG1', len(decals), len(vb), len(ib)))
+        f.write(struct.pack('<4sIII', b'FLG2', len(decals), len(vb), len(ib)))
         for record in ranges:
             f.write(struct.pack('<IIf', *record))
         for name in decals:

@@ -32,6 +32,11 @@ def publish(path, data):
 
 
 def serve(assets, root, once):
+    try:
+        from MapFlags import medallions
+        publish(root/'medallions.rng', medallions(assets))
+    except Exception as exc:
+        print('Unit medallions unavailable:', exc, file=sys.stderr, flush=True)
     # Per-session failures do not poison the next attempt after art changes.
     failed = set()
     # .evt and .sie omitted reaction, fade or secondary sound keys. Re-read

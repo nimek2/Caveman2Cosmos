@@ -160,7 +160,7 @@ void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
     if (drawUnits && (drawn || !Grid::active))
         d->units.render(device,clip,d->surface);
     if (drawFlags && (drawn || d->flags.view.nativeGround))
-        d->flags.render(device,clip,d->surface);
+        d->flags.render(device,clip,d->surface,d->units.requests.root);
     saved->Apply();
     saved->Release();
 }
@@ -352,7 +352,7 @@ extern "C" __declspec(dllexport) bool __cdecl C2CHudFlag1(
     Device* d=surfaceDevice;
     if (!d || !unitRenderer) return false;
     Guard guard(d->cs);
-    if (!d->flags.atlas) d->flags.view.nativeGround=!LandscapeCache::Grid::active || !d->surface.texture;
+    if (!d->flags.flagArt.atlas) d->flags.view.nativeGround=!LandscapeCache::Grid::active || !d->surface.texture;
     return d->flags.selectHud(d->actual,d->terrain.lost || d->terrain.disabled ? nullptr : style,x,y,w,h);
 }
 

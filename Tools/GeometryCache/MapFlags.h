@@ -11,6 +11,26 @@
 // The simulation never passes a plot or an entity to D3D. Keep a dense
 // stream for each era, so a move changes at most two slots per endpoint.
 struct MapFlags {
+    // BtS evaluates CIV4DetailManager's FLAG_SCALE once per camera change.
+    // Verify the named fader lookup, both call destinations, the stored
+    // result and the flag entity's accessor before reading that result.
+    static const float* cameraScale() {
+        using namespace LandscapeCache;
+        const BYTE* image=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+        const char* name=reinterpret_cast<const char*>(0xc97c04);
+        const float* value=reinterpret_cast<const float*>(0xbe25d8);
+        if (!imageRange(image,name,sizeof("FLAG_SCALE"),dataRead) ||
+            memcmp(name,"FLAG_SCALE",sizeof("FLAG_SCALE")) ||
+            !imageRange(image,value,sizeof(float),dataWrite) ||
+            !matchesCode(image,0x447db2,"\xbf\x04\x7c\xc9\x00\xe8\x64\xcf\xfc\xff\x8d\x4c\x24\x28\x51\x8b\xc6"
+                "\xc7\x44\x24\x50\x01\x00\x00\x00\xe8\x50\x0f\x00\x00\xd9\x5c\x24\x08") ||
+            !matchesCode(image,0x414d20,"\x64\xa1\x00\x00\x00\x00\x6a\xff\x68\x79\xb3\xa1\x00") ||
+            !matchesCode(image,0x448d20,"\x51\x53\x56\x8b\xf0\x8b\x06\x83\xf8\x04\x74\x14") ||
+            !matchesCode(image,0x447de6,"\x8b\x4c\x24\x08\x8b\x54\x24\x04\x89\x0d\xd8\x25\xbe\x00") ||
+            !matchesCode(image,0x602d50,"\xd9\x05\xd8\x25\xbe\x00\xc3")) return nullptr;
+        return value;
+    }
+    const float* scale=nullptr;
     struct Style {
         const wchar_t* decal;
         DWORD primary,secondary;
@@ -71,21 +91,54 @@ struct MapFlags {
     UINT hudEra=0;
     std::unordered_map<UINT,Slot> slots;
     std::unordered_map<std::string,UINT> decals;
-    IDirect3DVertexBuffer9* vertices=nullptr;
-    IDirect3DIndexBuffer9* indices=nullptr;
+    struct Art {
+        IDirect3DVertexBuffer9* vertices=nullptr;
+        IDirect3DIndexBuffer9* indices=nullptr;
+        IDirect3DTexture9 *atlas=nullptr,*poses=nullptr;
+        UINT count=0,faces=0;
+
+        void lost() {
+            MapModels::release(vertices); MapModels::release(indices);
+            MapModels::release(atlas); MapModels::release(poses);
+        }
+        bool load(IDirect3DDevice9* d,MapModels::File& file,UINT v,UINT i,UINT rows) {
+            count=v;
+            faces=i/3;
+            return SUCCEEDED(d->CreateVertexBuffer(16*v,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vertices,nullptr)) &&
+                SUCCEEDED(d->CreateIndexBuffer(2*i,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&indices,nullptr)) &&
+                MapModels::ObjectArt::palette(d,file,rows,poses,512) &&
+                file.upload(vertices,16*v) && file.upload(indices,2*i) && file.texture(d,&atlas);
+        }
+        bool bind(IDirect3DDevice9* d) const {
+            return SUCCEEDED(d->SetTexture(D3DVERTEXTEXTURESAMPLER1,poses)) &&
+                SUCCEEDED(d->SetTexture(1,atlas)) && SUCCEEDED(d->SetStreamSource(0,vertices,0,16)) &&
+                SUCCEEDED(d->SetIndices(indices));
+        }
+    } flagArt,coins;
+    float coinParams[8]={};
+    ULONGLONG nextCoinCheck=0;
+    void loadCoins(IDirect3DDevice9* d,const std::wstring& root) {
+        if (coins.atlas || root.empty() || GetTickCount64()<nextCoinCheck) return;
+        // The x64 worker can start after the device.
+        nextCoinCheck=GetTickCount64()+2000;
+        MapModels::File file;
+        file.h=CreateFileW((root+L"medallions.rng").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+                           nullptr,OPEN_EXISTING,0,nullptr);
+        struct { char magic[4]; UINT v,i; } h;
+        if (file.h==INVALID_HANDLE_VALUE || !file.read(&h,sizeof(h)) || memcmp(h.magic,"MED1",4) ||
+            !h.v || h.v>512 || !h.i || h.i>8192 || h.i%3 || !file.read(coinParams,sizeof(coinParams))) return;
+        if (!coins.load(d,file,h.v,h.i,1)) coins.lost();
+    }
     IDirect3DVertexDeclaration9* decl=nullptr;
-    IDirect3DTexture9 *atlas=nullptr,*poses=nullptr;
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
-    UINT count=0;
     bool visible=false,failed=false;
 
     void lost() {
         hud.lost();
         MapModels::release(hudVS); MapModels::release(hudPS);
         for (Group& g:groups) g.lost();
-        MapModels::release(vertices); MapModels::release(indices);
-        MapModels::release(atlas); MapModels::release(poses);
+        flagArt.lost(); coins.lost(); nextCoinCheck=0;
         MapModels::release(decl); MapModels::release(vs); MapModels::release(ps);
         failed=false;
     }
@@ -101,18 +154,21 @@ struct MapFlags {
         struct { UINT magic,n,v,i; } h;
         D3DCAPS9 caps;
         if (!file.open(L"C2CMapFlags.bin") || !file.read(&h,sizeof(h)) ||
-            h.magic!=0x31474c46 || !h.n || h.n>240 || !h.v || h.v>512 || !h.i || h.i>8192 ||
+            (h.magic!=0x31474c46 && h.magic!=0x32474c46) || !h.n || h.n>240 || !h.v || h.v>512 || !h.i || h.i>8192 ||
             !file.read(meshes,sizeof(meshes)) || FAILED(d->GetDeviceCaps(&caps)) ||
             !MapHeights::supported(d,caps,D3DFMT_A16B16G16R16F)) return false;
-        for (const Mesh& m:meshes)
-            if (!m.faces || m.start>=h.i || m.faces>(h.i-m.start)/3 || !(m.rate>0 && m.rate<100)) return false;
+        for (Mesh& m:meshes) {
+            // Older FLG1 streams ended each era with seven generated quads.
+            const UINT tail=h.magic==0x31474c46 ? 14 : 0;
+            if (m.faces<=tail || m.start>=h.i || m.faces>(h.i-m.start)/3 || !(m.rate>0 && m.rate<100)) return false;
+            m.faces-=tail;
+        }
         decals.clear();
         for (UINT i=0;i<h.n;++i) {
             char name[160];
             if (!file.read(name,sizeof(name)) || name[159]) return false;
             decals[name]=16+i;
         }
-        count=h.v;
         const D3DVERTEXELEMENT9 elements[]={
             {0,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_POSITION,0},
             {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,0},
@@ -122,14 +178,11 @@ struct MapFlags {
         return SUCCEEDED(d->CreateVertexDeclaration(elements,&decl)) &&
             SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(view.nativeGround ? flagsNativeVS : flagsVS),&vs)) &&
             SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(view.nativeGround ? flagsNativePS : flagsPS),&ps)) &&
-            SUCCEEDED(d->CreateVertexBuffer(16*h.v,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vertices,nullptr)) &&
-            SUCCEEDED(d->CreateIndexBuffer(2*h.i,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&indices,nullptr)) &&
-            MapModels::ObjectArt::palette(d,file,64,poses,512) &&
-            file.upload(vertices,16*h.v) && file.upload(indices,2*h.i) && file.texture(d,&atlas);
+            flagArt.load(d,file,h.v,h.i,64);
     }
     bool ready(IDirect3DDevice9* d) {
         if (failed) return false;
-        if (atlas || load(d)) return true;
+        if (flagArt.atlas || load(d)) return true;
         lost(); failed=true;
         return false;
     }
@@ -191,7 +244,9 @@ struct MapFlags {
             if (y<0) { clear(); return true; }
             if (!y) {
                 if (!setup || setup->w<=0 || setup->h<=0 || !(setup->scale>0)) return false;
-                if (atlas && view.nativeGround!=setup->nativeGround) lost();
+                scale=cameraScale();
+                if (!scale) return false;
+                if (flagArt.atlas && view.nativeGround!=setup->nativeGround) lost();
                 view=*setup;
                 return ready(d);
             }
@@ -238,27 +293,22 @@ struct MapFlags {
         const float focal=sqrtf(w*w+h*h)/tanf(22.5f*.017453293f);
         v.Height=(std::min)(v.Height,screen.Height-v.Y);
         const float phase[]={float(fmod((GetTickCount()-hudStart)*.001*m.rate,1.)),focal/w,focal/h,h/v.Height};
-        // FLG1 has seven two-triangle stack indicators after each era's NIF.
-        if (m.faces<=14 || FAILED(d->SetViewport(&v)) ||
+        if (!flagArt.bind(d) || FAILED(d->SetViewport(&v)) ||
             FAILED(d->Clear(0,nullptr,D3DCLEAR_ZBUFFER,0,1.f,0))) return;
         d->SetVertexDeclaration(decl);
         d->SetVertexShader(hudVS);
         d->SetPixelShader(hudPS);
         d->SetVertexShaderConstantF(10,phase,1);
-        d->SetTexture(D3DVERTEXTEXTURESAMPLER1,poses);
-        d->SetTexture(1,atlas);
-        d->SetStreamSource(0,vertices,0,16);
-        d->SetIndices(indices);
         d->SetStreamSource(1,hud.vb,0,sizeof(Instance));
         d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|1);
         d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1);
-        d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,count,m.start,m.faces-14);
+        d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,flagArt.count,m.start,m.faces);
         d->SetStreamSourceFreq(0,1);
         d->SetStreamSourceFreq(1,1);
     }
 
     bool pending() const { return visible && !slots.empty(); }
-    void render(IDirect3DDevice9* d,const float* clip,const MapSurface& surface) {
+    void render(IDirect3DDevice9* d,const float* clip,const MapSurface& surface,const std::wstring& root) {
         if (!pending() || !ready(d)) return;
         const MapHeights& field=surface.field;
         if (!view.nativeGround && (!surface.texture || !field.valid(view.w,view.h))) return;
@@ -266,11 +316,11 @@ struct MapFlags {
         const float inv[]={field.tw ? 1.f/field.tw : 0,field.th ? 1.f/field.th : 0,
                            view.wrap&1?1.f:0.f,view.wrap&2?1.f:0.f};
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;
+        loadCoins(d,root);
         if (FAILED(d->SetVertexDeclaration(decl)) || FAILED(d->SetVertexShader(vs)) || FAILED(d->SetPixelShader(ps)) ||
             FAILED(d->SetVertexShaderConstantF(0,clip,4)) || FAILED(d->SetVertexShaderConstantF(7,grid,1)) ||
             FAILED(d->SetVertexShaderConstantF(8,inv,1)) || FAILED(d->SetTexture(z,field.terrain)) ||
-            FAILED(d->SetTexture(z+1,poses)) || FAILED(d->SetTexture(0,surface.texture)) || FAILED(d->SetTexture(1,atlas)) ||
-            FAILED(d->SetStreamSource(0,vertices,0,16)) || FAILED(d->SetIndices(indices)) ||
+            FAILED(d->SetTexture(0,surface.texture)) || !flagArt.bind(d) ||
             FAILED(d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1))) return;
         for (DWORD s:{DWORD(0),DWORD(1),z,z+1}) {
             DWORD filter=s==1?D3DTEXF_LINEAR:D3DTEXF_POINT;
@@ -293,11 +343,25 @@ struct MapFlags {
             Group& g=groups[i];
             if (g.data.empty() || !g.upload(d)) continue;
             const Mesh& m=meshes[i];
-            const float phase[]={float(fmod(now*.001*m.rate,1.)),0,0,0};
+            const float phase[]={float(fmod(now*.001*m.rate,1.)),*scale,0,0};
             if (FAILED(d->SetVertexShaderConstantF(10,phase,1)) ||
                 FAILED(d->SetStreamSource(1,g.vb,0,sizeof(Instance))) ||
                 FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(g.data.size()))) ||
-                FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,count,m.start,m.faces))) return;
+                FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,flagArt.count,m.start,m.faces))) return;
+        }
+        // The coin NIF shares the flag instances and pitch. Its KF tracks
+        // change the UVs, so only a single row of static positions is needed.
+        if (!coins.atlas || !coins.bind(d)) return;
+        d->SetVertexShaderConstantF(11,coinParams,2);
+        d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
+        d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
+        d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
+        d->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD);
+        for (Group& g:groups) {
+            if (g.data.empty() || !g.vb || g.first<g.end) continue;
+            if (FAILED(d->SetStreamSource(1,g.vb,0,sizeof(Instance))) ||
+                FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(g.data.size()))) ||
+                FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,coins.count,0,coins.faces))) return;
         }
     }
 };

@@ -128,6 +128,8 @@ Restart the updated helper before playing with the updated game DLL and bridge. 
 
 Build with `--bts` and install `C2CMapFlags.bin` alongside `d3d9.dll`. Regenerate the pack after changing the era flag art, idle clips or civilization decals. It contains the three NIF meshes, 64 samples per KF cycle and a texture atlas. Decal alpha controls the second player colour.
 
+The unit worker reads `ART_UNITGROUP_COIN` from the installed XML and writes `medallions.rng` in the unit cache. It contains the original `medallions.nif` geometry, the leader badge, movement UV tracks and both textures. Restart the updated worker to use existing FLG1 packs without rebuilding the map catalogue. The renderer skips the old generated dots. The flag beside the minimap shares the flag pack and excludes stack indicators.
+
 The mod publishes the visible owner, colours and up to seven movement medallions for changed plots. Each era uses one instance stream. The vertex shader interpolates the two neighbouring poses, aligns the pole with the camera and samples the FastGPU terrain height field. With native terrain, the game supplies a height for each changed stack and the flag pass uses the world camera directly. The globe and bare map hide the pass. Without a compatible bridge or pack the game keeps native flags. A missing custom decal falls back for that plot alone.
 
 ## AMR water and shorelines

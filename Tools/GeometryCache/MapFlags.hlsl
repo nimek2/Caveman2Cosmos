@@ -10,6 +10,8 @@ struct Output {
 #include "MapHeight.hlsl"
 sampler2D poses : register(s1);
 float4 phase : register(c10);
+float4 coinRows : register(c11);
+float4 coinPivot : register(c12);
 
 Output main(float4 vertex:POSITION,float4 flag:TEXCOORD0,float4 a:COLOR0,float4 b:COLOR1,float height:TEXCOORD1) {
     Output o;
@@ -32,28 +34,39 @@ Output main(float4 vertex:POSITION,float4 flag:TEXCOORD0,float4 a:COLOR0,float4 
                   /(r.x*u.y-r.y*u.x);
     float2 tile=flag.xy;
     tile+=floor((center/grid.z-tile)/grid.xy+1)*grid.xy*layout.zw;
-    float2 right=normalize(r);
-    float2 back=float2(-right.y,right.x);
+    // Project the centre ray back to the eye for upright NiBillboardNodes.
+    float3 ray=cross(clipMatrix[0].xyz,clipMatrix[1].xyz);
+    float2 eye=center-ray.xy*((dot(clipMatrix[3].xy,center)+clipMatrix[3].w)/dot(clipMatrix[3].xyz,ray));
     float marks=frac(flag.w/64)*64;
     bool offset=marks>=32;
     marks-=offset ? 32 : 0;
     bool white=marks>=16;
     marks-=white ? 16 : 0;
-    // FLAG_OFFSET_X and FLAG_OFFSET2_X are fractions of half a plot.
-    tile+=offset ? -.4*right-.015*back : -.3335*right;
+    // BtS offsets the flag on the world axes before facing the billboard.
+    tile+=offset ? float2(-.4,-.015) : float2(-.3335,0);
     float2 xy=(tile-.5*grid.xy)*grid.z;
 #ifdef NATIVE_GROUND
     float z=height;
 #else
     float z=max(grid.w,ground(tile));
 #endif
-    float depth=dot(clipMatrix[3],float4(xy,z,1));
-    float scale=lerp(.6,1,saturate((depth-666)/2334));
-    if (vertex.w<0 && -vertex.w>marks) scale=0;
+    float scale=phase.y;
+    bool leader=marks>=8;
+    marks-=leader ? 8 : 0;
+    if (vertex.w < -7 ? !leader : -vertex.w>marks) scale=0;
+    float2 pivot=vertex.w<0 ? coinPivot.xy : 0;
+    xy+=scale*pivot;
+    float2 dir=xy-eye;
+    float2 right=normalize(float2(dir.y,-dir.x));
+    float2 back=float2(-right.y,right.x);
+    p.xy-=pivot;
     xy+=scale*(right*p.x+back*p.y);
     o.pos=mul(clipMatrix,float4(xy,z+scale*p.z,1));
-    float state=floor(frac(floor(flag.w/64)*exp2(2*min(vertex.w,-1)))*4);
-    o.info=float4(flag.xy/grid.xy,white ? 1 : 0,state);
+    if (vertex.w<0 && vertex.w>=-7) {
+        float state=floor(frac(floor(flag.w/64)*exp2(2*vertex.w))*4);
+        vertex.z+=state<1 ? coinRows.x : state<2 ? coinRows.y : state<3 ? coinRows.z : coinRows.w;
+    }
+    o.info=float4(flag.xy/grid.xy,white ? 1 : 0,vertex.w < -7 ? coinPivot.w : coinPivot.z);
 #endif
     o.tex=float4(vertex.yz,vertex.w,flag.z);
     o.primary=a;
@@ -76,13 +89,13 @@ float4 main(Output i):COLOR {
 #endif
     float2 uv=i.tex.xy;
     float part=i.tex.z;
+#ifndef HUD_FLAG
     if (part<0) {
-        float2 d=uv-.5;
-        clip(.24-dot(d,d));
-        float3 color=i.info.w<.5 ? 1 : i.info.w<1.5 ? float3(.35,1,0) :
-                     i.info.w<2.5 ? float3(1,.8,0) : float3(1,.15,.1);
-        return float4(color*(1-.32*length(d*2)),1);
+        float4 coin=tex2D(atlas,uv);
+        clip(coin.a-i.info.w);
+        return coin;
     }
+#endif
     float4 base=tex2D(atlas,cell(part,uv));
 #ifdef HUD_FLAG
     // Fixed-size widget. Generated atlas mips blur small single-level decals.

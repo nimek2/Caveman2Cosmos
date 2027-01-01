@@ -181,19 +181,27 @@ namespace MapFlags
             remove(p);
             return false;
         }
-        // Seven medallions. Bits 0..2 hold the count, 4..5 are reserved
-        // for white/offset in the bridge, followed by two bits per unit.
-        const TeamTypes team = GC.getGame().getActiveTeam();
+        // BtS uses the plot-list order, including cargo after its transport.
+        // Bits 0..2 count coins, 3 selects the leader badge, 4..5 are
+        // white/offset, then two bits per movement state, selected or not.
+        const CvGame& game = GC.getGame();
+        const TeamTypes team = game.getActiveTeam();
+        static std::vector<CvUnit*> units;
+        game.getPlotUnits(&p, units);
         int count = 0;
-        foreach_(const CvUnit* u, p.units())
+        foreach_(const CvUnit* u, units)
         {
-            if (u->isInvisible(team, true)) continue;
-            if (u->getOwner() == viewer && u->IsSelected())
+            if (u->getLeaderUnitType() != NO_UNIT) a.count |= 8;
+            if (count < 7)
             {
-                const int state = !u->canMove() ? 3 : u->hasMoved() ? 2 : 1;
-                a.count |= state << (6+count*2);
+                if (u->getTeam() == team && !u->isWaiting())
+                {
+                    const int state = !u->canMove() ? 3 : u->hasMoved() ? 2 : 1;
+                    a.count |= state << (6 + count*2);
+                }
+                ++count;
             }
-            if (++count == 7) break;
+            if (count == 7 && (a.count & 8)) break;
         }
         a.count |= count;
         // Native terrain has no GPU height atlas. Sample once per changed stack.

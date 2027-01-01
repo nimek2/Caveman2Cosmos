@@ -347,6 +347,15 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapBattle1(const UnitMotion::Du
     return C2CMapBattle2(plan,nullptr);
 }
 
+extern "C" __declspec(dllexport) bool __cdecl C2CHudFlag1(
+    const MapFlags::Style* style,int x,int y,int w,int h) {
+    Device* d=surfaceDevice;
+    if (!d || !unitRenderer) return false;
+    Guard guard(d->cs);
+    if (!d->flags.atlas) d->flags.view.nativeGround=!LandscapeCache::Grid::active || !d->surface.texture;
+    return d->flags.selectHud(d->actual,d->terrain.lost || d->terrain.disabled ? nullptr : style,x,y,w,h);
+}
+
 extern "C" __declspec(dllexport) bool __cdecl C2CMapFlags1(
     int x,int y,const MapFlags::Style* main,const MapFlags::Style* offset,MapFlags::View* setup) {
     Device* d=surfaceDevice;

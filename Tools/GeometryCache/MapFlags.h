@@ -2,6 +2,8 @@
 #include <unordered_map>
 #include <string>
 #include "flagsVS.h"
+#include "flagsHudVS.h"
+#include "flagsHudPS.h"
 #include "flagsPS.h"
 #include "flagsNativeVS.h"
 #include "flagsNativePS.h"
@@ -61,7 +63,12 @@ struct MapFlags {
             first=~0u; end=0;
             return true;
         }
-    } groups[3];
+    } groups[3],hud;
+    D3DVIEWPORT9 hudView={};
+    IDirect3DVertexShader9* hudVS=nullptr;
+    IDirect3DPixelShader9* hudPS=nullptr;
+    DWORD hudStart=0;
+    UINT hudEra=0;
     std::unordered_map<UINT,Slot> slots;
     std::unordered_map<std::string,UINT> decals;
     IDirect3DVertexBuffer9* vertices=nullptr;
@@ -74,6 +81,8 @@ struct MapFlags {
     bool visible=false,failed=false;
 
     void lost() {
+        hud.lost();
+        MapModels::release(hudVS); MapModels::release(hudPS);
         for (Group& g:groups) g.lost();
         MapModels::release(vertices); MapModels::release(indices);
         MapModels::release(atlas); MapModels::release(poses);
@@ -84,6 +93,7 @@ struct MapFlags {
         lost();
         for (Group& g:groups) g=Group();
         slots.clear(); decals.clear();
+        hudView={};
         visible=false;
     }
     bool load(IDirect3DDevice9* d) {
@@ -137,20 +147,26 @@ struct MapFlags {
         g.ids.pop_back(); g.data.pop_back();
         slots.erase(it);
     }
-    bool put(UINT id,int x,int y,const Style* style) {
-        if (!style) { erase(id); return true; }
-        if (unsigned(style->era)>=3 || !style->decal) return false;
+    bool lookup(const Style& style,UINT& cell) const {
+        if (unsigned(style.era)>=3 || !style.decal) return false;
         char path[160];
         unsigned n=0;
-        for (const wchar_t* p=style->decal;*p;++p) {
+        for (const wchar_t* p=style.decal;*p;++p) {
             if (n==159 || *p>127) return false;
             path[n++]=*p=='\\' ? '/' : char(*p>='A' && *p<='Z' ? *p+32 : *p);
         }
         path[n]=0;
         auto tex=decals.find(path);
         if (tex==decals.end()) return false;
+        cell=tex->second;
+        return true;
+    }
+    bool put(UINT id,int x,int y,const Style* style) {
+        if (!style) { erase(id); return true; }
+        UINT cell;
+        if (!lookup(*style,cell)) return false;
         UINT era=style->era;
-        const Instance value={x+.5f,y+.5f,float(tex->second),float(style->count+16*style->white+32*(id&1)),
+        const Instance value={x+.5f,y+.5f,float(cell),float(style->count+16*style->white+32*(id&1)),
                               style->primary,style->secondary,style->height};
         Group& g=groups[era];
         auto it=slots.find(id);
@@ -175,6 +191,7 @@ struct MapFlags {
             if (y<0) { clear(); return true; }
             if (!y) {
                 if (!setup || setup->w<=0 || setup->h<=0 || !(setup->scale>0)) return false;
+                if (atlas && view.nativeGround!=setup->nativeGround) lost();
                 view=*setup;
                 return ready(d);
             }
@@ -188,6 +205,56 @@ struct MapFlags {
         // native renderer handle both symbols together in that case.
         erase(id); erase(id+1);
         return false;
+    }
+
+    bool hudShaders(IDirect3DDevice9* d) {
+        return (hudVS || SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(flagsHudVS),&hudVS)))
+            && (hudPS || SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(flagsHudPS),&hudPS)));
+    }
+    bool selectHud(IDirect3DDevice9* d,const Style* style,int x,int y,int width,int height) {
+        hudView={};
+        if (!style || x<0 || y<0 || width<=0 || height<=0 || !ready(d) || !hudShaders(d)) return false;
+        UINT cell;
+        if (!lookup(*style,cell)) return false;
+        hudEra=style->era;
+        const Instance value={0,0,float(cell),float(style->white),style->primary,style->secondary,0};
+        if (hud.data.empty() || memcmp(&value,&hud.data.front(),sizeof(value))) {
+            hud.data.assign(1,value);
+            hud.change(0);
+            hudStart=GetTickCount();
+        }
+        hudView={DWORD(x),DWORD(y),DWORD(width),DWORD(height),0,1};
+        return true;
+    }
+
+    void drawHud(IDirect3DDevice9* d,const D3DVIEWPORT9& screen) {
+        D3DVIEWPORT9 v=hudView;
+        if (!v.Width || v.X+v.Width>screen.Width || v.Y>=screen.Height ||
+            !ready(d) || !hudShaders(d) || !hud.upload(d)) return;
+        const Mesh& m=meshes[hudEra];
+        // The native widget extends past the bottom of the screen.
+        // Clip its lower edge without scaling the flag to the visible area.
+        const float w=float(v.Width),h=float(v.Height);
+        const float focal=sqrtf(w*w+h*h)/tanf(22.5f*.017453293f);
+        v.Height=(std::min)(v.Height,screen.Height-v.Y);
+        const float phase[]={float(fmod((GetTickCount()-hudStart)*.001*m.rate,1.)),focal/w,focal/h,h/v.Height};
+        // FLG1 has seven two-triangle stack indicators after each era's NIF.
+        if (m.faces<=14 || FAILED(d->SetViewport(&v)) ||
+            FAILED(d->Clear(0,nullptr,D3DCLEAR_ZBUFFER,0,1.f,0))) return;
+        d->SetVertexDeclaration(decl);
+        d->SetVertexShader(hudVS);
+        d->SetPixelShader(hudPS);
+        d->SetVertexShaderConstantF(10,phase,1);
+        d->SetTexture(D3DVERTEXTEXTURESAMPLER1,poses);
+        d->SetTexture(1,atlas);
+        d->SetStreamSource(0,vertices,0,16);
+        d->SetIndices(indices);
+        d->SetStreamSource(1,hud.vb,0,sizeof(Instance));
+        d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|1);
+        d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1);
+        d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,count,m.start,m.faces-14);
+        d->SetStreamSourceFreq(0,1);
+        d->SetStreamSourceFreq(1,1);
     }
 
     bool pending() const { return visible && !slots.empty(); }

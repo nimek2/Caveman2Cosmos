@@ -14,6 +14,7 @@ import RevInstances
 GC = CyGlobalContext()
 _shouldUpdateScene = getattr(Win32, "shouldUpdateScene", None)
 _unitPreview = getattr(Win32, "setUnitPreview", None)
+_hudFlag = getattr(Win32, "setHudFlag", None)
 _presentationTurn = getattr(Win32, "presentationTurn", lambda: -1)
 ENGINE = CyEngine()
 TRNSLTR = CyTranslator()
@@ -1363,8 +1364,10 @@ class CvMainInterface:
 			if IFT not in (InterfaceVisibility.INTERFACE_HIDE_ALL, InterfaceVisibility.INTERFACE_MINIMAP_ONLY, InterfaceVisibility.INTERFACE_ADVANCED_START):
 				print "addFlagWidgetGFC"
 				eWidGen = WidgetTypes.WIDGET_GENERAL
-				drawLocalFlag(lambda: screen.addFlagWidgetGFC("CivilizationFlag", self.xMidR + 6, self.yBotBar + 28, 80, self.hBotBar + 40, iPlayerAct, eWidGen, 1, 2))
+				self.updateFlagModel(screen, IFT, True)
 				screen.setImageButton("CivilizationFlag0", "", self.xMidR + 8, self.yBotBar + 32, 76, self.hBotBar - 36, eWidGen, 1, 2)
+			elif _hudFlag:
+				_hudFlag(0, 0, 0, 0)
 
 			CyIF.setDirty(InterfaceDirtyBits.Flag_DIRTY_BIT, False)
 		# Miscellaneous buttons (civics screen, etc)
@@ -1562,11 +1565,30 @@ class CvMainInterface:
 			self.evalIFT(screen, IFT, bCityScreen, CyPlayerAct)
 
 		if CyIF.shouldDisplayFlag() and IFT == InterfaceVisibility.INTERFACE_SHOW:
-			screen.show("CivilizationFlag")
+			self.updateFlagModel(screen, IFT, False)
 			screen.show("CivilizationFlag0")
 		else:
+			if _hudFlag:
+				_hudFlag(0, 0, 0, 0)
 			screen.hide("CivilizationFlag")
 			screen.hide("CivilizationFlag0")
+
+	def updateFlagModel(self, screen, IFT, dirty):
+		if not dirty and getattr(self, "nativeFlag", False):
+			screen.show("CivilizationFlag")
+			return
+		self.nativeFlag = False
+		x, y, w, h = self.xMidR + 6, self.yBotBar + 28, 80, self.hBotBar + 40
+		if _hudFlag:
+			if IFT != InterfaceVisibility.INTERFACE_SHOW or not CyIF.shouldDisplayFlag():
+				_hudFlag(0, 0, 0, 0)
+				screen.hide("CivilizationFlag")
+				return
+			if _hudFlag(x, y, w, h):
+				screen.hide("CivilizationFlag")
+				return
+		self.nativeFlag = True
+		drawLocalFlag(lambda: screen.addFlagWidgetGFC("CivilizationFlag", x, y, w, h, self.iPlayer, WidgetTypes.WIDGET_GENERAL, 1, 2))
 
 	def evalIFT(self, screen, IFT, bCityScreen, CyPlayerAct):
 

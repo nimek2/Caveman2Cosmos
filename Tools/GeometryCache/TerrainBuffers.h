@@ -28,6 +28,45 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     std::vector<LandscapeCache::Footprint> visible[2];
     bool boundTerrain=false;
     bool trimmed=false;
+    void drawHud() {
+        IDirect3DDevice9* d=actual;
+        D3DVIEWPORT9 saved;
+        if ((!units.portrait && !flags.hudView.Width) || FAILED(d->GetViewport(&saved))) return;
+        IDirect3DStateBlock9* state=nullptr;
+        if (FAILED(d->CreateStateBlock(D3DSBT_ALL,&state))) return;
+        if (SUCCEEDED(d->BeginScene())) {
+            d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
+            d->SetRenderState(D3DRS_DEPTHBIAS,0);
+            const DWORD sampler=D3DVERTEXTEXTURESAMPLER1;
+            d->SetRenderState(D3DRS_COLORWRITEENABLE,15);
+            d->SetRenderState(D3DRS_STENCILENABLE,FALSE);
+            d->SetRenderState(D3DRS_ZENABLE,TRUE);
+            d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);
+            d->SetRenderState(D3DRS_ZFUNC,D3DCMP_LESSEQUAL);
+            d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
+            d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
+            d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
+            d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
+            d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
+            d->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD);
+            for (DWORD s:{DWORD(1),sampler}) {
+                const auto filter=s==1 ? D3DTEXF_LINEAR : D3DTEXF_POINT;
+                d->SetSamplerState(s,D3DSAMP_MINFILTER,filter);
+                d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter);
+                d->SetSamplerState(s,D3DSAMP_MIPFILTER,s==1 ? D3DTEXF_LINEAR : D3DTEXF_NONE);
+                d->SetSamplerState(s,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);
+                d->SetSamplerState(s,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);
+                d->SetSamplerState(s,D3DSAMP_SRGBTEXTURE,FALSE);
+            }
+            units.drawPortrait(d,saved);
+            flags.drawHud(d,saved);
+            state->Apply();
+            d->SetViewport(&saved);
+            d->EndScene();
+        }
+        state->Release();
+    }
+
     void trimLandscape();
     explicit Device(IDirect3DDevice9* p) : Object(p) {
         InitializeCriticalSection(&cs);
@@ -325,7 +364,7 @@ HRESULT Device::Present(const RECT* src,const RECT* dst,HWND window,const RGNDAT
     if (surface.pending()) surface.discard();
     if (unitRenderer && !unitsHidden && !terrain.lost && !terrain.disabled) {
         Guard guard(cs);
-        units.drawPortrait(actual);
+        drawHud();
     }
     return actual->Present(src,dst,window,dirty);
 }

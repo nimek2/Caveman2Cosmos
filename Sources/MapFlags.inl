@@ -1,3 +1,5 @@
+#include "FlagColorScope.h"
+
 // Only the current map owns flag instances. The simulation
 // can mark bits, but the render thread alone touches the bridge.
 namespace MapFlags
@@ -119,6 +121,9 @@ namespace MapFlags
     static bool describe(PlayerTypes id, Style& s, CvWString& name)
     {
         const CvPlayer& player = GET_PLAYER(id);
+        // Like createUnitFlag and drawLocalFlag, keep the active player's
+        // assigned colours even when the temporary decal is barbarian.
+        const FlagColorScope flagColor;
         const PlayerColorTypes colors = player.getPlayerColor();
         if (colors == NO_PLAYERCOLOR) return false;
         const CvPlayerColorInfo& info = GC.getPlayerColorInfo(colors);
@@ -129,13 +134,25 @@ namespace MapFlags
         s.decal = name.c_str();
         s.primary = rgb(GC.getColorInfo(a).getColor());
         s.secondary = rgb(GC.getColorInfo(b).getColor());
-        static const int medieval = GC.getInfoTypeForString("C2C_ERA_MEDIEVAL", true);
-        static const int industrial = GC.getInfoTypeForString("C2C_ERA_INDUSTRIAL", true);
-        const int era = player.getCurrentEra();
-        s.era = industrial >= 0 && era >= industrial ? 2 : medieval >= 0 && era >= medieval ? 1 : 0;
+        // BtS selects both flag models by fractions of the loaded eras.
+        const int era = player.getCurrentEra(), eras = GC.getNumEraInfos();
+        s.era = era > eras/2 ? 2 : era > eras/4 ? 1 : 0;
         s.white = player.isWhiteFlag();
         s.count = 0;
         return true;
+    }
+
+    bool hud(int x,int y,int width,int height)
+    {
+        typedef bool (__cdecl *Show)(const Style*,int,int,int,int);
+        static Show show=reinterpret_cast<Show>(GetProcAddress(GetModuleHandleA("d3d9.dll"),"C2CHudFlag1"));
+        if (!show) return false;
+        const PlayerTypes id=GC.getGame().getActivePlayer();
+        Style style={};
+        CvWString decal;
+        if (width<=0 || height<=0 || id==NO_PLAYER || !describe(id,style,decal))
+            return show(NULL,0,0,0,0);
+        return show(&style,x,y,width,height);
     }
 
     void remove(const CvPlot& p)

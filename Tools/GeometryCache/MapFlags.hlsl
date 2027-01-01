@@ -19,6 +19,13 @@ Output main(float4 vertex:POSITION,float4 flag:TEXCOORD0,float4 a:COLOR0,float4 
     uv.y=frac(uv.y+1./64);
     p=lerp(p,tex2Dlod(poses,float4(uv,0,0)).xyz,frac(frame));
 
+#ifdef HUD_FLAG
+    // The flag camera faces +Y and frames 170 units around Z=85.
+    float depth=85*phase.z+p.y;
+    float y=(p.z-85)*phase.z;
+    o.pos=float4(p.x*phase.y,lerp(depth,y,phase.w),(depth-20)*(1000./980),depth);
+    o.info=float4(0,0,flag.w,0);
+#else
     // Project the map plane back to its centre for wrapped coordinates.
     float2 r=clipMatrix[0].xy, u=clipMatrix[1].xy;
     float2 center=(clipMatrix[1].w*float2(r.y,-r.x)-clipMatrix[0].w*float2(u.y,-u.x))
@@ -45,9 +52,10 @@ Output main(float4 vertex:POSITION,float4 flag:TEXCOORD0,float4 a:COLOR0,float4 
     if (vertex.w<0 && -vertex.w>marks) scale=0;
     xy+=scale*(right*p.x+back*p.y);
     o.pos=mul(clipMatrix,float4(xy,z+scale*p.z,1));
-    o.tex=float4(vertex.yz,vertex.w,flag.z);
     float state=floor(frac(floor(flag.w/64)*exp2(2*min(vertex.w,-1)))*4);
     o.info=float4(flag.xy/grid.xy,white ? 1 : 0,state);
+#endif
+    o.tex=float4(vertex.yz,vertex.w,flag.z);
     o.primary=a;
     o.secondary=b;
     return o;
@@ -76,11 +84,23 @@ float4 main(Output i):COLOR {
         return float4(color*(1-.32*length(d*2)),1);
     }
     float4 base=tex2D(atlas,cell(part,uv));
+#ifdef HUD_FLAG
+    // Fixed-size widget. Generated atlas mips blur small single-level decals.
+    float4 icon=tex2Dlod(atlas,float4(cell(i.tex.w,uv),0,0));
+#else
     clip(base.a-.45);
     float4 icon=tex2D(atlas,cell(i.tex.w,uv));
+#endif
     float3 team=lerp(icon.rgb*i.primary.rgb,i.secondary.rgb,icon.a);
     if (abs(frac(part/3)-1./3)<.1)
         base.rgb*=lerp(team,icon.rgb,i.info.z);
+#ifdef HUD_FLAG
+    // The native widget blends its fringe into a transparent target
+    // before compositing it onto the HUD.
+    clip(base.a-1./255);
+    return float4(base.rgb,base.a*base.a);
+#else
     return float4(base.rgb,1);
+#endif
 }
 #endif

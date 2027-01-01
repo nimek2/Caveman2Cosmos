@@ -1866,62 +1866,31 @@ struct FormationMesh {
         return portraitVS || SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(unitPortraitVS),&portraitVS));
     }
 
-    void drawPortrait(IDirect3DDevice9* d) {
-        D3DVIEWPORT9 saved;
+    void drawPortrait(IDirect3DDevice9* d,const D3DVIEWPORT9& saved) {
         const auto& v=portraitView;
-        if (!portrait || failed || FAILED(d->GetViewport(&saved)) ||
+        if (!portrait || failed ||
             v.X+v.Width>saved.Width || v.Y+v.Height>saved.Height ||
             !portraitShaders(d) || !upload(d,*portrait)) return;
         portraitPivot.update();
         Model& m=*portrait;
-        IDirect3DStateBlock9* state=nullptr;
-        if (FAILED(d->CreateStateBlock(D3DSBT_ALL,&state))) return;
-        if (SUCCEEDED(d->BeginScene())) {
-            d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
-            if (SUCCEEDED(d->SetViewport(&v)) &&
-                SUCCEEDED(d->Clear(0,nullptr,D3DCLEAR_ZBUFFER,0,1.f,0))) {
-                const float clock[]={float(GetTickCount()%64000)/64000.f,1.f/m.rows,float(m.h.grid),portraitScale};
-                const DWORD sampler=D3DVERTEXTEXTURESAMPLER1;
-                d->SetVertexDeclaration(portraitDecl);
-                d->SetVertexShader(portraitVS);
-                d->SetPixelShader(ps);
-                d->SetVertexShaderConstantF(0,portraitMatrix,4);
-                d->SetVertexShaderConstantF(10,clock,1);
-                d->SetVertexShaderConstantF(13,portraitColor,1);
-                d->SetVertexShaderConstantF(14,portraitPivot.offset,1);
-                d->SetPixelShaderConstantF(0,sun[0],3);
-                d->SetRenderState(D3DRS_COLORWRITEENABLE,15);
-                d->SetRenderState(D3DRS_STENCILENABLE,FALSE);
-                d->SetRenderState(D3DRS_ZENABLE,TRUE);
-                d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);
-                d->SetRenderState(D3DRS_ZFUNC,D3DCMP_LESSEQUAL);
-                d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
-                d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
-                d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
-                d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
-                d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
-                d->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD);
-                for (DWORD s:{DWORD(1),sampler}) {
-                    const auto filter=s==1 ? D3DTEXF_LINEAR : D3DTEXF_POINT;
-                    d->SetSamplerState(s,D3DSAMP_MINFILTER,filter);
-                    d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter);
-                    d->SetSamplerState(s,D3DSAMP_MIPFILTER,s==1 ? D3DTEXF_LINEAR : D3DTEXF_NONE);
-                    d->SetSamplerState(s,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);
-                    d->SetSamplerState(s,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);
-                    d->SetSamplerState(s,D3DSAMP_SRGBTEXTURE,FALSE);
-                }
-                d->SetTexture(sampler,m.poses);
-                d->SetTexture(1,m.atlas);
-                d->SetStreamSourceFreq(0,1);
-                d->SetStreamSource(0,m.vb,0,40);
-                d->SetIndices(m.ib);
-                d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,m.h.vertices,0,m.h.indices/3);
-            }
-            state->Apply();
-            d->SetViewport(&saved);
-            d->EndScene();
-        }
-        state->Release();
+        if (FAILED(d->SetViewport(&v)) ||
+            FAILED(d->Clear(0,nullptr,D3DCLEAR_ZBUFFER,0,1.f,0))) return;
+        const float clock[]={float(GetTickCount()%64000)/64000.f,1.f/m.rows,float(m.h.grid),portraitScale};
+        const DWORD sampler=D3DVERTEXTEXTURESAMPLER1;
+        d->SetVertexDeclaration(portraitDecl);
+        d->SetVertexShader(portraitVS);
+        d->SetPixelShader(ps);
+        d->SetVertexShaderConstantF(0,portraitMatrix,4);
+        d->SetVertexShaderConstantF(10,clock,1);
+        d->SetVertexShaderConstantF(13,portraitColor,1);
+        d->SetVertexShaderConstantF(14,portraitPivot.offset,1);
+        d->SetPixelShaderConstantF(0,sun[0],3);
+        d->SetTexture(sampler,m.poses);
+        d->SetTexture(1,m.atlas);
+        d->SetStreamSourceFreq(0,1);
+        d->SetStreamSource(0,m.vb,0,40);
+        d->SetIndices(m.ib);
+        d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,m.h.vertices,0,m.h.indices/3);
     }
 
     void render(IDirect3DDevice9* d,const float* clip,const MapSurface& surface) {

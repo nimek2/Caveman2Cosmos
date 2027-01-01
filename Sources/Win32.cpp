@@ -4,6 +4,7 @@
 #include "SceneRedraw.h"
 #include "Win32.h"
 #include "MapUnits.h"
+#include "MapFlags.h"
 #include "RenderWindowReadiness.h"
 #include "WorldTurnRpc.h"
 #include "FrozenWorldView.h"
@@ -257,6 +258,8 @@ void Win32::pythonPublish()
 {
 	using namespace boost::python;
 	class_<Win32>("Win32")
+		.def("setHudFlag", &MapFlags::hud)
+		.staticmethod("setHudFlag")
 		.def("setUnitPreview", &MapUnits::preview)
 		.staticmethod("setUnitPreview")
 		.def("isRenderWindowReady", &Win32::isRenderWindowReady)

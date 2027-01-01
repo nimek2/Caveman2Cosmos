@@ -75,6 +75,7 @@ def main():
                         ('ps_3_0','farmShorePS'),('ps_3_0','fieldsPS'),
                         ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS'),
                         ('vs_3_0','flagsVS'),('ps_3_0','flagsPS'),
+                        ('vs_3_0','flagsHudVS'),('ps_3_0','flagsHudPS'),
                         ('vs_3_0','flagsNativeVS'),('ps_3_0','flagsNativePS'),
                         ('vs_3_0','effectsVS'),('ps_3_0','effectsPS'),
                         ('vs_3_0','citiesVS'),('ps_3_0','citiesPS'),
@@ -87,6 +88,9 @@ def main():
         if name=='spansVS':
             shader='MapModels.hlsl'
             defines+=['/D','SPANS=1']
+        if name.startswith('flagsHud'):
+            shader='MapFlags.hlsl'
+            defines+=['/D','HUD_FLAG=1','/D','NATIVE_GROUND=1']
         if name.startswith('flagsNative'):
             shader='MapFlags.hlsl'
             defines+=['/D','NATIVE_GROUND=1']

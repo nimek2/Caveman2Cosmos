@@ -4162,7 +4162,10 @@ bool CvSelectionGroup::groupPathTo(int iX, int iY, int iFlags)
 		{
 			return false;
 		}
-		pPathPlot = localRally ? NULL : Multitask::movement(*this, *pDestPlot, iFlags, travelCost);
+		if (!localRally && !iFlags && WorldTurn::publishingMission() && WorldTurn::bufferedStep(*this,*pDestPlot,travelCost))
+			pPathPlot = pDestPlot;
+		else
+			pPathPlot = localRally ? NULL : Multitask::movement(*this, *pDestPlot, iFlags, travelCost);
 		if (!pPathPlot)
 		{
 			MT_SCOPE(fallbackSearch);

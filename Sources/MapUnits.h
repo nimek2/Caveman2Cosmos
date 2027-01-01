@@ -24,6 +24,8 @@ namespace MapUnits
     };
     bool holdsBattleCamera();
     bool fluidGraphics();
+    bool publishingMovement();
+    bool previewLeg(CvUnit& unit,const void* key,int from,int to,unsigned milliseconds);
     bool previewRoute(CvUnit& unit,WorldTurn::UnitMotionPreview& preview,unsigned milliseconds);
     bool previewBattle(CvUnit& unit,CvUnit& defender,WorldTurn::UnitMotionPreview& preview,WorldTurn::StableBattle* stable);
     void clearPreview(WorldTurn::UnitMotionPreview& preview);

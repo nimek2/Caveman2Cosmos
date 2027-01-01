@@ -506,11 +506,30 @@ bool previewedBattle(const CvUnit& a,const CvUnit& d,int rounds){
      &&(LONG)(GetTickCount()-b->finish)>=0;
  return matched;
 }
-bool previewedMove(int owner,int id,int destination){
- if(!publishingMission())return false;
- const auto& shown=active->unitPreview.shown;
- const auto it=shown.find(std::make_pair(owner,id));
- return it!=shown.end() && it->second==destination;
+static const MoveFrame* matchingStep(const CvUnit& unit,const CvPlot* from,const CvPlot* to){
+ if(!publishingMission()||!from||!to)return NULL;
+ for(const auto& step:active->unitPreview.shown){
+  if(step.order==publishingPlayerMission && step.id==unit.getID() && step.owner==unit.getOwner()
+     && step.group==unit.getGroupID() && GC.getMap().plotByIndex(step.from)==from
+     && GC.getMap().plotByIndex(step.to)==to)return &step;
+ }
+ return NULL;
+}
+bool previewedMove(const CvUnit& unit,const CvPlot* from,const CvPlot* to){
+ return matchingStep(unit,from,to)!=NULL;
+}
+bool bufferedStep(const CvSelectionGroup& group,const CvPlot& to,int& travelCost){
+ if(!publishingMission()||group.getNumUnits()!=1)return false;
+ const CvUnit* unit=group.getHeadUnit();
+ if(!unit||unit->getOwner()!=active->owner||!unit->canMove()||unit->isCargo()||unit->hasCargo())return false;
+ const MoveFrame* step=matchingStep(*unit,unit->plot(),&to);
+ if(!step||step->cost<0||!to.isActiveVisible(false)||to.isVisibleEnemyUnit(unit)
+    ||unit->getDeclareWarMove(&to)!=NO_TEAM||!unit->canEnterPlot(&to,MoveCheck::IgnoreLoad)
+    ||to.movementCost(unit,unit->plot())!=step->cost)return false;
+ // groupPathTo still checks entry, amphibious movement and diplomacy.
+ // Only reuse a single, unchanged adjacent step, never a path suffix.
+ travelCost=step->cost;
+ return true;
 }
 inline void publishMessages(){
  State& s=*active;

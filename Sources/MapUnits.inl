@@ -129,6 +129,65 @@ namespace MapUnits
         return WorldTurn::publishingMission() && fluidGraphics();
     }
 
+    // The combat timer finishes on a later update, after the order FIFO
+    // has been released. Keep only the identities and the legs already
+    // accepted by the renderer. No order or combat-plan pointer survives.
+    struct DuelMoves
+    {
+        const CvUnit *attacker,*defender;
+        const CvPlot *origin,*target,*exitPlot;
+        bool advanced,withdrew;
+    };
+    static std::map<const CvUnit*,DuelMoves> endings;
+    static const DuelMoves* finishing;
+
+    static void rememberMoves(const CvUnit& a,const CvUnit& d,const CvPlot* exitPlot)
+    {
+        const DuelMoves moves={&a,&d,a.plot(),d.plot(),exitPlot,
+            WorldTurn::previewedMove(a,a.plot(),d.plot()),WorldTurn::previewedMove(d,d.plot(),exitPlot)};
+        endings[&a]=moves;
+    }
+
+    struct FinishMoves
+    {
+        const DuelMoves* previous;
+        DuelMoves moves;
+        FinishMoves(const CvUnit& a,const CvUnit* d) : previous(NULL)
+        {
+            if (!active()) return;
+            previous=finishing;
+            finishing=NULL;
+            if (endings.empty()) return;
+            auto it=endings.find(&a);
+            if (it==endings.end()) return;
+            moves=it->second;
+            endings.erase(it);
+            if (d && d==moves.defender && moves.origin==a.plot() && moves.target==d->plot()) finishing=&moves;
+        }
+        ~FinishMoves() { if (active()) finishing=previous; }
+    };
+
+    bool publishingMovement()
+    {
+        return (WorldTurn::publishingMission() || (active() && finishing)) && fluidGraphics();
+    }
+
+    static bool fluidMove(const CvUnit& unit)
+    {
+        return fluidReplay() || (active() && finishing &&
+            (finishing->attacker==&unit || finishing->defender==&unit) && fluidGraphics());
+    }
+
+    static bool shownLeg(const CvUnit& unit,const CvPlot* from,const CvPlot* to)
+    {
+        if (!from || !to) return false;
+        if (finishing && finishing->attacker==&unit)
+            return finishing->advanced && finishing->origin==from && finishing->target==to;
+        if (finishing && finishing->defender==&unit)
+            return finishing->withdrew && finishing->target==from && finishing->exitPlot==to;
+        return WorldTurn::previewedMove(unit,from,to);
+    }
+
     static bool runAhead()
     {
         return active() && fastScene() && (!WorldTurn::pending() || fluidReplay()) && !WorldTurn::inSimulation();
@@ -628,8 +687,7 @@ namespace MapUnits
                 return true;
             }
         }
-        if (to && (quickMove(u) || (fluidReplay() && WorldTurn::previewedMove(u.getOwner(),u.getID(),
-                GC.getMap().plotNum(to->getX(),to->getY())))) && !GC.getGame().isGameMultiPlayer())
+        if (to && quickMove(u) && !GC.getGame().isGameMultiPlayer())
         {
             moving.erase(&u);
             paths.erase(&u);
@@ -830,6 +888,7 @@ namespace MapUnits
 
     static void finishActions()
     {
+        endings.clear();
         moving.clear();
         paths.clear();
         playing.clear();
@@ -874,6 +933,11 @@ namespace MapUnits
             return;
         }
         if (!instances.count(&unit) && !playing.count(&unit)) return;
+        if (WorldTurn::inputPresentation() && fluidGraphics())
+        {
+            mark(unit.plot());
+            return;
+        }
         cancel(&unit);
         remove(unit);
         if (CvUnit::isRealEntity(unit.getEntity()) && unit.plot() && unit.isInViewport()
@@ -1252,31 +1316,46 @@ namespace MapUnits
     // map, never a live unit as the owner of a speculative clip.
     static void hideForPreview(CvUnit& u)
     {
+        // A selected actor may have a native scene. Retire it once, without
+        // submitting a position, animation, or a second visible formation.
+        if (!instances.count(&u) && CvUnit::isRealEntity(u.getEntity())) u.removeEntity();
         remove(u);
         mark(u.plot());
-        if (CvUnit::isRealEntity(u.getEntity())) u.setVisible(false);
     }
 
-    bool previewRoute(CvUnit& u,WorldTurn::UnitMotionPreview& p,unsigned milliseconds)
+    static bool submitPreview(CvUnit& u,const void* key,int from,const int* path,unsigned count,unsigned milliseconds)
     {
         const CvViewport* view=GC.getCurrentViewport();
-        if (!fluidGraphics() || !view || p.path.empty()) return false;
+        if (!fluidGraphics() || !view || !count) return false;
         UnitMotion::Actor actor={};
         if (!describeAction(u,gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(u),actor)) return false;
-        actor.key=&p;
+        actor.key=key;
         const float heading=(4-u.getFacingDirection(false))*.785398163f;
         for (unsigned i=0;i<actor.regular;++i) actor.style[i].heading=heading;
         std::vector<UnitMotion::Tile> tiles;
-        for (size_t i=0;i<=p.path.size();++i)
+        for (unsigned i=0;i<=count;++i)
         {
-            const CvPlot* plot=GC.getMap().plotByIndex(i ? p.path[i-1] : p.position);
-            if (!plot || !visible(u,*plot)) return false;
+            const CvPlot* plot=GC.getMap().plotByIndex(i ? path[i-1] : from);
+            if (!plot || !plot->isInViewport()) return false;
+            // Human routes already passed the private sight check. Never
+            // trace an opponent's retreat through the fog of war.
+            if (u.getOwner()!=GC.getGame().getActivePlayer() && !visible(u,*plot)) return false;
             UnitMotion::Tile tile={plot,plot->getViewportX(),plot->getViewportY(),MapFlags::needsHeight() ? plot->getPoint().z : 0};
             tiles.push_back(tile);
         }
         const UnitMotion::Request request={view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE(),
             milliseconds,unsigned(tiles.size()),&tiles[0],&actor};
-        if (!motion(actor.key,&request)) return false;
+        return motion(actor.key,&request);
+    }
+
+    bool previewLeg(CvUnit& u,const void* key,int from,int to,unsigned milliseconds)
+    {
+        return submitPreview(u,key,from,&to,1,milliseconds);
+    }
+
+    bool previewRoute(CvUnit& u,WorldTurn::UnitMotionPreview& p,unsigned milliseconds)
+    {
+        if (p.path.empty() || !submitPreview(u,&p,p.position,&p.path[0],p.path.size(),milliseconds)) return false;
         hideForPreview(u);
         return true;
     }
@@ -1346,7 +1425,7 @@ namespace MapUnits
         // The GPU bridge builds projectiles and timed attacks only when
         // given event storage. Do not dispatch speculative EXE effects.
         std::vector<UnitMotion::Cue> cues(full && battleEvents ? 256 : 0);
-        const unsigned advance=full && (stable->leaves || stable->defenderEnd>=defender.getMaxHP())
+        const unsigned advance=full && stable->advance
             ? (stable->leaves ? UnitMotion::AdvanceAfterRetreat : 1) : 0;
         UnitMotion::Events events={advance,0,unsigned(cues.size()),cues.empty() ? NULL : &cues[0]};
         if (!(cues.empty() ? duel(&plan) : battleEvents(&plan,&events))) return false;
@@ -1354,6 +1433,7 @@ namespace MapUnits
         {
             stable->finish=GetTickCount()+plan.milliseconds;
             stable->rounds=plan.count;
+            stable->follow=stable->leaves || stable->advance;
         }
         hideForPreview(u);
         hideForPreview(defender);
@@ -2164,13 +2244,13 @@ namespace MapUnits
         accepted(u);
         mark(from);
         mark(to);
+        // Real setXY has already applied movement, sight, events and costs.
+        // The actor for a matching leg was played on the GPU preview clock.
+        moving.erase(&u);
+        paths.erase(&u);
+        if (shownLeg(u,from,to)) return;
         if (!from || !to || !runAhead() || !visible(u,*from) || !visible(u,*to)
-            || stepDistance(from->getX(),from->getY(),to->getX(),to->getY())!=1
-            || WorldTurn::previewedMove(u.getOwner(),u.getID(),GC.getMap().plotNum(to->getX(),to->getY())))
-        {
-            if (to) u.SetPosition(to);
-            return;
-        }
+            || stepDistance(from->getX(),from->getY(),to->getX(),to->getY())!=1) return;
         Path path;
         path.push_back(from);
         path.push_back(to);
@@ -2184,7 +2264,7 @@ namespace MapUnits
         else
         {
             presentations.pop_back();
-            u.SetPosition(to);
+            mark(to);
         }
     }
 
@@ -2201,12 +2281,17 @@ namespace MapUnits
     bool execute(CvUnit& u,float seconds,bool combat)
     {
         if (!active()) return false;
+        if (finishing && fluidMove(u))
+        {
+            accepted(u);
+            return true;
+        }
         if (Presentation* p=fight(u))
             if (p->destination==u.plot()) return true;
         auto it=paths.find(&u);
         if (it==paths.end())
         {
-            if (seconds<=0 || !fluidReplay()) return false;
+            if (!fluidReplay()) return false;
             accepted(u);
             return true;
         }
@@ -2220,7 +2305,6 @@ namespace MapUnits
         {
             // The bridge can reject a model or route. Reconcile the final
             // pose without launching another EXE mission during publication.
-            if (u.plot()) u.SetPosition(u.plot());
             moving.erase(&u);
             mark(u.plot());
             accepted(u);
@@ -2311,7 +2395,15 @@ namespace MapUnits
 
     static bool setup(CvUnit& u)
     {
-        if (!active() || restoring || !u.plot()) return false;
+        if (!active() || !u.plot()) return false;
+        // Refreshing the planning camera can also visit neighbouring AI
+        // units. Do not bootstrap their EXE scene via ExecuteMove(0).
+        if ((WorldTurn::inputPresentation() && fluidGraphics() || publishingMovement()))
+        {
+            mark(u.plot());
+            return true;
+        }
+        if (restoring) return false;
         if (sleepingMap)
         {
             // A new native entity must not coexist with its old GPU copy.

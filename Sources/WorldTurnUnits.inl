@@ -5,6 +5,7 @@
 #include "CvSelectionGroupAI.h"
 #include "CvPlot.h"
 #include "CvMap.h"
+#include "CvViewport.h"
 #include "CvGameCoreUtils.h"
 #include "CvDLLEntityIFaceBase.h"
 #include <queue>
@@ -133,8 +134,12 @@ bool cycleUnitInput(bool forward,bool workers,bool camera){
   ui->clearSelectedCities();
   ui->selectUnit(unit,true,false,false);
   plot->updateCenterUnit();
-  unit->setPagingGraphicsHidden(false);
-  unit->setVisible(true);
+  // Selection still needs an identity for the HUD. A GPU actor has no
+  // native scene to unhide when the camera cycles through groups.
+  if (!MapUnits::fluidGraphics()){
+   unit->setPagingGraphicsHidden(false);
+   unit->setVisible(true);
+  }
   if(camera)ui->lookAt(plot->getPoint(),CAMERALOOKAT_IMMEDIATE);
   return true;
  }
@@ -156,7 +161,7 @@ void clearUnitPresentation(){
  UnitPreviews& previews=active->unitPreview;
  for(UnitPreviews::Units::iterator i=previews.units.begin();i!=previews.units.end();++i){
   UnitMotionPreview& p=i->second;
-  if(p.gpu)MapUnits::clearPreview(p);
+  if(p.gpu){MapUnits::clearPreview(p);continue;}
   destroyGraphicalCopy(p.defender);destroyGraphicalCopy(p.actor);
   CvUnit* unit=GET_PLAYER((PlayerTypes)p.owner).getUnit(p.id);
   if(unit&&unit->plot()&&CvUnit::isRealEntity(unit->getEntity()))
@@ -167,12 +172,31 @@ void clearUnitPresentation(){
     defender->setVisible(defender->plot()->isActiveVisible(false)&&!defender->isInvisible(GC.getGame().getActiveTeam(),true));
   }
  }
+ LandscapeOverlays::previewSight(previews.sight,true);
+ previews.sight.clear();
  previews.units.clear();previews.cycle.clear();previews.enabled=false;
+}
+static bool routeVisible(const CvPlot& plot){
+ const auto& sight=active->unitPreview.sight;
+ if(sight.empty())return plot.isActiveVisible(false);
+ auto it=sight.find(GC.getMap().plotNum(plot.getX(),plot.getY()));
+ // A newly observed occupied tile needs real detection and diplomacy first.
+ if(it==sight.end())return plot.isActiveVisible(false);
+ return it->second>0&&(plot.isActiveVisible(false)||(!plot.isUnit()&&!plot.isCity()));
 }
 // A private, read-only shortest-path search. Never reuse/reset the worker's
 // path generator: it may be parked with iterators into its current path.
 static bool previewPath(const CvUnit& unit,int from,int to,int budget,std::vector<int>& path){
  CvMap& map=GC.getMap();const int count=map.numPlots();
+ // No map-sized allocation for a direct step. A contested or illegal
+ // destination still follows the ordinary path and combat checks below.
+ const CvPlot* start=map.plotByIndex(from);
+ CvPlot* goal=map.plotByIndex(to);
+ if(MapUnits::fluidGraphics()&&stepDistance(start->getX(),start->getY(),goal->getX(),goal->getY())==1
+    && !goal->isVisibleEnemyUnit(&unit) && unit.canEnterPlot(goal,MoveCheck::IgnoreLocation|MoveCheck::IgnoreLoad)
+    && unit.getDeclareWarMove(goal)==NO_TEAM){
+  path.push_back(to);return true;
+ }
  std::vector<int> distance(count,MAX_INT),parent(count,-1);
  typedef std::pair<int,int> Node;
  std::priority_queue<Node,std::vector<Node>,std::greater<Node> > open;
@@ -185,7 +209,7 @@ static bool previewPath(const CvUnit& unit,int from,int to,int budget,std::vecto
   for(int direction=0;direction<NUM_DIRECTION_TYPES;++direction){
    CvPlot* next=plotDirection(current->getX(),current->getY(),(DirectionTypes)direction);
    // Never disclose unseen terrain or units through a speculative move.
-   if(!next || !next->isInViewport() || !next->isActiveVisible(false))continue;
+   if(!next || !next->isInViewport() || !routeVisible(*next))continue;
    const int index=map.plotNum(next->getX(),next->getY());
    const bool attack=index==to&&next->isVisibleEnemyUnit(&unit);
    const MoveCheck::flags flags=MoveCheck::IgnoreLocation|MoveCheck::IgnoreLoad|(attack?MoveCheck::Attack:MoveCheck::None);
@@ -234,7 +258,7 @@ bool previewUnitMessage(CvMessageData* message){
  CvPlot* target=GC.getMap().plot(command.planningX(),command.planningY());
  if(!unit||!target||!unit->plot()||!unit->getGroup()||unit->isCargo()||unit->isDelayedDeath()
     ||unit->getDomainType()==DOMAIN_AIR||!unit->isInViewport()||!target->isInViewport()
-    ||!target->isActiveVisible(false)||!unit->canMove())return true;
+    ||!routeVisible(*target)||!unit->canMove())return true;
  UnitPreviews& previews=active->unitPreview;
  const std::pair<int,int> key(unit->getOwner(),unit->getID());
  UnitPreviews::Units::iterator existing=previews.units.find(key);
@@ -265,7 +289,7 @@ bool previewUnitMessage(CvMessageData* message){
    originalDll()->getEntityIFace()->StopAnimation(p.actor->getEntity());
    p.actor->positionInputPreview(*GC.getMap().plotByIndex(p.position));p.actor->SetPosition(p.actor->plot());
   }
-  p.path.clear();p.pathMoves.clear();p.next=0;p.moving=false;
+  p.path.clear();p.pathMoves.clear();p.pathCosts.clear();p.orders.clear();p.next=0;p.moving=false;
  }
  CvPlot* previous=GC.getMap().plotByIndex(from);
  for(unsigned i=0;i<path.size()&&remaining>0;++i){
@@ -278,27 +302,102 @@ bool previewUnitMessage(CvMessageData* message){
    }
    break;
   }
-  remaining=std::max(0,remaining-next->movementCost(unit,previous));
+  if(p.gpu){
+   bool ready=true;
+   foreach_(const CvUnit* member,unit->getGroup()->units()){
+    if(member->isCargo()||!member->canMove()||member->getDeclareWarMove(next)!=NO_TEAM
+       ||!member->canEnterPlot(next,MoveCheck::IgnoreLocation|MoveCheck::IgnoreLoad)){ready=false;break;}
+   }
+   if(!ready)break;
+  }
+  const int cost=next->movementCost(unit,previous);
+  remaining=std::max(0,remaining-cost);
+  p.orders.push_back(message);p.pathCosts.push_back(cost);
   p.path.push_back(path[i]);p.pathMoves.push_back(remaining);previous=next;
  }
  return true;
+}
+// Account for the observer leaving as well as entering. Retain discovered
+// terrain at zero observers. No contact, events or plot groups during AI.
+static void projectSight(UnitPreviews& previews,const CvUnit& unit,const CvPlot& center,int change){
+ const TeamTypes team=unit.getTeam();
+ const int range=unit.visibilityRange(&center);
+ for(int dx=-range;dx<=range;++dx)for(int dy=-range;dy<=range;++dy){
+  const CvPlot* tile=plotXY(center.getX(),center.getY(),dx,dy);
+  if(!tile||!center.canSeePlot(tile,team))continue;
+  const int index=GC.getMap().plotNum(tile->getX(),tile->getY());
+  auto it=previews.sight.find(index);
+  if(it==previews.sight.end()){
+   const int count=tile->getVisibilityCount(team)+tile->getStolenVisibilityCount(team);
+   it=previews.sight.insert(std::make_pair(index,count)).first;
+  }
+  it->second+=change;
+ }
+}
+static void arrive(UnitPreviews& previews,DWORD now){
+ bool update=false;
+ for(auto& step:previews.shown){
+  if(step.applied||(LONG)(now-step.arrival)<0)continue;
+  step.applied=true;
+  if(step.owner!=active->owner||!LandscapeOverlays::previewFogReady())continue;
+  const CvUnit* unit=GET_PLAYER((PlayerTypes)step.owner).getUnit(step.id);
+  if(!unit||unit->getGroupID()!=step.group||unit->isDelayedDeath()||!unit->getGroup())continue;
+  const CvPlot* from=GC.getMap().plotByIndex(step.from);
+  const CvPlot* to=GC.getMap().plotByIndex(step.to);
+  foreach_(const CvUnit* member,unit->getGroup()->units()){
+   if(member->isCargo()||member->isDelayedDeath())continue;
+   projectSight(previews,*member,*from,-1);
+   projectSight(previews,*member,*to,1);
+  }
+  update=true;
+ }
+ if(update)LandscapeOverlays::previewSight(previews.sight,false);
 }
 void advanceUnitPresentation(){
  UnitPreviews& previews=active->unitPreview;const DWORD now=GetTickCount();
  for(UnitPreviews::Units::iterator i=previews.units.begin();i!=previews.units.end();++i){
   UnitMotionPreview& p=i->second;
   CvUnit* unit=GET_PLAYER((PlayerTypes)p.owner).getUnit(p.id);
-  if(!unit||unit->isDelayedDeath()||!unit->plot()){if(p.gpu)MapUnits::clearPreview(p);p.next=0;p.path.clear();p.combatPlot=-1;p.moving=false;destroyGraphicalCopy(p.defender);destroyGraphicalCopy(p.actor);continue;}
+  if(!unit||unit->isDelayedDeath()||!unit->plot()){previews.battles.erase(p.id);if(p.gpu)MapUnits::clearPreview(p);p.next=0;p.path.clear();p.combatPlot=-1;p.moving=false;destroyGraphicalCopy(p.defender);destroyGraphicalCopy(p.actor);continue;}
   if(p.gpu){
+   if(p.fighting){
+    auto it=previews.battles.find(p.id);
+    if(it!=previews.battles.end()&&it->second.follow&&(LONG)(now-it->second.finish)>=0){
+     StableBattle& b=it->second;
+     b.follow=false;
+     CvUnit* d=GET_PLAYER((PlayerTypes)b.defenderOwner).getUnit(b.defender);
+     if(!d||d->isDelayedDeath()||!d->atPlot(GC.getMap().plotByIndex(b.to))
+        ||!unit->atPlot(GC.getMap().plotByIndex(b.from))||d->getDamage()!=b.defenderDamage
+        ||unit->getDamage()!=b.attackerDamage)continue;
+     const unsigned duration=std::max(1,GC.getMissionInfo(MISSION_MOVE_TO).getTime()*originalDll()->getMillisecsPerTurn());
+     // The GPU battle ends in a held pose. Keep the same actor keys for
+     // withdrawal and advance. Neither of these legs is a new order.
+     if(b.exitPlot>=0&&MapUnits::previewLeg(*d,&p.defender,b.to,b.exitPlot,duration)){
+      const MoveFrame retreat={b.order,b.defenderOwner,b.defender,d->getGroupID(),b.to,b.exitPlot,-1,now,true};
+      previews.shown.push_back(retreat);
+     }
+     if(b.advance&&MapUnits::previewLeg(*unit,&p,b.from,b.to,duration)){
+      const MoveFrame advance={b.order,p.owner,p.id,unit->getGroupID(),b.from,b.to,-1,GetTickCount(),false};
+      previews.shown.push_back(advance);
+     }
+    }
+    continue;
+   }
    if(p.next<p.path.size()){
+    const int origin=p.position;
     const unsigned duration=std::max(1,GC.getMissionInfo(MISSION_MOVE_TO).getTime()*originalDll()->getMillisecsPerTurn());
     if(!MapUnits::previewRoute(*unit,p,duration)){
-     p.path.clear();p.pathMoves.clear();p.next=0;p.combatPlot=-1;
+     p.path.clear();p.pathMoves.clear();p.pathCosts.clear();p.orders.clear();p.next=0;p.combatPlot=-1;
      continue;
     }
     p.next=p.path.size();p.position=p.path.back();p.remaining=p.pathMoves.back();
-    p.until=GetTickCount()+duration;
-    previews.shown[i->first]=p.position;
+    const DWORD start=GetTickCount();
+    p.until=start+duration;
+    for(unsigned j=0;j<p.path.size();++j){
+     const MoveFrame step={p.orders[j],p.owner,p.id,unit->getGroupID(),j?p.path[j-1]:origin,p.path[j],
+      p.path.size()==1?p.pathCosts[j]:-1,start+duration*j/p.path.size(),false};
+     previews.shown.push_back(step);
+    }
    }
    if(p.combatPlot>=0&&!p.fighting&&(!p.next||(LONG)(now-p.until)>=0)){
     CvUnit* defender=GET_PLAYER((PlayerTypes)p.defenderOwner).getUnit(p.defenderId);
@@ -354,5 +453,8 @@ void advanceUnitPresentation(){
    p.actor->addMission(battle);p.fighting=true;
   }
  }
+ // As in setXY, update sight at the start of each step. Submit the
+ // first mask with the route, without forcing a second EXE frame.
+ arrive(previews,GetTickCount());
 }
 }

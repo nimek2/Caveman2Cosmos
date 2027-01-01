@@ -1408,6 +1408,7 @@ namespace LandscapeOverlays
 #endif
 	typedef void (__cdecl *FogBridge)(bool);
 	static FogBridge plotFog = NULL;
+	static bool usingPlotFog = false;
 	typedef bool (__cdecl *ViewBridge)(int, int, float*);
 	static ViewBridge terrainView = NULL;
 	static CvPlotPaging::TerrainView measured;
@@ -1769,12 +1770,12 @@ namespace LandscapeOverlays
 		return format | ((flags & 15) << 28) | ((flags & 112) << 17) | ((flags & 128) << 6);
 	}
 
-	static DWORD surfaceCell(const CvPlot& p, TeamTypes team)
+	static DWORD surfaceCell(const CvPlot& p, TeamTypes team, bool scout = false)
 	{
 		// The coastline crosses plot boundaries. A black neighbour still
 		// contributes its water bit, never its owner, routes or visibility.
 		const DWORD water = p.isWater() ? 16 : 0;
-		if (!p.isRevealed(team, true)) return water << 8;
+		if (!scout && !p.isRevealed(team, true)) return water << 8;
 		const CvPlot* east = plotDirection(p.getX(), p.getY(), DIRECTION_EAST);
 		const CvPlot* south = plotDirection(p.getX(), p.getY(), DIRECTION_SOUTH);
 		DWORD arms = 0, flow = water;
@@ -1783,11 +1784,52 @@ namespace LandscapeOverlays
 		if (east && east->isNOfRiver()) { arms |= 4; if (east->getRiverWEDirection() == CARDINALDIRECTION_EAST) flow |= 4; }
 		if (south && south->isWOfRiver()) { arms |= 8; if (south->getRiverNSDirection() == CARDINALDIRECTION_SOUTH) flow |= 8; }
 		if (riverArt(p)) flow |= 64; // Shared bank mask, bit 14.
-		const DWORD style = routeStyle(p.getRevealedRouteType(team, true));
-		const bool visible = p.isVisible(team, true);
-		const DWORD state = borders ? ((visible ? 128 : 0) | DWORD(p.getRevealedOwner(team, true)+1)) : (visible ? 255 : 0);
+		const DWORD style = routeStyle(scout ? p.getRouteType() : p.getRevealedRouteType(team, true));
+		const bool visible = scout || p.isVisible(team, true);
+		const DWORD state = borders ? ((visible ? 128 : 0) | DWORD((scout ? p.getOwner() : p.getRevealedOwner(team, true))+1)) : (visible ? 255 : 0);
 		return (style << 24) | ((16 | arms) << 16) | (flow << 8) | state
 			| (style && crossingArt ? crossings(p, style) : 0);
+	}
+
+	bool previewFogReady()
+	{
+		return usingPlotFog && borders && plotFog && layers && !surfaceDebug && surfaceTeam != NO_TEAM
+			&& surfaceTeam == GC.getGame().getActiveTeam() && cells.size() == GC.getMap().numPlots()
+			&& !GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY);
+	}
+
+	// During Fluid the main surface is frozen. Patch short runs directly in
+	// the renderer, never the authoritative cells or CvPlot visibility.
+	void previewSight(const std::map<int,int>& counts, bool restore)
+	{
+		if (counts.empty() || !previewFogReady()) return;
+		const CvMap& map = GC.getMap();
+		std::vector<DWORD> run;
+		for (auto it = counts.begin(); it != counts.end();)
+		{
+			const int first = it->first;
+			run.clear();
+			do
+			{
+				const int index = it->first;
+				DWORD mask = cells[index];
+				if (!restore)
+				{
+					mask = surfaceCell(*map.plotByIndex(index),surfaceTeam,true);
+					if (it->second <= 0) mask &= ~128u;
+				}
+				run.push_back(mask);
+				++it;
+			}
+			while (it != counts.end() && it->first == first + int(run.size()));
+			if (!borders(first,&run[0],run.size()))
+			{
+				// A failed patch must force a full refresh at handoff.
+				InterlockedExchange(&heightsDirty,1);
+				InterlockedExchange(&surfaceDirty,1);
+				return;
+			}
+		}
 	}
 
 	static void updateSurface(const CvMap& map)
@@ -1963,6 +2005,7 @@ namespace LandscapeOverlays
 		MapUnits::reset();
 		clearSavedModels();
 		MapCityArt::reset();
+		usingPlotFog = false;
 		if (plotFog) plotFog(false);
 		MapCityArt::display(false);
 		if (layers && upload) upload(0, 0, 0, 0, NULL);
@@ -2329,9 +2372,10 @@ namespace LandscapeOverlays
 		if (all) MapCityArt::display(false);
 		// Special views, fading exploration and the city screen can deliberately
 		// shade a visible plot differently from the active team visibility.
-		if (plotFog) plotFog(layers && !all && !globe && !surfaceDebug
+		usingPlotFog = plotFog && layers && !all && !globe && !surfaceDebug
 			&& !gDLL->getInterfaceIFace()->isCityScreenUp() && !gDLL->getInterfaceIFace()->isBareMapMode()
-			&& !GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY));
+			&& !GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY);
+		if (plotFog) plotFog(usingPlotFog);
 		// Only AMR should page entities and limit the active area.
 		if (!enabled())
 		{

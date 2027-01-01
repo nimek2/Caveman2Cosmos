@@ -265,7 +265,11 @@ m_Properties(this)
 
 CvUnit::~CvUnit()
 {
-	if (MapUnits::active()) MapUnits::capacities.erase(this);
+	if (MapUnits::active())
+	{
+		MapUnits::capacities.erase(this);
+		MapUnits::endings.erase(this);
+	}
 	MapUnits::forget(*this);
  m_combatProfileSuspended = true;
  SAFE_DELETE(m_combatProfileCache);
@@ -2844,6 +2848,10 @@ bool CvUnit::bufferCombat(CvUnit& d,CvBattleDefinition& battle,WorldTurn::Stable
 	slot.attackerEnd=saved->a.damage;
 	slot.defenderEnd=saved->d.damage;
 	slot.leaves=saved->result.pPlot && (saved->result.bDefenderWithdrawn || saved->result.bDefenderKnockedBack);
+	if (slot.leaves)
+		slot.exitPlot=GC.getMap().plotNum(saved->result.pPlot->getX(),saved->result.pPlot->getY());
+	slot.advance=(slot.leaves || slot.defenderEnd>=d.getMaxHP()) && slot.attackerEnd<getMaxHP()
+		&& !saved->result.bAttackerStampedes && !saved->result.bAttackerOnslaught && canAdvance(d.plot(),1);
 	battle=saved->battle;
 	slot.plan=saved;
 	return true;
@@ -3963,7 +3971,11 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				// An unseen fight has no clip to wait for either. Keep the
 				// normal finish update and the order of overlapping attacks.
 				if (!nativeBattle && MapUnits::runAhead())
+				{
+					if (saved && pending->confirmed)
+						MapUnits::rememberMoves(*this,*pDefender,pending->leaves ? m_combatResult.pPlot : NULL);
 					setCombatTimer(firstAttacker ? firstAttacker->getCombatTimer()+1 : 1);
+				}
 			}
 			else if (m_combatResult.bStealthDefense)
 			{
@@ -3981,6 +3993,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 	if (bFinish)
 	{
 		PROFILE("CvUnit::updateCombat.Finish");
+		MapUnits::FinishMoves legScope(*this,pDefender);
 		MapUnits::Results results(*this,pDefender);
 		MapUnits::finishMotion(*this);
 		if (pDefender) MapUnits::finishMotion(*pDefender);
@@ -16460,8 +16473,11 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 {
 	if (!bInit)
 	{
-		MapUnits::beginMove(*this);
-		MapUnits::wake(*this);
+		if (!MapUnits::fluidMove(*this))
+		{
+			MapUnits::beginMove(*this);
+			MapUnits::wake(*this);
+		}
 	}
     ++Multitask::guardEpoch;
 	if (TransportRequests::enabled() && getOwner() != NO_PLAYER && getGroup()) getGroup()->invalidateIsStrandedCache();
@@ -16895,13 +16911,13 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 			PROFILE("CvUnit::setXY.NewPlot2.Visibility");
 
 			// Override bShow if check plot visible
-			if (bShow || bCheckPlotVisible && pNewPlot->isVisibleToWatchingHuman())
+			if (MapUnits::fluidMove(*this))
 			{
-				if (!MapUnits::queue(*this,pOldPlot,pNewPlot))
-				{
-					if (MapUnits::fluidReplay()) MapUnits::publishStep(*this,pOldPlot,pNewPlot);
-					else QueueMove(pNewPlot);
-				}
+				MapUnits::publishStep(*this,pOldPlot,pNewPlot);
+			}
+			else if (bShow || bCheckPlotVisible && pNewPlot->isVisibleToWatchingHuman())
+			{
+				if (!MapUnits::queue(*this,pOldPlot,pNewPlot)) QueueMove(pNewPlot);
 			}
 			else
 			{
@@ -20376,8 +20392,9 @@ void CvUnit::setCombatUnit(CvUnit* pCombatUnit, bool bAttacking, bool bQuick, bo
 {
 	if (pCombatUnit)
 	{
+		if (MapUnits::active() && !MapUnits::endings.empty()) MapUnits::endings.erase(this);
 		MapUnits::supersede(*this,false);
-		MapUnits::wake(*this);
+		if (!MapUnits::fluidReplay()) MapUnits::wake(*this);
 	}
 	if (pCombatUnit)
 	{

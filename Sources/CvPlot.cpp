@@ -1576,6 +1576,14 @@ void CvPlot::updateFog(const bool bApplyDecay)
 {
 	PROFILE_FUNC();
 
+	// Real sight changes already invalidate the fast terrain mask. Preserve
+	// the normal path for decay, unsupported devices and special views.
+	if (MapUnits::publishingMovement() && LandscapeOverlays::previewFogReady())
+	{
+		LandscapeOverlays::invalidateSurface(*this);
+		return;
+	}
+
 	if (!shouldHaveGraphics())
 	{
 		return;
@@ -10812,7 +10820,20 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 			}
 		}
 
-		if (eTeam == GC.getGame().getActiveTeam())
+		// On the fast map an empty new tile needs only the surface mask
+		// invalidation above. Do not tear down and rebuild EXE plot art.
+		if (eTeam == GC.getGame().getActiveTeam() && bNewValue && MapUnits::publishingMovement()
+			&& LandscapeOverlays::previewFogReady() && !GC.viewportsEnabled() && !GC.isGraphicalPaging()
+			&& !isCity() && !isUnit() && LandscapeOverlays::ownsModels(*this)
+			&& (getFeatureType()==NO_FEATURE || LandscapeOverlays::surfaceTileArt(*this))
+			&& (getRouteType()==NO_ROUTE || LandscapeOverlays::surfaceRoute(getRouteType()))
+			&& (getBonusType(eTeam)==NO_BONUS || LandscapeOverlays::surfaceBonus(getBonusType(eTeam)))
+			&& getImprovementType()==NO_IMPROVEMENT)
+		{
+			gDLL->getInterfaceIFace()->setDirty(MinimapSection_DIRTY_BIT, true);
+			gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
+		}
+		else if (eTeam == GC.getGame().getActiveTeam())
 		{
 			bool graphicsCleared = false;
 			bool nativeTileArtReady = false;

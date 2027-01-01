@@ -12,6 +12,7 @@
 #include "CvMap.h"
 #include "CvPlotPaging.h"
 #include "RollingViewport.h"
+#include <map>
 
 class CvCity;
 class CvPlot;
@@ -46,6 +47,8 @@ namespace LandscapeOverlays
 	void deferUnitRelease(const CvUnit& unit);
 	void clearSavedModels();
 	void invalidateSurface(const CvPlot& plot, bool heights = false);
+	bool previewFogReady();
+	void previewSight(const std::map<int,int>& counts, bool restore);
 	void invalidateBridges();
 	bool surfaceRoute(RouteTypes type);
 	bool surfaceRivers();

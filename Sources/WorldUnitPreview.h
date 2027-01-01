@@ -10,7 +10,8 @@ namespace WorldTurn {
 struct UnitMotionPreview {
  CvUnit* actor;CvUnit* defender;
  int owner,id,position,remaining,combatPlot,defenderOwner,defenderId;
- std::vector<int> path,pathMoves;unsigned next;unsigned long until;
+ std::vector<const CvMessageData*> orders;
+ std::vector<int> path,pathMoves,pathCosts;unsigned next;unsigned long until;
  bool moving,fighting,gpu;
  UnitMotionPreview():actor(NULL),defender(NULL),owner(-1),id(-1),position(-1),remaining(0),combatPlot(-1),defenderOwner(-1),defenderId(-1),next(0),until(0),moving(false),fighting(false),gpu(false){}
 };
@@ -23,17 +24,29 @@ struct StableBattle {
  bst::shared_ptr<CombatPlan> plan;
  int attackerEnd,defenderEnd;
  bool leaves;
+ int exitPlot;
+ bool follow,advance;
  DWORD finish;
  int rounds;
  bool confirmed;
- StableBattle():order(NULL),attackerEnd(0),defenderEnd(0),leaves(false),finish(0),rounds(0),confirmed(false){}
+ StableBattle():order(NULL),attackerEnd(0),defenderEnd(0),leaves(false),exitPlot(-1),follow(false),advance(false),finish(0),rounds(0),confirmed(false){}
+};
+// Retain the submitted legs independently of the animation handles. A
+// position alone cannot distinguish a second order or a replaced route.
+struct MoveFrame {
+ const CvMessageData* order;
+ int owner,id,group,from,to,cost;
+ DWORD arrival;
+ bool applied;
 };
 struct UnitPreviews {
  typedef std::map<std::pair<int,int>,UnitMotionPreview> Units;
  Units units;
  std::map<int,StableBattle> battles;
  // A published move to the same tile must not start a second animation.
- std::map<std::pair<int,int>,int> shown;
+ std::vector<MoveFrame> shown;
+ // Private observer counts, only for tiles touched by a human move.
+ std::map<int,int> sight;
  // Group IDs, never pointers into a simulation that resumes between frames.
  std::vector<int> cycle;
  int cycleX,cycleY;
@@ -41,6 +54,9 @@ struct UnitPreviews {
  DWORD nextFrame;
  UnitPreviews():cycleX(0),cycleY(0),enabled(false),nextFrame(0){}
  bool animating()const{
+  const DWORD now=GetTickCount();
+  for(const auto& step:shown)if(!step.applied&&(LONG)(now-step.arrival)>=0)return true;
+  for(const auto& item:battles)if(item.second.follow&&(LONG)(now-item.second.finish)>=0)return true;
   for(Units::const_iterator i=units.begin();i!=units.end();++i)
   {
    const UnitMotionPreview& p=i->second;

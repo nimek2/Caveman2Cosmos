@@ -138,7 +138,9 @@ def local(node, channel, times, quadratic=False):
         a,b,c = list(channel.get_translations()), list(channel.get_rotations()), list(channel.get_scales())
         if a:
             t = spline(a,times,channel)
-        if b:
+        # A zero bias and multiplier decode every control point to the
+        # zero quaternion. Keep the interpolator's static rotation instead.
+        if b and (channel.rotation_multiplier or channel.rotation_bias):
             r = rotation(spline(b,times,channel))
         if c:
             s = spline(c,times,channel)

@@ -1723,7 +1723,7 @@ namespace MapUnits
     {
         if (!active() || !action || !owner || type<0 || type==MISSION_DAMAGE || type==MISSION_IDLE
             || type==MISSION_MULTI_SELECT || type>=GC.getNumMissionInfos()
-            || WorldTurn::pending() || WorldTurn::inSimulation() || CvPlotPaging::landmarksOnly()
+            || (WorldTurn::pending() && !fluidReplay()) || WorldTurn::inSimulation() || CvPlotPaging::landmarksOnly()
             || !u.plot() || gDLL->GetWorldBuilderMode()) return false;
         // BtS sends most special actions through NotifyEntity, not AddMission.
         // Ordinary spies have theft and sabotage KFs but no great-person clip.
@@ -2096,14 +2096,14 @@ namespace MapUnits
         return false;
     }
 
-    static bool gesture(const CvMissionDefinition& mission)
+    static bool gesture(const CvMissionDefinition& mission,const void* previewKey=NULL)
     {
         const MissionTypes type=mission.getMissionType();
         if (type!=MISSION_BOMBARD && type!=MISSION_RANGE_ATTACK && type!=MISSION_PILLAGE
             && type!=MISSION_SURRENDER && type!=MISSION_CAPTURED) return false;
         CvUnit* u=mission.getUnit(type==MISSION_SURRENDER ? BATTLE_UNIT_DEFENDER : BATTLE_UNIT_ATTACKER);
         const CvViewport* view=GC.getCurrentViewport();
-        if (!u || !movable(*u) || !visible(*u,*u->plot()) || playing.count(u) || !view
+        if (!u || !u->plot() || (!previewKey && !movable(*u)) || !visible(*u,*u->plot()) || playing.count(u) || !view
             || view->getTransformType()!=VIEWPORT_TRANSFORM_TYPE_WINDOW) return false;
         const CvMissionInfo& info=GC.getMissionInfo(type);
         const float seconds=mission.getMissionTime()>0 ? mission.getMissionTime() : info.getTime()*gDLL->getSecsPerTurn();
@@ -2124,6 +2124,24 @@ namespace MapUnits
         const UnitMotion::Request q={view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE(),duration,2,tiles,&actor};
         const bool ranged=(type==MISSION_BOMBARD || type==MISSION_RANGE_ATTACK)
             && bombard && actor.sequence.entries[0].code==32;
+        if (previewKey)
+        {
+            // Give the bridge the real strike and projectile, without
+            // scheduling engine effects or announcing a result to the UI.
+            if (!ranged || !target || !duration) return false;
+            Presentation shot={};
+            shot.plot=p;
+            shot.x=tile.x;
+            shot.y=tile.y;
+            shot.actor=actor;
+            shot.actor.key=previewKey;
+            shot.strike=type;
+            shot.bombardTarget=target;
+            shot.bombardTime=duration;
+            if (!submitAction(shot,*view) || !shot.duration) return false;
+            hideForPreview(*u);
+            return true;
+        }
         if ((ranged || (type==MISSION_PILLAGE && pillage)) && target && runAhead())
         {
             if (presenting(*u)) supersede(*u,false);
@@ -2169,6 +2187,18 @@ namespace MapUnits
         path.push_back(p);
         takeOver(*u,path,GetTickCount()+duration);
         return true;
+    }
+
+    bool previewBombard(CvUnit& unit,CvPlot& target,const void* key)
+    {
+        if (!fluidGraphics() || !target.isInViewport() || !target.isActiveVisible(false)
+            || !unit.isEnemy(target.getTeam()) || presenting(unit)) return false;
+        return gesture(CvMissionDefinition(MISSION_BOMBARD,&target,&unit),key);
+    }
+
+    void clearBombard(const void* key)
+    {
+        if (active() && motion) motion(key,NULL);
     }
 
     static bool battle(const CvBattleDefinition& definition, bool defenderLeaves, bool camera)

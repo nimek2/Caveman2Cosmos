@@ -576,6 +576,15 @@ static const MoveFrame* matchingStep(const CvUnit& unit,const CvPlot* from,const
  }
  return NULL;
 }
+bool previewedBombard(const CvUnit& unit,const CvPlot* target){
+ if(!publishingMission()||unit.getOwner()!=active->owner||!target)return false;
+ const auto& shots=active->unitPreview.bombardments;
+ auto it=shots.find(unit.getID());
+ if(it==shots.end())return false;
+ const BombardFrame& shot=it->second;
+ return shot.order==publishingPlayerMission && shot.group==unit.getGroupID()
+     && GC.getMap().plotByIndex(shot.from)==unit.plot() && GC.getMap().plotByIndex(shot.to)==target;
+}
 bool previewedMove(const CvUnit& unit,const CvPlot* from,const CvPlot* to){
  return matchingStep(unit,from,to)!=NULL;
 }
@@ -628,7 +637,7 @@ inline void publishMessages(){
    delete m;++s.executed;
   }
  }catch(...){s.replaying=false;clearMessages(s.messages);throw;}
- s.messages.clear();s.replaying=false;s.unitPreview.shown.clear();s.unitPreview.battles.clear();
+ s.messages.clear();s.replaying=false;s.unitPreview.shown.clear();s.unitPreview.battles.clear();s.unitPreview.bombardments.clear();
  s.acknowledgeResearch();
 #ifdef C2C_PERFORMANCE_PORT_TEST
  recordOrders(s);
@@ -813,7 +822,7 @@ static bool openPlanningView(int owner,bool production)
   s.preview.clear();s.cityPreview.clear();s.citizens.clear();
   s.renderPending=s.inputFrame=false;
   early=true;
-  s.unitPreview.shown.clear();s.unitPreview.battles.clear();
+  s.unitPreview.shown.clear();s.unitPreview.battles.clear();s.unitPreview.bombardments.clear();
   s.unitPreview.enabled=getBugOptionBOOL("MainInterface__Multitask",true) && GC.getGame().getCurrentMap()==MAP_EARTH;
   s.view.hover=s.unitPreview.enabled;
   // The planning view must not advance income, deals or city production.

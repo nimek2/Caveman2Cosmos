@@ -32,6 +32,8 @@ namespace MapUnits
     void previewActivity(CvUnit& unit);
     bool previewWorker(CvUnit& unit,const void* key);
     void clearWorker(const void* key);
+    bool previewBombard(CvUnit& unit,CvPlot& target,const void* key);
+    void clearBombard(const void* key);
     bool previewLeg(CvUnit& unit,const void* key,int from,int to,unsigned milliseconds);
     bool previewRoute(CvUnit& unit,WorldTurn::UnitMotionPreview& preview,unsigned milliseconds);
     bool previewBattle(CvUnit& unit,CvUnit& defender,WorldTurn::UnitMotionPreview& preview,WorldTurn::StableBattle* stable);

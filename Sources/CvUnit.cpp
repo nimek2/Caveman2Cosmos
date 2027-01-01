@@ -9601,7 +9601,11 @@ bool CvUnit::bombard()
 			 setExperience100(getExperience100() + 1 + GC.getGame().getSorenRandNum(26, "Random Min XP"));
 		}
 
-		if (pPlot->isActiveVisible(false))
+		if (WorldTurn::previewedBombard(*this, pTargetPlot))
+		{
+			MapUnits::accepted(*this);
+		}
+		else if (pPlot->isActiveVisible(false))
 		{
 			CvUnit *pDefender = pTargetPlot->getBestDefender(NO_PLAYER, getOwner(), this, true);
 

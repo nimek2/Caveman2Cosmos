@@ -3,6 +3,7 @@
 #include <vector>
 #include <utility>
 class CvUnit;
+class CvPlot;
 class CvMessageData;
 namespace WorldTurn {
 // Only graphical copies belong here. No unit is registered in a player, plot
@@ -39,6 +40,12 @@ struct MoveFrame {
  DWORD arrival;
  bool applied;
 };
+// Match the exact battery member and target when the FIFO is published.
+struct BombardFrame {
+ const CvMessageData* order;
+ int group,from,to;
+};
+bool previewedBombard(const CvUnit& unit,const CvPlot* target);
 // Copied UI values, never pointers into the command FIFO or live groups.
 struct ActionPreview {
  ActivityTypes activity;
@@ -50,6 +57,7 @@ const ActionPreview* plannedAction(int owner,int unit);
 int reservedEspionage(int team,int target);
 struct UnitPreviews {
  std::map<int,ActionPreview> actions;
+ std::map<int,BombardFrame> bombardments;
  typedef std::map<std::pair<int,int>,UnitMotionPreview> Units;
  Units units;
  std::map<int,StableBattle> battles;

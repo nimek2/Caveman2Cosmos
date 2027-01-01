@@ -176,6 +176,7 @@ void clearUnitPresentation(){
  previews.sight.clear();
  for(const auto& job:previews.actions)if(job.second.temporary)MapUnits::clearWorker(&job.second);
  previews.actions.clear();
+ for(const auto& shot:previews.bombardments)MapUnits::clearBombard(&shot.second);
  previews.units.clear();previews.cycle.clear();previews.enabled=false;
 }
 static bool routeVisible(const CvPlot& plot){
@@ -275,7 +276,26 @@ static void previewAction(const CvNetPushMission& command,CvUnit& unit){
  case MISSION_SENTRY:action.activity=ACTIVITY_SENTRY;break;
  case MISSION_AIRPATROL:action.activity=ACTIVITY_INTERCEPT;break;
  case MISSION_SEAPATROL:action.activity=ACTIVITY_PATROL;break;
- default:return;
+ case MISSION_PLUNDER:action.activity=ACTIVITY_PLUNDER;break;
+ case MISSION_BUILDUP:case MISSION_AUTO_BUILDUP:case MISSION_HEAL_BUILDUP:
+  action.activity=mission==MISSION_HEAL_BUILDUP?ACTIVITY_HEAL:ACTIVITY_SLEEP;
+  action.sleep=mission;
+  break;
+#ifdef _MOD_SENTRY
+ case MISSION_SENTRY_WHILE_HEAL:action.activity=ACTIVITY_SENTRY_WHILE_HEAL;break;
+ case MISSION_SENTRY_NAVAL_UNITS:action.activity=ACTIVITY_SENTRY_NAVAL_UNITS;break;
+ case MISSION_SENTRY_LAND_UNITS:action.activity=ACTIVITY_SENTRY_LAND_UNITS;break;
+ case MISSION_MOVE_TO_SENTRY:return;
+#endif
+ case MISSION_ROUTE_TO:case MISSION_MOVE_TO_UNIT:case MISSION_GOTO:case MISSION_SHADOW:
+  return; // path orders may leave moves available
+ default:
+  // A destination, successful interception or hit cannot be promised here.
+  // Reserve the issuer only. The FIFO keeps the full original payload.
+  if(mission<0 || mission>=GC.getNumMissionInfos()
+     || (mission>=MISSION_DIE_ANIMATION && mission<=MISSION_MULTI_DESELECT))return;
+  action.activity=ACTIVITY_MISSION;
+  break;
  }
  // A shifted order after a route belongs to the FIFO, not the current tile.
  UnitPreviews& previews=active->unitPreview;
@@ -285,6 +305,19 @@ static void previewAction(const CvNetPushMission& command,CvUnit& unit){
  if(!group->canStartMission(mission,command.planningX(),command.planningY(),unit.plot()))return;
  bool workerShown=false;
  foreach_(CvUnit* member,group->units()){
+  if(mission==MISSION_BOMBARD && MapUnits::fluidGraphics() && member->canMove()
+     && !member->isDelayedDeath() && !previews.bombardments.count(member->getID())
+     && member->canBombard(unit.plot())){
+   CvCity* city=member->bombardTarget(unit.plot());
+   CvPlot* target=city?city->plot():member->bombardImprovementTarget(unit.plot());
+   if(target){
+    BombardFrame& shot=previews.bombardments[member->getID()];
+    shot.order=&command;shot.group=group->getID();
+    shot.from=GC.getMap().plotNum(unit.getX(),unit.getY());
+    shot.to=GC.getMap().plotNum(target->getX(),target->getY());
+    if(!MapUnits::previewBombard(*member,*target,&shot))previews.bombardments.erase(member->getID());
+   }
+  }
   ActionPreview& display=previews.actions[member->getID()];
   display=action;
   if(mission==MISSION_BUILD && !member->canBuild(unit.plot(),action.build))display.build=NO_BUILD;
@@ -292,7 +325,7 @@ static void previewAction(const CvNetPushMission& command,CvUnit& unit){
    display.temporary=MapUnits::previewWorker(*member,&display);
    workerShown=display.temporary || MapUnits::retained(*member);
   }
-  if(!display.temporary)MapUnits::previewActivity(*member);
+  if(!display.temporary && (action.activity!=ACTIVITY_MISSION || display.build!=NO_BUILD))MapUnits::previewActivity(*member);
  }
 }
 

@@ -323,6 +323,10 @@ HRESULT Device::Present(const RECT* src,const RECT* dst,HWND window,const RGNDAT
         }
     }
     if (surface.pending()) surface.discard();
+    if (unitRenderer && !unitsHidden && !terrain.lost && !terrain.disabled) {
+        Guard guard(cs);
+        units.drawPortrait(actual);
+    }
     return actual->Present(src,dst,window,dirty);
 }
 

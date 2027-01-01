@@ -1,6 +1,7 @@
 #pragma once
 #include <set>
 #include "unitVS.h"
+#include "unitPortraitVS.h"
 #include "unitPS.h"
 #include "unitMarkVS.h"
 #include "unitMarkPS.h"
@@ -244,6 +245,7 @@ struct FormationMesh {
         Header h={};
         UINT rows=0;
         float keel=0;
+        UnitRequests::Sample sample={};
         struct Anchor { float x,y; };
         std::vector<Anchor> anchors;
         float rates[2]={};
@@ -294,6 +296,12 @@ struct FormationMesh {
             MapModels::release(atlas); MapModels::release(poses);
         }
     };
+    Model* portrait=nullptr;
+    UnitRequests::Pivot portraitPivot;
+    D3DVIEWPORT9 portraitView={};
+    float portraitMatrix[16]={},portraitScale=0,portraitColor[4]={0,0,0,1};
+    IDirect3DVertexShader9* portraitVS=nullptr;
+    IDirect3DVertexDeclaration9* portraitDecl=nullptr;
     UnitMarks marks;
     UnitRequests requests;
     UnitEffects fx;
@@ -405,6 +413,7 @@ struct FormationMesh {
         if (file!=INVALID_HANDLE_VALUE) CloseHandle(file);
     }
     void reset() {
+        MapModels::release(portraitVS); MapModels::release(portraitDecl);
         marks.reset();
         fx.reset();
         MapModels::release(markVS); MapModels::release(markPS); MapModels::release(markDecl);
@@ -571,7 +580,7 @@ struct FormationMesh {
         if (resident+m.bytes>budget) {
             for (auto& pair:catalog) {
                 Model& old=pair.second;
-                if (!old.refs && old.vb) {
+                if (!old.refs && old.vb && portrait!=&old) {
                     old.reset();
                     resident-=old.bytes;
                     if (resident+m.bytes<=budget) break;
@@ -631,6 +640,10 @@ struct FormationMesh {
         m.rates[0]=data[36]; m.rates[1]=data[37];
         m.rows=h.rows+UINT(m.clips.size())*(h.rows/2);
         if (m.rows>2048 || palette+m.rows*UnitBuffers::posePitch!=data.size()) return false;
+        // Retain one vertex and the first idle bone for the optional HUD
+        // pivot lookup. The full model is only mapped during this upload.
+        memcpy(m.sample.vertex,data.data(),sizeof(m.sample.vertex));
+        memcpy(m.sample.idle,data.data()+palette,sizeof(m.sample.idle));
         const WORD* index=reinterpret_cast<const WORD*>(data.data()+vb);
         for (UINT i=0;i<h.indices;++i) if (index[i]>=h.vertices) return false;
         if (!UnitBuffers::uploadBuffers(d,vb,ib,data.data(),128*h.grid,m.vb,m.ib,m.atlas)
@@ -644,26 +657,26 @@ struct FormationMesh {
     // Each resident model owns a single immutable pose atlas. The budget
     // already charges the entire payload, so clip addresses never move
     // when another soldier starts an action on this skeleton.
+    static inline constexpr D3DVERTEXELEMENT9 elements[]={
+        {0,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_POSITION,0},
+        {0,16,D3DDECLTYPE_FLOAT2,0,D3DDECLUSAGE_TEXCOORD,1},
+        {0,24,D3DDECLTYPE_SHORT4,0,D3DDECLUSAGE_TEXCOORD,2},
+        {0,32,D3DDECLTYPE_UBYTE4N,0,D3DDECLUSAGE_TEXCOORD,3},
+        {0,36,D3DDECLTYPE_UBYTE4,0,D3DDECLUSAGE_TEXCOORD,4},
+        {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,0},
+        {1,16,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,5},
+        {1,32,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,6},
+        {1,48,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,7},
+        {1,64,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,8},
+        {1,80,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,9},
+        {1,96,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,10},
+        {1,112,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,11},
+        {1,128,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,12},
+        {1,144,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,13},
+        {1,160,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,14},D3DDECL_END()};
     bool create(IDirect3DDevice9* d) {
         D3DCAPS9 caps={};
         if (FAILED(d->GetDeviceCaps(&caps)) || !MapHeights::supported(d,caps,D3DFMT_A16B16G16R16F) || !open()) return false;
-        const D3DVERTEXELEMENT9 elements[]={
-            {0,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_POSITION,0},
-            {0,16,D3DDECLTYPE_FLOAT2,0,D3DDECLUSAGE_TEXCOORD,1},
-            {0,24,D3DDECLTYPE_SHORT4,0,D3DDECLUSAGE_TEXCOORD,2},
-            {0,32,D3DDECLTYPE_UBYTE4N,0,D3DDECLUSAGE_TEXCOORD,3},
-            {0,36,D3DDECLTYPE_UBYTE4,0,D3DDECLUSAGE_TEXCOORD,4},
-            {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,0},
-            {1,16,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,5},
-            {1,32,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,6},
-            {1,48,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,7},
-            {1,64,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,8},
-            {1,80,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,9},
-            {1,96,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,10},
-            {1,112,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,11},
-            {1,128,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,12},
-            {1,144,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,13},
-            {1,160,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,14},D3DDECL_END()};
         D3DVERTEXELEMENT9 marksLayout[sizeof(elements)/sizeof(elements[0])-4];
         marksLayout[0]=elements[0];
         std::copy(elements+5,std::end(elements),marksLayout+1);
@@ -971,6 +984,7 @@ struct FormationMesh {
         if (it!=active.end()) { drop(it->second); active.erase(it); }
     }
     void clearScene(bool keepIdle) {
+        if (!keepIdle) portrait=nullptr;
         exits[0]=exits[1]=BattleExit{};
         // Only temporary actors installed by prepare() own a path row.
         for (auto it=active.begin();it!=active.end();) {
@@ -1804,6 +1818,110 @@ struct FormationMesh {
             }
         }
         return true;
+    }
+
+    bool selectPortrait(IDirect3DDevice9* d,const UnitMotion::Preview* p) {
+        portrait=nullptr;
+        if (!p || !p->nif || !*p->nif || !p->kfm || !std::isfinite(p->scale) || p->scale==0 ||
+            p->x<0 || p->y<0 || p->width<=0 || p->height<=0 || failed || !open()) return false;
+        const UnitRequests::Key key={(p->view==UnitMotion::AirView ? "@air/" : "")+path(p->nif),path(p->kfm)};
+        auto it=resolve(key,nullptr);
+        if (it==catalog.end() || !upload(d,it->second) || !portraitShaders(d)) return false;
+        portrait=&it->second;
+        portraitPivot.select(requests,key,portrait->sample,portrait->keel);
+        portraitView={DWORD(p->x),DWORD(p->y),DWORD(p->width),DWORD(p->height),0.f,1.f};
+        portraitScale=180.f*fabsf(p->scale); // UnitArt encodes positions in plot widths.
+        portraitColor[0]=p->r; portraitColor[1]=p->g; portraitColor[2]=p->b;
+
+        // BtS uses a 45 degree diagonal FOV and frames 70 world units
+        // vertically at the target. The GUI passes a zoom of one.
+        const float w=float(p->width),h=float(p->height);
+        const float focal=sqrtf(w*w+h*h)/tanf(22.5f*.017453293f);
+        const float fx=focal/w,fy=focal/h,distance=35.f*fy;
+        const bool sea=p->view==UnitMotion::SeaView,air=p->view==UnitMotion::AirView;
+        const float yaw=(sea ? -20.f : air ? -30.f : 30.f)*.017453293f;
+        const float pitch=(sea ? 15.f : air ? 30.f : 0.f)*.017453293f;
+        const float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
+        const float target=sea ? 10.f : 28.f;
+        const float dz=(air ? 28.f : .1f)-target;
+        const float z=5000.f/(5000.f-5.f);
+        const float projection[]={
+             cy*fx,   -sy*fx,    0,    0,
+             sy*sp*fy, cy*sp*fy, cp*fy,cp*fy*dz,
+             sy*cp*z,  cy*cp*z, -sp*z, z*(distance-sp*dz-5.f),
+             sy*cp,    cy*cp,   -sp,   distance-sp*dz};
+        memcpy(portraitMatrix,projection,sizeof(projection));
+        return true;
+    }
+
+    bool portraitShaders(IDirect3DDevice9* d) {
+        if ((!decl && !create(d)) || !ps) return false;
+        if (!portraitDecl) {
+            // Only the five vertex elements of the mesh are needed.
+            D3DVERTEXELEMENT9 mesh[6];
+            std::copy(elements,elements+5,mesh);
+            mesh[5]=D3DDECL_END();
+            if (FAILED(d->CreateVertexDeclaration(mesh,&portraitDecl))) return false;
+        }
+        return portraitVS || SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(unitPortraitVS),&portraitVS));
+    }
+
+    void drawPortrait(IDirect3DDevice9* d) {
+        D3DVIEWPORT9 saved;
+        const auto& v=portraitView;
+        if (!portrait || failed || FAILED(d->GetViewport(&saved)) ||
+            v.X+v.Width>saved.Width || v.Y+v.Height>saved.Height ||
+            !portraitShaders(d) || !upload(d,*portrait)) return;
+        portraitPivot.update();
+        Model& m=*portrait;
+        IDirect3DStateBlock9* state=nullptr;
+        if (FAILED(d->CreateStateBlock(D3DSBT_ALL,&state))) return;
+        if (SUCCEEDED(d->BeginScene())) {
+            d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
+            if (SUCCEEDED(d->SetViewport(&v)) &&
+                SUCCEEDED(d->Clear(0,nullptr,D3DCLEAR_ZBUFFER,0,1.f,0))) {
+                const float clock[]={float(GetTickCount()%64000)/64000.f,1.f/m.rows,float(m.h.grid),portraitScale};
+                const DWORD sampler=D3DVERTEXTEXTURESAMPLER1;
+                d->SetVertexDeclaration(portraitDecl);
+                d->SetVertexShader(portraitVS);
+                d->SetPixelShader(ps);
+                d->SetVertexShaderConstantF(0,portraitMatrix,4);
+                d->SetVertexShaderConstantF(10,clock,1);
+                d->SetVertexShaderConstantF(13,portraitColor,1);
+                d->SetVertexShaderConstantF(14,portraitPivot.offset,1);
+                d->SetPixelShaderConstantF(0,sun[0],3);
+                d->SetRenderState(D3DRS_COLORWRITEENABLE,15);
+                d->SetRenderState(D3DRS_STENCILENABLE,FALSE);
+                d->SetRenderState(D3DRS_ZENABLE,TRUE);
+                d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);
+                d->SetRenderState(D3DRS_ZFUNC,D3DCMP_LESSEQUAL);
+                d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
+                d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
+                d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
+                d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
+                d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
+                d->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD);
+                for (DWORD s:{DWORD(1),sampler}) {
+                    const auto filter=s==1 ? D3DTEXF_LINEAR : D3DTEXF_POINT;
+                    d->SetSamplerState(s,D3DSAMP_MINFILTER,filter);
+                    d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter);
+                    d->SetSamplerState(s,D3DSAMP_MIPFILTER,s==1 ? D3DTEXF_LINEAR : D3DTEXF_NONE);
+                    d->SetSamplerState(s,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);
+                    d->SetSamplerState(s,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);
+                    d->SetSamplerState(s,D3DSAMP_SRGBTEXTURE,FALSE);
+                }
+                d->SetTexture(sampler,m.poses);
+                d->SetTexture(1,m.atlas);
+                d->SetStreamSourceFreq(0,1);
+                d->SetStreamSource(0,m.vb,0,40);
+                d->SetIndices(m.ib);
+                d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,m.h.vertices,0,m.h.indices/3);
+            }
+            state->Apply();
+            d->SetViewport(&saved);
+            d->EndScene();
+        }
+        state->Release();
     }
 
     void render(IDirect3DDevice9* d,const float* clip,const MapSurface& surface) {

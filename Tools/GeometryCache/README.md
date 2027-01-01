@@ -14,7 +14,7 @@ The three options are independent on the full map.
 | --- | --- | --- | --- |
 | Adaptive Map Rendering | `GeometryCache` | On | Pages terrain data and limits the active model area. |
 | FastGPU Terrain Renderer | `FastTerrainRedraw` | On | Draws terrain, water and scenery. With Dynamic Viewport it retains the previous material preloading behaviour. |
-| FastGPU Unit Renderer | `FastGPUUnitRenderer` | On | Draws flags and supported unit formations. Missing art stays native. |
+| FastGPU Unit Renderer | `FastGPUUnitRenderer` | On | Draws flags, supported unit formations and the selected unit portrait. Missing art stays native. |
 
 The bridge reads `Mods\Caveman2Cosmos\UserSettings\BUG Main Interface.ini` before creating the device. The mod DLL confirms the options when BUG initializes. New profiles default to the full map with Dynamic Viewport off. Existing settings take precedence. Without the bridge the game uses native D3D9 buffers.
 
@@ -109,6 +109,10 @@ World Builder, special wall overrides and unhandled buildings retain native supp
 ## FastGPU Unit Renderer
 
 Unit meshes, poses, motion paths and resolved battle rounds use persistent GPU buffers. The renderer can read an existing local `d3d9.units` (UNT1 or UNT2). The optional 64-bit helper can supply individual missing models and action tracks from loose files or FPK archives without rebuilding this catalogue.
+
+The lower-left unit portrait uses the selected unit's first mesh, team colour and idle animation. Its perspective camera uses the widget dimensions and the art's `fScale` and `fInterfaceScale`. Map zoom, formation spacing and single-unit graphics scaling do not affect the portrait. The native widget still handles city production, missing art and configurations without the `C2CUnitPreview2` export.
+
+Keep the helper up to date for existing map models. On first selection the renderer requests the original model origin in a `.pivot` file. The helper compares the first cached idle transform with the original animation and stores the three coordinates in a local `.origin` file. The portrait uses the map origin until matching data arrives. This leaves existing meshes, textures and pose files intact.
 
 Run one helper before starting BtS with the same Python dependencies as the art tools. Keep it running to supply live requests, or use `--once` to process a previous queue.
 

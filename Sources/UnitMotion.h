@@ -25,6 +25,15 @@ namespace UnitMotion
         unsigned count;
     };
     typedef bool (__cdecl *ShowRings)(const RingView*);
+    // The selected-unit widget uses the first mesh and its interface scale.
+    enum PreviewView { LandView, AirView, SeaView };
+    struct Preview {
+        const char *nif,*kfm;
+        float scale,r,g,b;
+        PreviewView view;
+        int x,y,width,height;
+    };
+    typedef bool (__cdecl *ShowPreview)(const Preview*);
     struct Tile {
         const void* key;
         int x,y;

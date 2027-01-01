@@ -459,6 +459,45 @@ def damage_tiles(assets, name, kfm, shapes, vertices, images):
     return result
 
 
+def preview_origin(assets, name, kfm, sample):
+    # Unit poses have a shared translation removed for placement on the
+    # map. Recover it from the first idle matrix without rebuilding art.
+    first = np.frombuffer(sample, '<f4', count=3)*180
+    stored = np.frombuffer(sample, '<f2', count=12, offset=12).reshape(3,4).astype(float)
+    if not stored[:,:3].any():
+        # A hidden bone has a zero matrix before centring.
+        return -stored[:,3]
+    model = N.Data()
+    model.read(io.BytesIO(assets.read(name.removeprefix('@air/'))))
+    raw = assets.read(kfm) if kfm else None
+    event = animations(raw).get(1000) if raw else None
+    clip = sequence(assets, kfm.rpartition('/')[0]+'/'+event[0], event[1]) if event else None
+    if clip is None:
+        clip = N.NiControllerSequence()
+        clip.stop_time = 1
+    basis = np.diag([1/180, 1/180, 1/180, 1])
+    inverse = np.linalg.inv(basis)
+    for shape in model.get_global_iterator():
+        if not isinstance(shape, (N.NiTriShape, N.NiTriStrips)) or not shape.data or not shape.data.vertices:
+            continue
+        if not np.allclose(first, shape.data.vertices[0].as_list(), atol=1e-5):
+            continue
+        root = next((r for r in model.roots if isinstance(r,N.NiAVObject) and r.find_chain(shape)),None)
+        if not root:
+            continue
+        skin = shape.skin_instance
+        if skin:
+            bone, group = next((b,g) for b,g in zip(skin.bones,skin.data.bone_list) if g.vertex_weights)
+            chain = root.find_chain(bone)[1:] or [bone]
+            transform = np.array(group.get_transform().as_list()).T @ inverse
+        else:
+            chain, transform = root.find_chain(shape)[1:], inverse
+        orig = palette(clip, [(chain, transform)], basis)[0][0,0]
+        if np.allclose(stored[:,:3], orig[:,:3], atol=1e-4, rtol=.001):
+            return orig[:,3]-stored[:,3]
+    raise ValueError('No matching idle matrix')
+
+
 def cook(assets, name, kfm, attach=''):
     atlas = Atlas(assets)
     atlas.mech = {}

@@ -29,7 +29,7 @@ struct UnitRequests {
         if (dir.size()<MAX_PATH-32 && flags!=INVALID_FILE_ATTRIBUTES && (flags&FILE_ATTRIBUTE_DIRECTORY))
             root=dir+L"\\";
     }
-    static std::wstring name(const Request& request) {
+    template<class T> static std::wstring name(const T& request) {
         UINT64 hash=14695981039346656037ULL;
         const BYTE* ptr=reinterpret_cast<const BYTE*>(&request);
         for (UINT i=0;i<sizeof(request);++i) hash=(hash^ptr[i])*1099511628211ULL;
@@ -50,7 +50,7 @@ struct UnitRequests {
         memcpy(request.kfm,key.second.data(),key.second.size());
         return true;
     }
-    static bool publish(const std::wstring& file,const Request& request) {
+    template<class T> static bool publish(const std::wstring& file,const T& request) {
         HANDLE f=CreateFileW(file.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
         if (f==INVALID_HANDLE_VALUE) return GetLastError()==ERROR_FILE_EXISTS;
         DWORD bytes;
@@ -59,6 +59,53 @@ struct UnitRequests {
         if (!ok) DeleteFileW(file.c_str());
         return ok;
     }
+    struct Sample {
+        float vertex[3];
+        WORD idle[12];
+    };
+    struct Pivot {
+        struct Query { Request paths; Sample sample; } query={};
+        std::wstring output;
+        ULONGLONG retry=0,deadline=0;
+        float offset[4]={};
+
+        void select(const UnitRequests& cache,const Key& key,const Sample& sample,float keel) {
+            Query next={};
+            if (cache.root.empty() || !describe(key,next.paths)) {
+                output.clear();
+                offset[0]=offset[1]=0;
+                offset[2]=keel;
+                return;
+            }
+            next.sample=sample;
+            if (!memcmp(&next,&query,sizeof(query))) return;
+            query=next;
+            offset[0]=offset[1]=0;
+            offset[2]=keel;
+            const auto stem=cache.root+name(query);
+            output=stem+L".origin";
+            retry=0;
+            deadline=GetTickCount64()+10000;
+            if (!exists(output)) publish(stem+L".pivot",query);
+        }
+        void update() {
+            if (output.empty()) return;
+            const auto now=GetTickCount64();
+            if (now<retry) return;
+            if (now>deadline) { output.clear(); return; }
+            retry=now+100;
+            HANDLE f=CreateFileW(output.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if (f==INVALID_HANDLE_VALUE) return;
+            output.clear();
+            struct { char magic[4]; Query request; float xyz[3]; } result;
+            DWORD n;
+            const bool ok=ReadFile(f,&result,sizeof(result),&n,nullptr) && n==sizeof(result);
+            CloseHandle(f);
+            if (!ok || memcmp(result.magic,"UOR1",4) || memcmp(&query,&result.request,sizeof(query))) return;
+            for (float coord:result.xyz) if (!(fabsf(coord)<=128)) return;
+            memcpy(offset,result.xyz,sizeof(result.xyz));
+        }
+    };
     struct Event { UINT code; float seconds,x,y,z; char tag[96]; };
     struct Keys {
         std::wstring path;

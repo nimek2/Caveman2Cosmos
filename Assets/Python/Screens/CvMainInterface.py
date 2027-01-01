@@ -13,6 +13,7 @@ import RevInstances
 # globals
 GC = CyGlobalContext()
 _shouldUpdateScene = getattr(Win32, "shouldUpdateScene", None)
+_unitPreview = getattr(Win32, "setUnitPreview", None)
 _presentationTurn = getattr(Win32, "presentationTurn", lambda: -1)
 ENGINE = CyEngine()
 TRNSLTR = CyTranslator()
@@ -1571,6 +1572,8 @@ class CvMainInterface:
 
 		print IFT
 		self.iInterfaceType = IFT
+		if _unitPreview:
+			CyIF.setDirty(InterfaceDirtyBits.InfoPane_DIRTY_BIT, True)
 
 		if IFT == InterfaceVisibility.INTERFACE_SHOW:
 			screen.moveItem("EndTurnText", 0, self.yRes - 256, 0)
@@ -4383,7 +4386,10 @@ class CvMainInterface:
 		# Entity preview
 		graphic = "InterfaceUnitModel"
 		screen.hide(graphic)
-		if CyIF.shouldDisplayUnitModel() and IFT != InterfaceVisibility.INTERFACE_HIDE_ALL:
+		showModel = CyIF.shouldDisplayUnitModel() and IFT != InterfaceVisibility.INTERFACE_HIDE_ALL
+		if _unitPreview and (not showModel or InCity or not CyUnit):
+			_unitPreview(0, 0, 0, 0)
+		if showModel:
 			x = xMidL - 92
 			y = yBotBar + 24
 			w = 82
@@ -4405,7 +4411,10 @@ class CvMainInterface:
 							screen.addSpaceShipWidgetGFC(graphic, x, y, w, h, iProject, 0, eWidGen, 0, 0)
 			elif CyUnit:
 				iUnit = CyUnit.getUnitType()
-				screen.addUnitGraphicGFC(graphic, iUnit, x, y, w, h, WidgetTypes.WIDGET_UNIT_MODEL, iUnit, 0, -20, 30, 1, False)
+				if _unitPreview and _unitPreview(x, y, w, h):
+					screen.setImageButton(graphic, "", x, y, w, h, WidgetTypes.WIDGET_UNIT_MODEL, iUnit, 0)
+				else:
+					screen.addUnitGraphicGFC(graphic, iUnit, x, y, w, h, WidgetTypes.WIDGET_UNIT_MODEL, iUnit, 0, -20, 30, 1, False)
 				screen.moveToFront("SelectedUnitLabel")
 				screen.moveToFront("SelectedUnitTable")
 

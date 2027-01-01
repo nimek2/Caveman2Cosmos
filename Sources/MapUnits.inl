@@ -99,6 +99,7 @@ namespace MapUnits
     static UnitMotion::PollWork pollWork;
     static int siegeCombat=-1;
     static UnitMotion::ShowRings showRings;
+    static UnitMotion::ShowPreview showPreview;
 
     static Order* order;
     Order::Order(const CvSelectionGroup& g) : group(active() ? &g : NULL),parent(NULL),submitted(false),native(false)
@@ -662,6 +663,7 @@ namespace MapUnits
         visibility=formation ? reinterpret_cast<Visibility>(GetProcAddress(bridge,"C2CMapUnitVisibility1")) : NULL;
         motion=formation ? reinterpret_cast<UnitMotion::Submit>(GetProcAddress(bridge,"C2CMapMotion1")) : NULL;
         motionEvents=motion ? reinterpret_cast<UnitMotion::SubmitWithEvents>(GetProcAddress(bridge,"C2CMapMotion2")) : NULL;
+        showPreview=formation ? reinterpret_cast<UnitMotion::ShowPreview>(GetProcAddress(bridge,"C2CUnitPreview2")) : NULL;
         showRings=formation ? reinterpret_cast<UnitMotion::ShowRings>(GetProcAddress(bridge,"C2CMapRings1")) : NULL;
         action=motion ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction1")) : NULL;
         exactAction=action ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction2")) : NULL;
@@ -1224,6 +1226,37 @@ namespace MapUnits
         r.state.damage=damage<0 ? u.getDamage() : damage;
         r.state.facing=4; // The bridge rotates the bind pose at each waypoint.
         return describe(u,r,actor);
+    }
+
+    bool preview(int x,int y,int width,int height)
+    {
+        if (!showPreview || !active()) return false;
+        CvUnit* u=width>0 && height>0 ? gDLL->getInterfaceIFace()->getHeadSelectedUnit() : NULL;
+        if (!u || u->isDelayedDeath() || u->getOwner()==NO_PLAYER) return showPreview(NULL);
+        const CvArtInfoUnit* art=u->getArtInfo(0,GET_PLAYER(u->getOwner()).getCurrentEra());
+        if (!art) return showPreview(NULL);
+        const PlayerTypes visual=u->getVisualOwner(GC.getGame().getActiveTeam());
+        if (visual==NO_PLAYER) return showPreview(NULL);
+        const PlayerColorTypes colors=GET_PLAYER(visual).getPlayerColor();
+        if (colors==NO_PLAYERCOLOR) return showPreview(NULL);
+        const ColorTypes primary=(ColorTypes)GC.getPlayerColorInfo(colors).getColorTypePrimary();
+        if (primary==NO_COLOR) return showPreview(NULL);
+        const NiColorA& color=GC.getColorInfo(primary).getColor();
+        const char* nif=art->getShaderNIF();
+        if (!nif || !*nif || !_stricmp(nif,"NONE")) nif=art->getNIF();
+        const char* kfm=art->getKFM();
+        if (!kfm || !_stricmp(kfm,"NONE")) kfm="";
+        UnitMotion::PreviewView view=UnitMotion::LandView;
+        if (!art->getActAsLand())
+        {
+            if (art->getActAsAir() || u->getDomainType()==DOMAIN_AIR) view=UnitMotion::AirView;
+            else if (u->getDomainType()==DOMAIN_SEA) view=UnitMotion::SeaView;
+        }
+        // The HUD passes a zoom of 1. Map formation spacing and the
+        // single-unit graphics multiplier do not apply to this widget.
+        UnitMotion::Preview p={nif,kfm,art->getScale()*art->getInterfaceScale(),
+                               color.r,color.g,color.b,view,x,y,width,height};
+        return showPreview(&p);
     }
 
     static void takeOver(CvUnit& u,const Path& path,DWORD end)

@@ -8,7 +8,7 @@ import sys
 import time
 
 from MapModels import Assets
-from UnitArt import cook, combat_keys, movement_keys, selection_art
+from UnitArt import cook, combat_keys, movement_keys, preview_origin, selection_art
 
 
 REQUEST = struct.Struct('<256s256s')
@@ -40,6 +40,7 @@ def serve(assets, root, once):
                 '.stride': '.gait'}
     while True:
         jobs = sorted(root.glob('*.req'), key=lambda f: f.stat().st_mtime_ns)
+        jobs.extend(root.glob('*.pivot'))
         jobs.extend(root.glob('*.battle'))
         jobs.extend(root.glob('*.salvo'))
         jobs.extend(root.glob('*.actions'))
@@ -52,6 +53,14 @@ def serve(assets, root, once):
                 continue
             try:
                 data = job.read_bytes()
+                if job.suffix == '.pivot':
+                    if len(data) != REQUEST.size + 36:
+                        continue
+                    name, kfm = read_request(data[:REQUEST.size])
+                    offset = preview_origin(assets, name, kfm, data[REQUEST.size:])
+                    publish(job.with_suffix('.origin'), b'UOR1' + data + struct.pack('<3f', *offset))
+                    job.unlink(missing_ok=True)
+                    continue
                 if len(data) != REQUEST.size:
                     continue
                 name, kfm = read_request(data)
@@ -80,6 +89,10 @@ def serve(assets, root, once):
                 continue  # The renderer may still be publishing this request.
             except Exception as exc:
                 failed.add(job.name)
+                if job.suffix == '.pivot':
+                    print('Using map origin', job.name, str(exc), file=sys.stderr, flush=True)
+                    job.unlink(missing_ok=True)
+                    continue
                 if job.suffix in sidecars:
                     print('No animation keys', job.name, name, str(exc), file=sys.stderr, flush=True)
                     publish(job.with_suffix(sidecars[job.suffix]), b'UEV1' + data)

@@ -58,6 +58,25 @@ float3 poseAtFrame(float3 xyz, float4 bones, float4 weights, float worked, float
     return xyz;
 }
 
+// The HUD has a perspective camera of its own. Sample the same idle
+// track as an unfortified map figure without terrain or formation offsets.
+float4 portraitTint : register(c13);
+float4 portraitOrigin : register(c14);
+void unitPortraitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 bones : TEXCOORD2,
+                    float4 weights : TEXCOORD3, float4 rates : TEXCOORD4,
+                    out float4 pos : POSITION, out float4 tex : TEXCOORD0,
+                    out float4 color : TEXCOORD1, out float3 material : TEXCOORD2,
+                    out float3 surfacePos : TEXCOORD3)
+{
+    float frame=frac(sceneTime.x*rates.x)*64;
+    surfacePos=(poseAtFrame(v.xyz,bones,weights,0,frame)+portraitOrigin.xyz)*sceneTime.w;
+    pos=mul(clipMatrix,float4(surfacePos,1));
+    float tile=floor(abs(v.w)*.5)/sceneTime.z;
+    tex=float4(uv,frac(tile),floor(tile)/sceneTime.z);
+    color=portraitTint;
+    material=float3(1/sceneTime.z,v.w<0,1);
+}
+
 void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD0,
             float4 bones : TEXCOORD2, float4 weights : TEXCOORD3, float4 rates : TEXCOORD4,
             float4 local : TEXCOORD5, float4 tint : TEXCOORD6, float4 action : TEXCOORD7, float4 style : TEXCOORD8,

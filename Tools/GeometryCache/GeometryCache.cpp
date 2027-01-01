@@ -246,6 +246,13 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapUnitVisibility1(bool visible
     return true;
 }
 
+extern "C" __declspec(dllexport) bool __cdecl C2CUnitPreview2(const UnitMotion::Preview* p) {
+    Device* d=surfaceDevice;
+    if (!d || !unitRenderer) return false;
+    Guard guard(d->cs);
+    return d->units.selectPortrait(d->actual,d->terrain.lost || d->terrain.disabled ? nullptr : p);
+}
+
 extern "C" __declspec(dllexport) bool __cdecl C2CMapUnits1(
     const void* key,const UnitMotion::Actor* a,int x,int y,int w,int h,float step) {
     Device* d=surfaceDevice;

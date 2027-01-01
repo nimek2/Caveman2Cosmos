@@ -30,6 +30,7 @@ namespace MapUnits
     bool deferSound(int id,int type,NiPoint3 position);
     bool deferResult(PlayerTypes player,bool force,int length,const CvWString& text,const char* sound,
                      InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on);
+    bool preview(int x,int y,int width,int height);
     void configure(bool enable);
     void reset();
     void update(const CvMap& map, bool enabled, bool globe);

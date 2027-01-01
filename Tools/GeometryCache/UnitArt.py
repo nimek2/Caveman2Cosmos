@@ -190,6 +190,14 @@ def clips(assets, kfm, aircraft):
                 extra[code] = clip
     if fort is None:
         fort = extra.pop(1031, None)
+    # Only 1021 has a resident row. The other fortify loops follow
+    # the variant selected for the corresponding 2020, 3020, ... entry.
+    if not aircraft:
+        for group in range(2, 33):
+            code = group*1000+21
+            clip = load(code)
+            if clip is not None:
+                extra[code] = clip
     return (idle, load(1010) if aircraft else fort), extra
 
 

@@ -38,6 +38,8 @@ The object pass uses four vertex samplers and half-float pose textures. The game
 
 ### Improvements and natural wonders
 
+The bridge build reads the original improvement NIFs with PyFFI to recover the placement of static meshes authored entirely below their origin. A full checkout supplies `Assets` and `UnpackedArt`. For a sparse checkout or a separate installation, pass `--mod "<mod directory>/Assets"` to `Build.py`. This builds the DLL against the installed art and leaves the existing packs untouched. Use `--bts` only when you also intend to regenerate the packs.
+
 Build and install `C2CMapImprovements.bin` with the other AMR packs. Regenerate it after changes to improvement art, plot L-system rules, era and style lists, particle effects or animation files. The pack contains original-scale models, idle and worked KFM poses, particle emitters and reusable layouts. It requires full-float RGBA vertex texture fetch for crop geometry in addition to the object pass.
 
 The DLL sends revealed improvement and bonus state independently, including work status, irrigation, yield, river banks, era and style. The bridge resolves placement on plot changes. Farm crop instances address a sequence of leaves in GPU memory. The vertex shader applies rotation, edge exclusions, terrain height and animation. The native PlotBuilder remains available for missing or unsupported art and when AMR is disabled. A native builder is unnecessary only when the renderer owns every visible component on the plot.

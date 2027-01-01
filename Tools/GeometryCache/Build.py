@@ -45,6 +45,10 @@ def main():
     llvm=a.lab/'PerformanceFinalClang23_2026-11-25/llvm/bin';msvc=a.lab/'OpenCiv4/deps/msvc'
     sdk=msvc/'Windows Kits/10';inc=sdk/'Include/10.0.26100.0'
     generate(inc/'shared/d3d9.h',out)
+    # Building just the bridge can use the installed mod without repacking art.
+    mod=a.mod or (a.bts/'Mods/Caveman2Cosmos/Assets' if a.bts else kit.parents[1]/'Assets')
+    from ImprovementOrigins import write_origins
+    write_origins(mod, a.bts, out/'ImprovementOrigins.h')
     fxc=sdk/'bin/10.0.26100.0/x64/fxc.exe'
     if a.bts:
         from MapModels import compile_models
@@ -56,7 +60,6 @@ def main():
         from MapCities import compile_cities
         from MapEffects import compile_effects
         from MapFlags import compile_flags
-        mod=a.mod or a.bts/'Mods/Caveman2Cosmos/Assets'
         network=compile_models(a.bts, mod, out/'C2CMapModels.bin')
         compile_objects(a.bts, mod, out/'C2CMapObjects.bin', network)
         compile_improvements(a.bts, mod, out/'C2CMapImprovements.bin')

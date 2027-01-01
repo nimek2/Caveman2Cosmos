@@ -59,6 +59,34 @@ struct GroundGrid : GroundView {
         return SUCCEEDED(indices->Unlock());
     }
 
+    // BtS queues partial globe updates before it sets the camera viewport.
+    // Cull with the supplied frustum, but draw only into its rectangle in
+    // the map texture. Snap both edges to pixels and adjust the transform
+    // so the samples line up with a full update, even at the map seam.
+    bool overviewViewport(IDirect3DDevice9* d,const float*& clip,float (&adjusted)[16]) const {
+        const float sx=clip[0]*halfX*scale,sy=clip[5]*halfY*scale;
+        if (clip[1] || clip[2] || clip[4] || clip[6] || sx<=0 || sy<=0 ||
+            (sx<=1.0001f && sy<=1.0001f)) return true;
+        D3DVIEWPORT9 v;
+        if (FAILED(d->GetViewport(&v))) return false;
+        memcpy(adjusted,clip,sizeof(adjusted));
+        auto fit=[](DWORD& start,DWORD& size,float zoom,float sign,float& factor,float& shift) {
+            const float half=.5f*size,center=half*(1-sign*shift/zoom),radius=half/zoom;
+            const float lo=(std::max)(0.f,std::round(center-radius));
+            const float hi=(std::min)(float(size),std::round(center+radius));
+            if (hi<=lo) return false;
+            factor*=size/(zoom*(hi-lo));
+            shift=sign*(size-lo-hi)/(hi-lo);
+            start+=DWORD(lo);
+            size=DWORD(hi-lo);
+            return true;
+        };
+        clip=adjusted;
+        return fit(v.X,v.Width,sx,1,adjusted[0],adjusted[3])
+            && fit(v.Y,v.Height,sy,-1,adjusted[5],adjusted[7])
+            && SUCCEEDED(d->SetViewport(&v));
+    }
+
     // D3D clip planes in world space. Test the most positive point of
     // each box, with a guard band for art extending past a plot centre.
     struct Frustum {

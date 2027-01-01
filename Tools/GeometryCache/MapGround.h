@@ -173,6 +173,8 @@ struct MapGround {
         MapHeights& field=surface.field;
         if (!apply && !open(d,field)) { lost(); return false; }
         if (!field.upload(d,w,h) || !upload()) return false;
+        float adjusted[16];
+        if (overview && !patches.overviewViewport(d,clip,adjusted)) return false;
         const BYTE* scene=LandscapeCache::Grid::scene;
         float fw=1,fh=1;
         auto fog=texture(scene,0x1c,fw,fh);

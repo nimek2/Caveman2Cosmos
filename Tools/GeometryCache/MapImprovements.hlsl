@@ -13,7 +13,7 @@ struct Output {
     float4 color : TEXCOORD2;
 };
 
-// A negative support below -1 encodes a plot-system piece. Keep
+// A support at or below -2 encodes a plot-system piece. Keep
 // catalogue offsets local until the GPU places the model and its emitters.
 void placePiece(inout float4 site,inout float support) {
     if (support<=-2) {
@@ -53,6 +53,13 @@ Output place(float4 v,float2 uv,float4 site,float support,bool skinned) {
             z=v.z>0 ? anchor : min(z,anchor);
         }
         z+=(v.z+.009+.002*kind)*grid.z;
+    } else if (support<0) {
+        // Static summit instances carry the local origin in site.zw and
+        // support. Keep the entire structure rigid against the same peak.
+        delta=v.xy+site.zw;
+        z=ground(site.xy)+(v.z+support)*grid.z;
+        tile=floor(v.w*.5);
+        light=v.w-2*tile;
     } else {
         float flags=site.w;
         float bank=floor(flags/512);

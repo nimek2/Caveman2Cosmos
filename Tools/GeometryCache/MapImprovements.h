@@ -3,11 +3,13 @@
 // changes select ranges from the same buffers as the other AMR art.
 struct Improvements {
     struct Entry { char tag[96]; UINT first,count,moving; };
+    struct Origin { const char* tag; UINT count; float x,y,z; };
     struct Draw { UINT model,start,faces,state; };
     struct Site {
         PlotCatalog::Output layout;
         FarmLayouts::Selection farm={};
         UINT flags=0,bank=0;
+        float originZ=0;
         TreeRadii trees;
     };
     std::vector<BYTE> data;
@@ -159,6 +161,22 @@ struct Improvements {
                     break;
                 }
                 if (!layout.primary) return 0;
+                // Standalone static art can hang below its authored origin.
+                // IMP stores such meshes centred on their lowest point.
+                const Entry& model=models[layout.primary-1];
+                if (!model.moving && !site.bank && !(flags&256)) {
+                    static constexpr Origin origins[]={
+#include "ImprovementOrigins.h"
+                        {nullptr,0,0,0,0}
+                    };
+                    for (const auto& o:origins) {
+                        if (o.count!=model.count || strcmp(o.tag,model.tag)) continue;
+                        layout.x=o.x;
+                        layout.y=o.y;
+                        site.originZ=o.z;
+                        break;
+                    }
+                }
             }
             // A plantation can consume a bPlace=0 bonus without producing
             // any leaves. Do not add the standalone wild resource NIF.
@@ -319,7 +337,8 @@ struct Improvements {
             }
             // Match the particle and wonder streams. 0 = ground, 1 = field,
             // values above 1 are the actual elevation of the water plane.
-            build.add(offset+id-1,{x+layout.x,y+layout.y,float(layout.rotation),float(flags),sea});
+            if (a.originZ<0) build.add(offset+id-1,{x,y,layout.x,layout.y,a.originZ});
+            else build.add(offset+id-1,{x+layout.x,y+layout.y,float(layout.rotation),float(flags),sea});
         }
         auto part=[&](const FarmLayouts::Piece& p) {
             build.add(offset+p.model-1,{x,y,float(p.x),float(p.y),-2.f-(a.flags*8+p.turn)});

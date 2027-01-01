@@ -1,4 +1,5 @@
 #include "MapFlags.h"
+#include "WorldUnitPreview.h"
 #include "DynamicViewportOptions.h"
 #include "CvArtFileMgr.h"
 #include "UnitMotion.h"
@@ -118,9 +119,19 @@ namespace MapUnits
             && MapFlags::active() && !MapFlags::needsHeight() && !GC.getGame().isGameMultiPlayer();
     }
 
+    bool fluidGraphics()
+    {
+        return active() && motion && owner && !hidden && !CvPlotPaging::landmarksOnly();
+    }
+
+    static bool fluidReplay()
+    {
+        return WorldTurn::publishingMission() && fluidGraphics();
+    }
+
     static bool runAhead()
     {
-        return active() && fastScene() && !WorldTurn::pending() && !WorldTurn::inSimulation();
+        return active() && fastScene() && (!WorldTurn::pending() || fluidReplay()) && !WorldTurn::inSimulation();
     }
 
     static void recordOrder(const CvSelectionGroup* group,bool native)
@@ -580,10 +591,10 @@ namespace MapUnits
         });
     }
 
-    static bool movable(const CvUnit& u)
+    static bool movable(const CvUnit& u,bool detached=false)
     {
-        return motion && owner && !WorldTurn::pending() && !CvPlotPaging::landmarksOnly()
-            && !gDLL->GetWorldBuilderMode() && CvUnit::isRealEntity(u.getEntity())
+        return motion && owner && (!WorldTurn::pending() || fluidReplay()) && !CvPlotPaging::landmarksOnly()
+            && !gDLL->GetWorldBuilderMode() && (detached || CvUnit::isRealEntity(u.getEntity()))
             && (u.getDomainType()==DOMAIN_LAND || u.getDomainType()==DOMAIN_SEA)
             && !u.isCargo() && u.getGroup() && u.plot();
     }
@@ -617,7 +628,8 @@ namespace MapUnits
                 return true;
             }
         }
-        if (to && quickMove(u) && !GC.getGame().isGameMultiPlayer())
+        if (to && (quickMove(u) || (fluidReplay() && WorldTurn::previewedMove(u.getOwner(),u.getID(),
+                GC.getMap().plotNum(to->getX(),to->getY())))) && !GC.getGame().isGameMultiPlayer())
         {
             moving.erase(&u);
             paths.erase(&u);
@@ -634,7 +646,7 @@ namespace MapUnits
             || stepDistance(from->getX(),from->getY(),to->getX(),to->getY())!=1
             || (it!=paths.end() && !it->second.empty() && it->second.back()!=from))
         {
-            if (it!=paths.end()) replay(u,it->second);
+            if (it!=paths.end() && !fluidReplay()) replay(u,it->second);
             paths[&u].clear();
             paths[&u].rejected=true;
             return false;
@@ -1236,6 +1248,78 @@ namespace MapUnits
         return describe(u,r,actor);
     }
 
+    // The bridge owns the animation clock. Use stable keys in the preview
+    // map, never a live unit as the owner of a speculative clip.
+    static void hideForPreview(CvUnit& u)
+    {
+        remove(u);
+        mark(u.plot());
+        if (CvUnit::isRealEntity(u.getEntity())) u.setVisible(false);
+    }
+
+    bool previewRoute(CvUnit& u,WorldTurn::UnitMotionPreview& p,unsigned milliseconds)
+    {
+        const CvViewport* view=GC.getCurrentViewport();
+        if (!fluidGraphics() || !view || p.path.empty()) return false;
+        UnitMotion::Actor actor={};
+        if (!describeAction(u,gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(u),actor)) return false;
+        actor.key=&p;
+        const float heading=(4-u.getFacingDirection(false))*.785398163f;
+        for (unsigned i=0;i<actor.regular;++i) actor.style[i].heading=heading;
+        std::vector<UnitMotion::Tile> tiles;
+        for (size_t i=0;i<=p.path.size();++i)
+        {
+            const CvPlot* plot=GC.getMap().plotByIndex(i ? p.path[i-1] : p.position);
+            if (!plot || !visible(u,*plot)) return false;
+            UnitMotion::Tile tile={plot,plot->getViewportX(),plot->getViewportY(),MapFlags::needsHeight() ? plot->getPoint().z : 0};
+            tiles.push_back(tile);
+        }
+        const UnitMotion::Request request={view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE(),
+            milliseconds,unsigned(tiles.size()),&tiles[0],&actor};
+        if (!motion(actor.key,&request)) return false;
+        hideForPreview(u);
+        return true;
+    }
+
+    bool previewBattle(CvUnit& u,CvUnit& defender,WorldTurn::UnitMotionPreview& p)
+    {
+        const CvViewport* view=GC.getCurrentViewport();
+        if (!fluidGraphics() || !view || !duel) return false;
+        UnitMotion::Duel plan={};
+        plan.width=view->getGridWidth();
+        plan.height=view->getGridHeight();
+        plan.step=GC.getPLOT_SIZE();
+        plan.slice=gDLL->getSecsPerTurn()*1000.f;
+        plan.milliseconds=1000;
+        UnitMotion::Round round={};
+        round.wave=1;
+        plan.rounds=&round;
+        plan.count=1;
+        const bool single=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
+        for (int i=0;i<2;++i)
+        {
+            CvUnit& unit=i ? defender : u;
+            const CvPlot* plot=GC.getMap().plotByIndex(i ? p.combatPlot : p.position);
+            UnitMotion::Actor& actor=plan.actors[i];
+            if (!plot || !visible(unit,*plot) || !describeAction(unit,single ? 1 : figures(unit),actor)) return false;
+            actor.key=i ? static_cast<const void*>(&p.defender) : &p;
+            actor.ranged=unit.isRanged();
+            round.alive[i]=actor.regular;
+            plan.tiles[i]={plot,plot->getViewportX(),plot->getViewportY(),MapFlags::needsHeight() ? plot->getPoint().z : 0};
+        }
+        if (!duel(&plan)) return false;
+        hideForPreview(u);
+        hideForPreview(defender);
+        return true;
+    }
+
+    void clearPreview(WorldTurn::UnitMotionPreview& p)
+    {
+        if (!motion || !active()) return;
+        motion(&p,NULL);
+        if (p.fighting) motion(&p.defender,NULL);
+    }
+
     bool preview(int x,int y,int width,int height)
     {
         if (!showPreview || !active()) return false;
@@ -1602,7 +1686,7 @@ namespace MapUnits
     // entity pointer, and never delay the game's damage or interception logic.
     static Strike* launch(CvUnit& u,const CvPlot& target,bool intercepted)
     {
-        if (!active() || !special || !owner || !u.plot() || WorldTurn::pending() || WorldTurn::inSimulation()
+        if (!active() || !special || !owner || !u.plot() || (WorldTurn::pending() && !fluidReplay()) || WorldTurn::inSimulation()
             || gDLL->GetWorldBuilderMode() || CvPlotPaging::landmarksOnly() || !target.isInViewport()
             || !target.isActiveVisible(false)) return NULL;
         const CvViewport* v=GC.getCurrentViewport();
@@ -1686,7 +1770,7 @@ namespace MapUnits
     static bool fly(const CvMissionDefinition& mission)
     {
         const MissionTypes type=mission.getMissionType();
-        if (!motion || !aircraft || !owner || WorldTurn::pending() || (type!=MISSION_AIRBOMB && type!=MISSION_AIRSTRIKE && type!=MISSION_RECON))
+        if (!motion || !aircraft || !owner || (WorldTurn::pending() && !fluidReplay()) || (type!=MISSION_AIRBOMB && type!=MISSION_AIRSTRIKE && type!=MISSION_RECON))
             return false;
         const CvViewport* view=GC.getCurrentViewport();
         const CvPlot* target=mission.getPlot();
@@ -1844,9 +1928,12 @@ namespace MapUnits
 
     static bool battle(const CvBattleDefinition& definition, bool defenderLeaves, bool camera)
     {
-        if (!duel || !active() || !owner || WorldTurn::pending() || !definition.getNumBattleRounds()) return false;
+        if (!duel || !active() || !owner || (WorldTurn::pending() && !fluidReplay()) || !definition.getNumBattleRounds()) return false;
         CvViewport* view=GC.getCurrentViewport();
         if (!view || view->getTransformType()!=VIEWPORT_TRANSFORM_TYPE_WINDOW) return false;
+        // A detached GPU duel owns both actors even when one side has
+        // no native model loaded. The native path still requires both.
+        const bool detached=fluidReplay() && runAhead();
         CvUnit* units[]={definition.getUnit(BATTLE_UNIT_ATTACKER),definition.getUnit(BATTLE_UNIT_DEFENDER)};
         const bool single=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
         UnitMotion::Duel plan={};
@@ -1858,8 +1945,7 @@ namespace MapUnits
         for (int i=0;i<2;++i)
         {
             CvUnit* u=units[i];
-            if (!u || !movable(*u) || !visible(*u,*u->plot()) || playing.count(u)
-                || u->isUsingDummyEntities()) return false;
+            if (!u || !movable(*u,detached) || !visible(*u,*u->plot()) || playing.count(u)) return false;
             // Combat has already been resolved. Start with the figures alive
             // *before* damage, then apply the game's actual losses per round.
             const int n=figures(*u,definition.getDamage(BattleUnitTypes(i),BATTLE_TIME_BEGIN));
@@ -1983,7 +2069,7 @@ namespace MapUnits
         CvViewport* view=GC.getCurrentViewport();
         UnitMotion::Actor actor;
         const int count=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(u);
-        if (seconds>0 && !combat && movable(u) && !u.isCombat() && !u.isDead() && view
+        if (seconds>0 && !combat && movable(u,follow && fluidReplay() && runAhead()) && !u.isCombat() && !u.isDead() && view
             && view->getTransformType()==VIEWPORT_TRANSFORM_TYPE_WINDOW && path.back()==u.plot()
             && describeAction(u,count,actor))
         {
@@ -2040,6 +2126,38 @@ namespace MapUnits
         return false;
     }
 
+    // The target of a previewed attack may be empty by publication.
+    // A paged-out unit has no native ExecuteMove callback. Submit its
+    // actual step on a render-owned key, just as for a combat advance.
+    static void publishStep(CvUnit& u,const CvPlot* from,const CvPlot* to)
+    {
+        accepted(u);
+        mark(from);
+        mark(to);
+        if (!from || !to || !runAhead() || !visible(u,*from) || !visible(u,*to)
+            || stepDistance(from->getX(),from->getY(),to->getX(),to->getY())!=1
+            || WorldTurn::previewedMove(u.getOwner(),u.getID(),GC.getMap().plotNum(to->getX(),to->getY())))
+        {
+            if (to) u.SetPosition(to);
+            return;
+        }
+        Path path;
+        path.push_back(from);
+        path.push_back(to);
+        path.heading=(4-u.getFacingDirection(false))*.785398163f;
+        presentations.push_back(Presentation());
+        Presentation& p=presentations.back();
+        p.id=u.getID();
+        p.player=u.getOwner();
+        if (playRoute(u,path,GC.getMissionInfo(MISSION_MOVE_TO).getTime()*gDLL->getSecsPerTurn(),false,&p))
+            detach(u);
+        else
+        {
+            presentations.pop_back();
+            u.SetPosition(to);
+        }
+    }
+
     static bool advanceAfterBattle(CvUnit& u,Presentation& p)
     {
         if (quickMove(u)) return false;
@@ -2056,13 +2174,28 @@ namespace MapUnits
         if (Presentation* p=fight(u))
             if (p->destination==u.plot()) return true;
         auto it=paths.find(&u);
-        if (it==paths.end()) return false;
+        if (it==paths.end())
+        {
+            if (seconds<=0 || !fluidReplay()) return false;
+            accepted(u);
+            return true;
+        }
         const bool rejected=it->second.rejected;
         Path path;
         path.heading=it->second.heading;
         path.swap(it->second);
         paths.erase(it);
         if (!path.empty() && playRoute(u,path,seconds,combat,NULL)) return true;
+        if (fluidReplay())
+        {
+            // The bridge can reject a model or route. Reconcile the final
+            // pose without launching another EXE mission during publication.
+            if (u.plot()) u.SetPosition(u.plot());
+            moving.erase(&u);
+            mark(u.plot());
+            accepted(u);
+            return true;
+        }
         // A single native route keeps the timer for the whole stack, even
         // if another member has already submitted its move to the GPU.
         if ((rejected || !path.empty()) && order && seconds>0 && runAhead())

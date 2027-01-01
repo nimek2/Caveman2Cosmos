@@ -480,6 +480,16 @@ static void executePlanned(CvMessageData* message,const std::map<CvMessageData*,
  }
  message->Execute();
 }
+// Only the owner thread replaying a player mission after DONE may
+// submit live animation while the world is still being published.
+static bool publishingPlayerMission=false;
+bool publishingMission(){return publishing && publishingPlayerMission && !onWorker();}
+bool previewedMove(int owner,int id,int destination){
+ if(!publishingMission())return false;
+ const auto& shown=active->unitPreview.shown;
+ const auto it=shown.find(std::make_pair(owner,id));
+ return it!=shown.end() && it->second==destination;
+}
 inline void publishMessages(){
  State& s=*active;
  s.clearUpgrades();
@@ -496,7 +506,9 @@ inline void publishMessages(){
    CvPlayer& player=GET_PLAYER((PlayerTypes)s.owner);
    const int64_t before=player.getGold();
 #endif
-   try{executePlanned(m,targets);}catch(...){delete m;throw;}
+   try{publishingPlayerMission=m->getType()==GAMEMESSAGE_PUSH_MISSION;
+    executePlanned(m,targets);publishingPlayerMission=false;
+   }catch(...){publishingPlayerMission=false;delete m;throw;}
 #ifdef C2C_PERFORMANCE_PORT_TEST
    if(upgrade && upgrade->planningCommand()==COMMAND_UPGRADE){
     const CvUnit* old=player.getUnit(upgrade->planningUnit());
@@ -511,7 +523,7 @@ inline void publishMessages(){
    delete m;++s.executed;
   }
  }catch(...){s.replaying=false;clearMessages(s.messages);throw;}
- s.messages.clear();s.replaying=false;
+ s.messages.clear();s.replaying=false;s.unitPreview.shown.clear();
  s.acknowledgeResearch();
 #ifdef C2C_PERFORMANCE_PORT_TEST
  recordOrders(s);
@@ -696,6 +708,7 @@ static bool openPlanningView(int owner,bool production)
   s.preview.clear();s.cityPreview.clear();s.citizens.clear();
   s.renderPending=s.inputFrame=false;
   early=true;
+  s.unitPreview.shown.clear();
   s.unitPreview.enabled=getBugOptionBOOL("MainInterface__Multitask",true) && GC.getGame().getCurrentMap()==MAP_EARTH;
   s.view.hover=s.unitPreview.enabled;
   // The planning view must not advance income, deals or city production.

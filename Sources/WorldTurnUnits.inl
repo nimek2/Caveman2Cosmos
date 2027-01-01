@@ -1,5 +1,6 @@
 #pragma once
 #include "CvUnitAI.h"
+#include "MapUnits.h"
 #include "CvSelectionGroup.h"
 #include "CvSelectionGroupAI.h"
 #include "CvPlot.h"
@@ -155,6 +156,7 @@ void clearUnitPresentation(){
  UnitPreviews& previews=active->unitPreview;
  for(UnitPreviews::Units::iterator i=previews.units.begin();i!=previews.units.end();++i){
   UnitMotionPreview& p=i->second;
+  if(p.gpu)MapUnits::clearPreview(p);
   destroyGraphicalCopy(p.defender);destroyGraphicalCopy(p.actor);
   CvUnit* unit=GET_PLAYER((PlayerTypes)p.owner).getUnit(p.id);
   if(unit&&unit->plot()&&CvUnit::isRealEntity(unit->getEntity()))
@@ -216,7 +218,7 @@ bool previewUnitMessage(CvMessageData* message){
   initial.position=GC.getMap().plotNum(unit->getX(),unit->getY());initial.remaining=unit->maxMoves();
  }
  UnitMotionPreview& state=existing==previews.units.end()?initial:existing->second;
- if(state.combatPlot>=0 || (existing!=previews.units.end()&&!state.actor))return true; // A fight has no speculative winner or onward path.
+ if(state.combatPlot>=0 || (existing!=previews.units.end()&&!state.gpu&&!state.actor))return true; // A fight has no speculative winner or onward path.
  // A second click follows the move the player has already watched.
  // Without queuing, the engine drops it while the real group is still busy.
  if(existing!=previews.units.end() && (state.next || state.moving))command.appendPlannedMove();
@@ -227,13 +229,16 @@ bool previewUnitMessage(CvMessageData* message){
  const int destination=GC.getMap().plotNum(target->getX(),target->getY());
  if(from==destination||remaining<=0||!previewPath(*unit,from,destination,remaining,path))return true;
  if(existing==previews.units.end()){
-  initial.actor=graphicalCopy(*unit);
+  initial.gpu=MapUnits::fluidGraphics();
+  if(!initial.gpu)initial.actor=graphicalCopy(*unit);
   previews.units.insert(std::make_pair(key,initial));
  }
  UnitMotionPreview& p=previews.units.find(key)->second;
  if(!append){
-  originalDll()->getEntityIFace()->StopAnimation(p.actor->getEntity());
-  p.actor->positionInputPreview(*GC.getMap().plotByIndex(p.position));p.actor->SetPosition(p.actor->plot());
+  if(p.actor){
+   originalDll()->getEntityIFace()->StopAnimation(p.actor->getEntity());
+   p.actor->positionInputPreview(*GC.getMap().plotByIndex(p.position));p.actor->SetPosition(p.actor->plot());
+  }
   p.path.clear();p.pathMoves.clear();p.next=0;p.moving=false;
  }
  CvPlot* previous=GC.getMap().plotByIndex(from);
@@ -254,7 +259,27 @@ void advanceUnitPresentation(){
  for(UnitPreviews::Units::iterator i=previews.units.begin();i!=previews.units.end();++i){
   UnitMotionPreview& p=i->second;
   CvUnit* unit=GET_PLAYER((PlayerTypes)p.owner).getUnit(p.id);
-  if(!unit||unit->isDelayedDeath()||!unit->plot()){p.next=0;p.path.clear();p.combatPlot=-1;p.moving=false;destroyGraphicalCopy(p.defender);destroyGraphicalCopy(p.actor);continue;}
+  if(!unit||unit->isDelayedDeath()||!unit->plot()){if(p.gpu)MapUnits::clearPreview(p);p.next=0;p.path.clear();p.combatPlot=-1;p.moving=false;destroyGraphicalCopy(p.defender);destroyGraphicalCopy(p.actor);continue;}
+  if(p.gpu){
+   if(p.next<p.path.size()){
+    const unsigned duration=std::max(1,GC.getMissionInfo(MISSION_MOVE_TO).getTime()*originalDll()->getMillisecsPerTurn());
+    if(!MapUnits::previewRoute(*unit,p,duration)){
+     p.path.clear();p.pathMoves.clear();p.next=0;p.combatPlot=-1;
+     continue;
+    }
+    p.next=p.path.size();p.position=p.path.back();p.remaining=p.pathMoves.back();
+    p.until=GetTickCount()+duration;
+    previews.shown[i->first]=p.position;
+   }
+   if(p.combatPlot>=0&&!p.fighting&&(!p.next||(LONG)(now-p.until)>=0)){
+    CvUnit* defender=GET_PLAYER((PlayerTypes)p.defenderOwner).getUnit(p.defenderId);
+    CvPlot* target=GC.getMap().plotByIndex(p.combatPlot);
+    if(defender&&target&&!defender->isDelayedDeath()&&defender->atPlot(target)
+       &&MapUnits::previewBattle(*unit,*defender,p))p.fighting=true;
+    else p.combatPlot=-1;
+   }
+   continue;
+  }
   if(!p.actor)continue;
   if(p.fighting){
    CvUnit* enemy=GET_PLAYER((PlayerTypes)p.defenderOwner).getUnit(p.defenderId);

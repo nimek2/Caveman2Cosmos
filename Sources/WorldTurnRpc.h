@@ -22,6 +22,8 @@ bool continuous();void noteCached(const char*);bool batchDirty(int domain,int bi
 bool deferCompletion(Call*,const char*);int replayModifier(int key);
 bool engineRpcActive();
 bool playerControl();
+bool publishingMission();
+bool previewedMove(int owner,int id,int destination);
 void presentPlanningSlice();
 bool inputPresentation();bool previewPromotion(int owner,int unit,int promotion);int previewLevels(int owner,int unit);
 int previewRetrains(int owner,int unit);

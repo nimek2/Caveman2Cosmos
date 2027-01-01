@@ -3714,17 +3714,17 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				//TB Debug: Without plot set, this routine ended up causing a crash at addMission below.
 
 				bool nativeBattle = false;
-				if (pPlot->isActiveVisible(false) && !pDefender->isUsingDummyEntities())
+				const bool fluidBattle = MapUnits::fluidReplay();
+				if (pPlot->isActiveVisible(false) && (fluidBattle || !pDefender->isUsingDummyEntities()))
 				{
-					//TB sameplot?
-					ExecuteMove(0.5f, true);
+					if (!fluidBattle) ExecuteMove(0.5f, true);
 					// The defender can leave its plot alive. Match the resolved escape
 					// destination used by the withdrawal and knockback branches below.
 					const bool defenderLeaves = (m_combatResult.bDefenderWithdrawn || m_combatResult.bDefenderKnockedBack)
 						&& m_combatResult.pPlot && !pPlot->isCity() && !m_combatResult.bAttackerStampedes
 						&& !m_combatResult.bAttackerOnslaught && getGroup();
-					nativeBattle = kBattle.isValid() && !CvPlotPaging::landmarksOnly()
-						&& !MapUnits::battle(kBattle, defenderLeaves, requestedBattleCamera);
+					nativeBattle = (fluidBattle || kBattle.isValid()) && !CvPlotPaging::landmarksOnly()
+						&& !MapUnits::battle(kBattle, defenderLeaves, requestedBattleCamera) && !fluidBattle;
 					if (nativeBattle) addMission(kBattle);
 				}
 				// An unseen fight has no clip to wait for either. Keep the
@@ -16664,7 +16664,11 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 			// Override bShow if check plot visible
 			if (bShow || bCheckPlotVisible && pNewPlot->isVisibleToWatchingHuman())
 			{
-				if (!MapUnits::queue(*this,pOldPlot,pNewPlot)) QueueMove(pNewPlot);
+				if (!MapUnits::queue(*this,pOldPlot,pNewPlot))
+				{
+					if (MapUnits::fluidReplay()) MapUnits::publishStep(*this,pOldPlot,pNewPlot);
+					else QueueMove(pNewPlot);
+				}
 			}
 			else
 			{
@@ -31437,7 +31441,13 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 			return;
 		}
 		if (type == MISSION_GOLDEN_AGE && MapUnits::perform(*attacker, type)) return;
-		if (!MapUnits::drop(mission) && !MapUnits::fly(mission) && !MapUnits::gesture(mission))
+		const bool submitted = MapUnits::drop(mission) || MapUnits::fly(mission) || MapUnits::gesture(mission);
+		if (!submitted && MapUnits::fluidReplay())
+		{
+			// A rejected clip still needs the normal combat finish callback.
+			if (MapUnits::order) MapUnits::order->complete();
+		}
+		else if (!submitted)
 		{
 			if (MapUnits::order) MapUnits::recordOrder(attacker->getGroup(), true);
 			// Unsupported missions (including intercepted drops) still

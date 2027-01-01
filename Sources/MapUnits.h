@@ -6,6 +6,7 @@ class CvMap;
 class NiPoint3;
 class CvSelectionGroup;
 
+namespace WorldTurn { struct UnitMotionPreview; }
 namespace MapUnits
 {
     // A mission can consume its unit or finish a nested order before the
@@ -22,6 +23,10 @@ namespace MapUnits
         bool needsTimer() const;
     };
     bool holdsBattleCamera();
+    bool fluidGraphics();
+    bool previewRoute(CvUnit& unit,WorldTurn::UnitMotionPreview& preview,unsigned milliseconds);
+    bool previewBattle(CvUnit& unit,CvUnit& defender,WorldTurn::UnitMotionPreview& preview);
+    void clearPreview(WorldTurn::UnitMotionPreview& preview);
     void commission(CvUnit& unit,MissionTypes mission);
     bool sabotage(CvUnit* spy,const CvPlot& target,bool nuclear);
     void triggerEffect(int effect,NiPoint3 position,float angle=0);

@@ -34,6 +34,26 @@ def generate(header,out):
         ''.join(forwarders(text,name,count) for name,count in interfaces.items()))
 
 
+def route_exits(mod,out):
+    # BtS keys a route by Connections, but checks the rotated ModelConnections
+    # of the chosen mesh for bridges. A dash inherits the connection mask.
+    import xml.etree.ElementTree as ET
+    from MapModels import STYLES, field, turns
+    directions='N NE E SE S SW W NW'.split()
+    def mask(text,turn):
+        return sum(1<<((directions.index(s)+2*turn)%8) for s in text.split() if s!='-')
+    exits={style:{} for style in STYLES}
+    for node in ET.parse(mod/'XML/Art/CIV4RouteModelInfos.xml').findall('.//{*}RouteModelInfo'):
+        row=exits.get(field(node,'RouteType').removeprefix('ROUTE_'))
+        if row is None: continue
+        for turn in turns(node):
+            links=mask(field(node,'Connections'),turn)
+            row.setdefault(links,mask(field(node,'ModelConnections') or '-',turn) or links)
+    with (out/'RouteExits.h').open('w',encoding='ascii') as f:
+        for row in exits.values():
+            f.write('{'+','.join(str(row[i]) for i in range(256))+'},\n')
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--lab',type=Path,required=True)
@@ -47,6 +67,7 @@ def main():
     generate(inc/'shared/d3d9.h',out)
     # Building just the bridge can use the installed mod without repacking art.
     mod=a.mod or (a.bts/'Mods/Caveman2Cosmos/Assets' if a.bts else kit.parents[1]/'Assets')
+    route_exits(mod,out)
     from ImprovementOrigins import write_origins
     write_origins(mod, a.bts, out/'ImprovementOrigins.h')
     fxc=sdk/'bin/10.0.26100.0/x64/fxc.exe'

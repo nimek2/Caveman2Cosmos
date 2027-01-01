@@ -88,12 +88,12 @@ struct Network {
                 const UINT seed=x*73856093u ^ y*19349663u;
                 const UINT river=(seed^(seed>>16))*0x7feb352du;
                 const UINT hash=(seed^(seed>>16))%48+48*((river^(river>>15))%48);
-                row[x]={float((v>>24)&15),float((v>>16)&15),float(crossings(v)),float(((v>>8)&127)+128*hash)};
+                row[x]={float((v>>24)&15),float((v>>16)&15),float(m.banks(x,y,v)),float(((v>>8)&127)+128*hash)};
             }
         })) return false;
         return MapPass::run(d,m.objects.network,m.w,m.h,resolve,dims,1,{tiles,rules},m.wrap);
     }
-    void schedule(Builder& build,int x,int y,DWORD data,bool spans) const {
+    void schedule(Builder& build,int x,int y,DWORD data,UINT banks) const {
         auto send=[&](UINT style,float code,float side) {
             for (const Stream& s:styles[style])
                 build.add(s.batch,{x+.5f,y+.5f,code,s.row,side});
@@ -102,17 +102,16 @@ struct Network {
         const UINT type=(data>>24)&15;
         if (!type || type>12) return;
         send(type,-1,1);
-        if (!spans) return;
-        for (UINT flags=crossings(data),i=0;flags;i++,flags>>=2) {
-            if (!(flags&3)) continue;
+        for (UINT i=0;i<4;++i) {
+            const UINT bank=(banks>>(2*i))&3;
+            if (bank<2) continue;
             const float code=-3.f-i;
-            if ((flags&3)==1) {
+            if (i<2 && bank==3) {
                 send(13,code,1);
                 if (rail(type)) send(14,code,2);
-            } else {
-                send(15,code,3);
-                send(15,code,-3);
             }
+            // A dock belongs to one bank, including on S and W edges.
+            send(15,code,3);
         }
     }
 } network;

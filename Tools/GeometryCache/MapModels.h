@@ -541,8 +541,8 @@ struct MapModels {
             map[i]=cell;
             // The GPU resolves flow and floodplain changes in the map pass.
             // Add or remove material streams when a crossing or style changes.
-            if (diff & (network.active ? 0xffef3000u : ~0x100000u)) invalidate(i%w,i/w);
-            if ((diff&0x0f0f5f00u) || crossings(diff)) networkDirty=true;
+            if (diff & (network.active ? 0xffefb000u : ~0x100000u)) invalidate(i%w,i/w);
+            if ((diff&0x0f0fdf00u) || crossings(diff)) networkDirty=true;
         }
     }
 
@@ -602,6 +602,46 @@ struct MapModels {
     static UINT crossings(DWORD data) {
         return (data>>28)|((data>>17)&112)|((data>>6)&128);
     }
+    // Rotate the route towards a crossing exactly as BtS does before
+    // looking up ModelConnections. Direction bits run N NE E SE S SW W NW.
+    static UINT routeExits(UINT style,UINT key,UINT rivers) {
+        static constexpr BYTE exits[][256]={
+#include "RouteExits.h"
+        };
+        if (!style || style>_countof(exits) || key>255) return 0;
+        for (UINT i=0;i<8;++i) {
+            if (!(rivers&(1u<<i))) continue;
+            const UINT corners=(1u<<((i+1)&7))|(1u<<((i+7)&7));
+            if (i&1) {
+                if (!(rivers&corners)) key|=1u<<i;
+                continue;
+            }
+            // A through road pushes the parallel arms towards the inland
+            // corners unless those arms also cross the river.
+            key=(key&~corners)|(1u<<i);
+            if (!(key&(1u<<(i^4)))) continue;
+            for (int turn:{-1,1}) {
+                const UINT arm=1u<<((i+2*turn)&7);
+                if ((key&arm) && !(rivers&arm)) key=(key&~arm)|(1u<<((i+3*turn)&7));
+            }
+        }
+        return exits[style-1][key];
+    }
+    // Each cardinal bank has its own two-bit code, N E S W. Older
+    // Surface3 clients supplied shared crossing permissions instead.
+    UINT banks(int x,int y,DWORD data) const {
+        if (!(data&0x0f000000)) return 0;
+        const UINT flags=crossings(data);
+        if (data&0x8000) return flags;
+        const DWORD south=cell(x,y-1),west=cell(x-1,y);
+        const UINT legacy[]={flags,flags>>4,crossings(south),crossings(west)>>4};
+        UINT result=0;
+        for (UINT i=0;i<4;++i) {
+            const UINT mode=legacy[i]&3;
+            if (mode) result|=(mode==1 ? 3u : 2u)<<(2*i);
+        }
+        return result;
+    }
     // Each shared corner is independent. Four roads (or four rails) can
     // meet diagonally unless a river runs through that corner. Its NW
     // plot stores all four river arms, so both banks make the same choice.
@@ -610,7 +650,7 @@ struct MapModels {
         for (int i=1;i<8;i+=2) {
             const UINT diagonal=1u<<i, sides=(1u<<(i-1))|(1u<<((i+1)&7));
             if (!(mask&diagonal)) continue;
-            // Keep an isolated diagonal, including a diagonal bridge.
+            // Keep an isolated diagonal road.
             if (!(routes&sides)) exits|=diagonal;
             else if ((compatible&(sides|diagonal))==(sides|diagonal)) {
                 const DWORD nw=cell(x-(i==3 || i==5),y+(i<4));
@@ -642,7 +682,7 @@ struct MapModels {
             if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(*build,x,y,q,seed);
         }
         if (build && network.active) {
-            network.schedule(*build,x,y,data,spans);
+            network.schedule(*build,x,y,data,spans ? banks(x,y,data) : 0);
             return 0;
         }
         UINT packed=0;
@@ -660,7 +700,6 @@ struct MapModels {
         }
         if (style && style<=12) {
             static const int dx[]={1,1,0,-1,-1,-1,0,1}, dy[]={0,1,1,1,0,-1,-1,-1};
-            const UINT flags=crossings(data);
             const bool isRail=rail(style);
             UINT routes=0, compatible=0, mask=0;
             for (int j=0;j<8;++j) {
@@ -669,32 +708,29 @@ struct MapModels {
                 if (!neighbor) continue;
                 routes|=1u<<j;
                 if (isRail==rail(neighbor)) compatible|=1u<<j;
-                // A road bridge still needs an approach on a rail tile.
-                const UINT edge=(2-j)&7;
-                if (!isRail || rail(neighbor) ||
-                    ((edge<4 ? flags : crossings(tile)) & (3u<<(2*(edge&3)))))
+                if (!isRail || rail(neighbor))
                     mask|=1u<<j;
             }
             mask=junction(x,y,routes,compatible,mask);
-            packed|=place(256*style+mask,seed^(seed>>16),x+.5f,y+.5f,0,build)<<12;
-            if (build && spans && flags) {
-                // N, NE, E, SE own the crossing once, including at the seam.
-                for (int i=0;i<4;++i) {
-                    const UINT mode=(flags>>(2*i))&3;
-                    if (!mode) continue;
-                    const int j=(2-i)&7;
-                    if (!(mask&(1u<<j))) continue;
-                    const float k=(i&1) ? .70710678f : 1.f;
-                    Instance point={x+.5f+dx[j]*.5f,y+.5f+dy[j]*.5f,dx[j]*k,-dy[j]*k,1.f};
-                    const UINT octant=(i+6)&7;
-                    if (mode==1) emit(*build,networkModels+(isRail && (compatible&(1u<<j))),point,octant);
-                    else {
-                        emit(*build,networkModels+2,point,octant);
-                        point.c=-point.c; point.s=-point.s;
-                        emit(*build,networkModels+2,point,octant^4);
-                    }
-                }
+            const UINT local=banks(x,y,data);
+            for (int i=0;i<8;i+=2) {
+                const UINT code=(local>>i)&3;
+                if (!code) continue;
+                const int j=(2-i)&7;
+                mask&=~(1u<<j);
+                if (code<2) continue;
+                mask|=1u<<j;
+                if (!build || !spans) continue;
+                const int u=x+dx[j],v=y+dy[j];
+                const DWORD other=cell(u,v);
+                const bool bridge=code==3 && ((banks(u,v,other)>>(i^4))&3)==3;
+                if (bridge && i>=4) continue;
+                const float sign=bridge ? 1.f : -1.f;
+                Instance point={x+.5f+dx[j]*.5f,y+.5f+dy[j]*.5f,dx[j]*sign,-dy[j]*sign,1.f};
+                const UINT model=bridge ? UINT(isRail && (compatible&(1u<<j))) : 2;
+                emit(*build,networkModels+model,point,(i+(bridge ? 6 : 2))&7);
             }
+            packed|=place(256*style+mask,seed^(seed>>16),x+.5f,y+.5f,0,build)<<12;
         }
         return packed;
     }

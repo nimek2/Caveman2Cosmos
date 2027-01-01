@@ -49,23 +49,24 @@ float4 main(float2 p:VPOS) : COLOR0 {
         float4 side=float4(e.x,n.x,w.x,s.x),diag=float4(ne.x,nw.x,sw.x,se.x);
         float4 sideRail=(side==5 || (side>=7 && side<=11));
         float4 diagRail=(diag==5 || (diag>=7 && diag<=11));
-        float4 edge=floor(frac(a.z*float4(.25,.0625,.015625,.00390625))*4);
-        float4 opp=floor(frac(float4(w.z,sw.z,s.z,nw.z)*float4(.015625,.0625,.25,.00390625))*4);
-        float4 straight=float4(edge.z,edge.x,opp.x,opp.z);
-        float4 angle=float4(edge.y,opp.w,opp.y,edge.w);
         float rail=isRail(a.x);
-        float4 links=(side>0 && (!rail || sideRail || straight>0));
-        float4 diagonal=(diag>0 && (!rail || diagRail || angle>0));
+        float4 links=(side>0 && (!rail || sideRail));
+        float4 diagonal=(diag>0 && (!rail || diagRail));
         float4 same=(side>0 && sideRail==rail);
         float4 elbow=(diagonal && diagRail==rail && same && same.yzwx && float4(n.y,nw.y,w.y,a.y)==0);
         float4 isolated=(side==0 && side.yzwx==0);
         links*=1-max(elbow,elbow.wxyz);
         diagonal*=max(elbow,isolated);
+        // Bank codes are N E S W. Preserve the dry junctions and bends.
+        float4 bank=floor(frac(a.z*float4(.25,.0625,.015625,.00390625))*4);
+        float4 farBank=floor(frac(float4(n.z,e.z,s.z,w.z)*float4(.015625,.00390625,.25,.0625))*4);
+        float4 approach=(bank>=2);
+        links=bank.yxwz ? approach.yxwz : links;
         float mask=dot(links+2*diagonal,float4(1,4,16,64));
         packed+=4096*pick(256*a.x+mask,seed-48*floor((seed+.25)/48)).x;
-        float4 railSpan=rail*float4(sideRail.y,diagRail.x,sideRail.x,diagRail.w);
-        float4 modes=(edge==1 ? 1+railSpan : (edge>1 ? 3 : 0));
-        spans=dot(modes*float4(links.y,diagonal.x,links.x,diagonal.w),float4(1,4,16,64));
+        float4 joined=(bank==3 && farBank==3);
+        float4 bridge=float4(1+rail*sideRail.y,1+rail*sideRail.x,0,0);
+        spans=dot(approach*(joined ? bridge : 3),float4(1,4,16,64));
     }
     return float4(packed,direction,spans,0);
 }

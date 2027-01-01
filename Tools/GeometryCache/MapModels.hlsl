@@ -23,9 +23,10 @@ void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
         if (span!=abs(direction)) {
             position=float4(0,0,-1,1); tex=0; fog=0; color=0; bank=0; return;
         }
-        float2 d=edge==0 ? float2(0,1) : float2(1,2-edge);
+        float2 d=edge==0 ? float2(0,1) : edge==1 ? float2(1,0) :
+                 edge==2 ? float2(0,-1) : float2(-1,0);
         placement.xy+=.5*d;
-        direction=1+fmod(edge+6+(direction<0 ? 4 : 0),8);
+        direction=1+fmod(2*edge+(span==3 ? 2 : 6),8);
 #else
         float road=floor(resolved.x/4096);
         float river=resolved.x-4096*road;
@@ -60,8 +61,7 @@ void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
         placement.zw=axis;
         direction=sign(direction);
     }
-    // Each dock already has an offset in its NIF. The second instance
-    // reverses the axis to reach the opposite bank.
+    // The dock NIF extends along +X, back towards the owning road.
     float2 rotated = v.xy*placement.z + float2(v.y,-v.x)*placement.w;
     float2 tile = placement.xy + rotated/180;
 #ifndef SPANS

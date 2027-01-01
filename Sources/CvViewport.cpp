@@ -1677,6 +1677,8 @@ namespace LandscapeOverlays
 	}
 
 	static bool crossingArt = false;
+	typedef unsigned (__cdecl *RouteExits)(unsigned style, unsigned neighbours, unsigned rivers);
+	static RouteExits routeExits = NULL;
 	static volatile LONG bridgePolicyDirty = 0;
 
 	void invalidateBridges()
@@ -1684,23 +1686,48 @@ namespace LandscapeOverlays
 		if (crossingArt && upload) InterlockedExchange(&bridgePolicyDirty, 1);
 	}
 
-	// Each undirected edge has one owner (N, NE, E, SE). Encode its
-	// river and technology state independently of the far end's route.
-	// The renderer checks both route styles and skips redundant diagonals.
-	static DWORD crossings(const CvPlot& p)
+	static DWORD crossings(const CvPlot& p, unsigned style)
 	{
 		const PlayerTypes viewer = GC.getGame().getActivePlayer();
-		if (viewer == NO_PLAYER || !p.getRiverCrossingCount()) return 0;
+		// Bit 15 distinguishes per-bank codes from legacy half-edge flags,
+		// including on a dry tile next to a river.
+		const DWORD format = routeExits ? 0x8000u : 0;
+		if (viewer == NO_PLAYER || !p.getRiverCrossingCount()) return format;
 		DWORD flags = 0;
-		for (int i = 0; i < 4; ++i)
+		if (routeExits)
 		{
-			if (!p.isRiverCrossing((DirectionTypes)i)) continue;
-			CvPlot* other = plotDirection(p.getX(), p.getY(), (DirectionTypes)i);
-			if (other) flags |= (p.shouldDisplayBridge(other, viewer) ? 1u : 2u) << (2*i);
+			// Native route selection uses isRoute for the neighbourhood,
+			// but only a revealed route can supply a visible bank.
+			unsigned neighbours = 0, rivers = 0;
+			CvPlot* adjacentPlots[NUM_DIRECTION_TYPES];
+			for (int i = 0; i < NUM_DIRECTION_TYPES; ++i)
+			{
+				CvPlot* other = adjacentPlots[i] = plotDirection(p.getX(), p.getY(), (DirectionTypes)i);
+				if (other && other->isRoute()) neighbours |= 1u << i;
+				if (p.isRiverCrossing((DirectionTypes)i)) rivers |= 1u << i;
+			}
+			const unsigned exits = routeExits(style, neighbours, rivers);
+			// N, E, S, W: 0 dry, 1 no approach, 2 dock, 3 bridge-capable.
+			for (int i = 0; i < NUM_DIRECTION_TYPES; i += 2)
+			{
+				if (!(rivers & (1u << i))) continue;
+				const unsigned code = !(exits & (1u << i)) ? 1u :
+					(p.shouldDisplayBridge(adjacentPlots[i], viewer) ? 3u : 2u);
+				flags |= code << i;
+			}
+		}
+		else
+		{
+			for (int i = 0; i < 4; ++i)
+			{
+				if (!p.isRiverCrossing((DirectionTypes)i)) continue;
+				CvPlot* other = plotDirection(p.getX(), p.getY(), (DirectionTypes)i);
+				if (other) flags |= (p.shouldDisplayBridge(other, viewer) ? 1u : 2u) << (2*i);
+			}
 		}
 		// Unused bits of style, river arms and flow. MapSurface strips
 		// these before the shared fog and terrain texture is sampled.
-		return ((flags & 15) << 28) | ((flags & 112) << 17) | ((flags & 128) << 6);
+		return format | ((flags & 15) << 28) | ((flags & 112) << 17) | ((flags & 128) << 6);
 	}
 
 	static DWORD surfaceCell(const CvPlot& p, TeamTypes team)
@@ -1721,7 +1748,7 @@ namespace LandscapeOverlays
 		const bool visible = p.isVisible(team, true);
 		const DWORD state = borders ? ((visible ? 128 : 0) | DWORD(p.getRevealedOwner(team, true)+1)) : (visible ? 255 : 0);
 		return (style << 24) | ((16 | arms) << 16) | (flow << 8) | state
-			| (style && crossingArt ? crossings(p) : 0);
+			| (style && crossingArt ? crossings(p, style) : 0);
 	}
 
 	static void updateSurface(const CvMap& map)
@@ -2137,6 +2164,7 @@ namespace LandscapeOverlays
 		objectArt = reinterpret_cast<ObjectArt>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapObjects1"));
 		upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface3"));
 		crossingArt = upload != NULL;
+		routeExits = crossingArt ? reinterpret_cast<RouteExits>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapRouteExits1")) : NULL;
 		if (!upload) upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface2"));
 		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? reinterpret_cast<const BYTE*>(GetModuleHandleA(NULL)) : NULL;
 		const BYTE lookup[] = { 0x6A, 0x01, 0x51, 0x8B, 0xC8, 0xFF, 0x15, 0x58, 0x29, 0xBC, 0x00, 0x83, 0xF8, 0xFF };

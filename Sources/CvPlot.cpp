@@ -8826,6 +8826,12 @@ void CvPlot::setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGr
         FAssertMsg(stored, "Validated railway storage update failed");
     }
     m_eRouteType = road;
+    // Road presence is part of the native route key on adjacent banks.
+    if (nativeNetworkChanged && GC.IsGraphicsInitialized())
+    {
+        foreach_(CvPlot* other, adjacent())
+            if (other->getRiverCrossingCount()) LandscapeOverlays::invalidateSurface(*other);
+    }
     if (newPrimary != NO_ROUTE) m_movementCharacteristicsHash ^= GC.getRouteInfo(newPrimary).getZobristValue();
     if (rail != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(road);
     TradeNetworkViews::routeLayersChanged(*this, oldRoad, oldRail);

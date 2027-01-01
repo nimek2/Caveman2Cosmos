@@ -195,6 +195,11 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapGround1(MapGround::Compose c
     return d->ground.change(x,y);
 }
 
+extern "C" __declspec(dllexport) unsigned __cdecl C2CMapRouteExits1(
+    UINT style,UINT neighbours,UINT rivers) {
+    return MapModels::routeExits(style,neighbours,rivers);
+}
+
 extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
     UINT width,UINT height,float scale,UINT wrap,const DWORD* cells) {
     Device* d=surfaceDevice;

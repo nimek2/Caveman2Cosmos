@@ -185,9 +185,15 @@ def palette(clip, bones, basis):
     matrices = []
     for chain, inverse in bones:
         m = basis
+        targets = set()
         for node in chain:
+            # A skin may put a bind offset under a bone of the same name.
+            # The KF targets the bone once. Keep the child's local transform.
+            name = node.name.lower()
             if node not in world:
-                world[node] = m @ local(node,channels.get(node.name.lower()),times)
+                channel = None if name in targets else channels.get(name)
+                world[node] = m @ local(node, channel, times)
+            targets.add(name)
             m = world[node]
         matrices.append((m @ inverse)[:,:3,:])
     return np.array(matrices), max(1, min(255, round(64/duration)))

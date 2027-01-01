@@ -7,6 +7,7 @@ namespace Multitask { void seedCulture(const CvCity&, const std::vector<int>&, s
 #include "SmartPython.h"
 #include "AdaptiveEmpireManagement.h"
 #include "WorldTurnRpc.h"
+#include "CvMessageData.h"
 #include "WorldCitizenPreview.h"
 #include "LegacySaveRecord.h"
 #include "PortableGrowthMath.h"
@@ -16649,6 +16650,25 @@ void CvCity::pushPreMergeTrainOrder(UnitTypes eUnit, bool bSave, bool bPop, bool
 	if (!GET_PLAYER(getOwner()).isPreMergedUnitBuildEnabled())
 	{
 		return;
+	}
+	// The city HUD submits pre-merged training directly, outside the usual
+	// message path. Give its preview and execution the same turn boundary.
+	if (WorldTurn::inputPresentation() && WorldTurn::planningView(getOwner()))
+	{
+		struct PreMergeOrder : CvNetPushOrder
+		{
+			bool pop, force;
+			PreMergeOrder(PlayerTypes owner, int city, UnitTypes unit, bool save, bool remove, bool append, bool forced)
+				: CvNetPushOrder(owner, city, ORDER_TRAIN, unit, save, append, !remove && !append), pop(remove), force(forced) {}
+			void Execute()
+			{
+				CvCity* city = GET_PLAYER(planningPlayer()).getCity(planningCity());
+				if (city) city->pushPreMergeTrainOrder((UnitTypes)planningData(), planningAlt(), pop, planningShift(), force);
+			}
+		};
+		CvMessageData* order = new PreMergeOrder(getOwner(), getID(), eUnit, bSave, bPop, bAppend, bForce);
+		if (WorldTurn::deferMessage(order)) return;
+		delete order;
 	}
 	pushOrder(ORDER_TRAIN, eUnit, 0xFFFF, bSave, bPop, bAppend, bForce, NULL, NO_UNITAI, AUX_CONTRACT_FLAG_PRE_MERGE);
 }

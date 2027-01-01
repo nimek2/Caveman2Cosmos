@@ -2516,7 +2516,7 @@ void CvGame::update()
 	&& !hasSelection
 	&& !gDLL->GetWorldBuilderMode())
 	{
-		if (playerAct.hasIdleCity() && playerAct.isForcedCityCycle())
+		if (!WorldTurn::earlyPlanning() && playerAct.hasIdleCity() && playerAct.isForcedCityCycle())
 		{
 			CvCity* city = playerAct.getIdleCity();
 			if (city)
@@ -2552,7 +2552,7 @@ again:
     // A request alone is not permission to expose the world. With no
     // scheduled handoff, wait until every active player has finished.
     const bool openPlanning=Multitask::planningRequested
-        && (Multitask::planningRound==getGameTurn() || getNumGameTurnActive()==0);
+        && (WorldTurn::earlyPlanning() || Multitask::planningRound==getGameTurn() || getNumGameTurnActive()==0);
     if (openPlanning) Multitask::attempted=true;
     Multitask::yieldRequested=false;
     if (openPlanning && WorldTurn::offerPlanning(getActivePlayer()))

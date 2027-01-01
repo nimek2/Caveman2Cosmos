@@ -1820,6 +1820,8 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 			CvPlayerAI& playerAct = GET_PLAYER(getActivePlayer());
 			if (playerAct.hasIdleCity())
 			{
+				if (WorldTurn::canPlanProduction(getActivePlayer()) && canDoControl(CONTROL_FORCEENDTURN))
+					return true;
 				CvCity* city = playerAct.getIdleCity();
 				if (city)
 				{
@@ -2068,7 +2070,7 @@ void CvGame::doControl(ControlTypes eControl)
 		case CONTROL_ENDTURN:
 		case CONTROL_ENDTURN_ALT:
 		{
-			if (gDLL->getInterfaceIFace()->isEndTurnMessage())
+			if (gDLL->getInterfaceIFace()->isEndTurnMessage() || GET_PLAYER(getActivePlayer()).hasIdleCity())
 			{
 				GC.getCurrentViewport()->stopMinimapBrowsing();
 				CvMessageControl::getInstance().sendTurnComplete();

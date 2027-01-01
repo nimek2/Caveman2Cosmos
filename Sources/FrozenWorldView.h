@@ -31,6 +31,9 @@ class FrozenView {
  }
  static bool input(UINT m){return (m>=WM_KEYFIRST&&m<=WM_KEYLAST)||(m>=WM_MOUSEFIRST&&m<=WM_MOUSELAST)||m==WM_CLOSE||m==WM_SYSCOMMAND;}
  bool previewKey(const Input& e)const{
+  // In the production chooser Return closes the city. Deferring it would
+  // end the following turn when the world publishes its messages.
+  if(choosingProduction && e.w==VK_RETURN && (e.message==WM_KEYDOWN || e.message==WM_KEYUP))return true;
   // W cycles groups and Escape closes the active panel via the HUD.
   return !e.modifiers && (e.message==WM_KEYDOWN || e.message==WM_KEYUP)
       && ((unitCycle && e.w=='W') || (hover && e.w==VK_ESCAPE));
@@ -63,12 +66,12 @@ class FrozenView {
  }
 public:
  unsigned captured,delivered,paintBlocked,begins,ends,cursorRestores;bool windowFound;
- bool unitCycle,hover;
+ bool unitCycle,hover,choosingProduction;
  DWORD nextHover;
  void rememberCursor(){clientCursor=GetCursor();}
  mutable UINT blockedMessage;
  __int64 firstCollectQpc,firstInputQpc,releasedQpc;
- FrozenView():window(NULL),knownWindow(NULL),knownClass(0),clientCursor(NULL),frozen(false),replaying(false),modifiers(0),captured(0),delivered(0),paintBlocked(0),begins(0),ends(0),cursorRestores(0),windowFound(false),unitCycle(false),hover(false),nextHover(0),blockedMessage(0),firstCollectQpc(0),firstInputQpc(0),releasedQpc(0){}
+ FrozenView():window(NULL),knownWindow(NULL),knownClass(0),clientCursor(NULL),frozen(false),replaying(false),modifiers(0),captured(0),delivered(0),paintBlocked(0),begins(0),ends(0),cursorRestores(0),windowFound(false),unitCycle(false),hover(false),choosingProduction(false),nextHover(0),blockedMessage(0),firstCollectQpc(0),firstInputQpc(0),releasedQpc(0){}
  ~FrozenView(){if(instance()==this)instance()=NULL;forgetWindow();}
  void begin(){
   window=NULL;

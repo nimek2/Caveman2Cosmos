@@ -160,7 +160,7 @@ bool previewCityMessage(CvMessageData* message){
    case ORDER_LIST: order=OrderData(ORDER_LIST,data,0,save);break;
    default:return true;
   }
-  if(active->unitPreview.enabled && id==productionChoice && !city->getNumOrdersQueued()
+  if(!active->view.choosingProduction && active->unitPreview.enabled && id==productionChoice && !city->getNumOrdersQueued()
      && !add->planningShift() && !add->planningCtrl() && !save){
    advanceChoice=true;
    active->refreshDecisions=true;

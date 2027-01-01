@@ -1084,17 +1084,23 @@ namespace Multitask
         missionIndex=0;
     }
 
-    bool requestPlanning(PlayerTypes owner)
+    bool canRequestPlanning(PlayerTypes owner)
     {
-        clearAuto();
-        planningRequested=false;
-        attempted=yieldRequested=false;
         const CvGame& game=GC.getGame();
         // Scheduling and the human's automatic moves must be identical with either UI mode.
         if (owner!=game.getActivePlayer() || game.isGameMultiPlayer() || game.isSimultaneousTeamTurns()
             || game.isMPOption(MPOPTION_SIMULTANEOUS_TURNS) || game.getCurrentMap()!=MAP_EARTH || game.getElapsedGameTurns()<=0
             || game.getAIAutoPlay(owner)>0 || gDLL->GetAutorun() || gDLL->GetWorldBuilderMode()
             || !getBugOptionBOOL("MainInterface__Multitask",true)) return false;
+        return true;
+    }
+
+    bool requestPlanning(PlayerTypes owner)
+    {
+        clearAuto();
+        planningRequested=false;
+        attempted=yieldRequested=false;
+        if (!canRequestPlanning(owner)) return false;
         planningRequested=shadowsPending=true;
         return true;
     }

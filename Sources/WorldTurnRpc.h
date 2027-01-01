@@ -15,6 +15,8 @@ CvDLLUtilityIFaceBase* originalDll();void dispatch(Call&,const char*);
 void checkpoint();bool begin(void (*run)(void*),void*);bool pump();void shutdown();
 void initialize();void poll();void autoplayBoundary(int owner);bool deferEndTurn(int owner,bool end);void executeOrders(int owner);
 void acceptedEndTurn(int owner, bool autoplay=false);
+bool canPlanProduction(int owner);
+bool beginProductionPlanning(int owner);
 bool deferMessage(::CvMessageData* message);void noteTurnFinished(int turn);
 bool continuous();void noteCached(const char*);bool batchDirty(int domain,int bit,bool value);bool pendingDirty(int domain,int bit,bool& value);
 bool deferCompletion(Call*,const char*);int replayModifier(int key);

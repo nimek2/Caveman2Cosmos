@@ -12921,7 +12921,8 @@ void CvPlayer::changeEndTurn(const bool bNewValue, const bool bForce)
 
 		if (bNewValue)
 		{
-			if (!bForce && isHumanPlayer() && hasIdleCity())
+			if (!bForce && isHumanPlayer() && hasIdleCity()
+				&& (canLeaderPromote() || !WorldTurn::beginProductionPlanning(getID())))
 			{
 				CvCity* city = getIdleCity();
 				if (city)

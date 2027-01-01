@@ -34,7 +34,7 @@
 #include <string>
 namespace Multitask
 {
- int settleHumanCities(int);
+ bool canRequestPlanning(PlayerTypes);
 #ifdef C2C_PERFORMANCE_PORT_TEST
  int unpaidCityTicks();
 #endif
@@ -78,6 +78,11 @@ struct State {
  Call* call;PyThreadState* python;PyThreadState* mainPython;bool released,planning,endRequested,replaying,serialRunning;int owner,turn,finishedTurn;
  void(*callback)(void*);void* context;std::vector<CvMessageData*> messages,publicationMessages;
  WorldTurnView::FrozenView view;bool planningHuman;
+ // Orders for queues already empty at End Turn belong to the next
+ // economic tick. Keep them separate from commands for the following turn.
+ std::vector<CvMessageData*> productionOrders;
+ std::set<int> productionCities,governors;
+ int advanceProduction;
  UnitPreviews unitPreview;
  std::map<CvMessageData*,int> specialistTargets;
  // Upgrading replaces the native unit. Reserve the cost in the HUD only
@@ -673,16 +678,8 @@ static bool blockingPopup(){
  return originalDll()->getInterfaceIFace()->isPopupUp();
 }
 
-// Open one input stream at the first safe update after End Turn.
-// Never dispatch into an active unit update.
-bool offerPlanning(int owner)
+static bool openPlanningView(int owner,bool production)
 {
- if(pending() || inSimulation() || rpcDepth || !continuous() || mode()!=1 || endTurnSource!=1
-    || owner!=endTurnOwner || endTurnNumber!=GC.getGame().getGameTurn()
-    || !enabled() || owner<0 || !GET_PLAYER((PlayerTypes)owner).isHumanPlayer()
-    || !GET_PLAYER((PlayerTypes)owner).isAlive()) return false;
- CvCity* choice=NULL;
- if(!early){
   initialize();
   if(!active || active->waiting()
      || originalDll()->isDiplomacy()) return false;
@@ -691,7 +688,7 @@ bool offerPlanning(int owner)
   Win32::update_hooks();
   s.view.begin();
   if(!s.view.windowFound){s.view.end(false);return false;}
-  s.owner=owner;s.turn=endTurnNumber;s.planning=s.planningHuman=true;
+  s.owner=owner;s.turn=GC.getGame().getGameTurn();s.planning=s.planningHuman=true;
   s.endRequested=s.popupReady=s.manualCommerce=s.refreshDecisions=s.cityTransition=false;
   s.clearUpgrades();
   s.specialistTargets.clear();
@@ -703,6 +700,53 @@ bool offerPlanning(int owner)
   s.view.hover=s.unitPreview.enabled;
   // The planning view must not advance income, deals or city production.
   originalDll()->getInterfaceIFace()->setEndTurnMessage(false);
+  s.view.choosingProduction=production;
+  if(production){
+   CvPlayer& player=GET_PLAYER((PlayerTypes)owner);
+   foreach_(CvCity* city,player.cities())
+    if(player.isIdleCity(city->getID()))s.productionCities.insert(city->getID());
+  }
+  s.advanceProduction=-1;
+  return true;
+}
+
+bool canPlanProduction(int owner)
+{
+ return owner>=0 && !early && !pending() && !inSimulation() && !rpcDepth && continuous()
+     && mode()==1 && enabled() && Multitask::canRequestPlanning((PlayerTypes)owner);
+}
+
+bool beginProductionPlanning(int owner)
+{
+ // Verify the window before accepting End Turn. If this fails, the caller
+ // keeps its normal idle-city check and the player still owns the turn.
+ return canPlanProduction(owner) && openPlanningView(owner,true);
+}
+
+// Read only the HUD copy. The live idle list stays unchanged during AI moves.
+static CvCity* pendingProduction(State& s){
+ CvPlayer& player=GET_PLAYER((PlayerTypes)s.owner);
+ foreach_(CvCity* city,player.cities()){
+  const int id=city->getID();
+  if(!s.productionCities.count(id) || !player.isIdleCity(id) || s.governors.count(id))continue;
+  const CityQueuePreview::Queue* queue=s.cityPreview.find(s.owner,id);
+  if(!queue || queue->empty())return city;
+ }
+ return NULL;
+}
+
+// Open one input stream at the first safe update after End Turn.
+// Never dispatch into an active unit update.
+bool offerPlanning(int owner)
+{
+ if(pending() || inSimulation() || rpcDepth || !continuous() || mode()!=1 || endTurnSource!=1
+    || owner!=endTurnOwner || endTurnNumber!=GC.getGame().getGameTurn()
+    || !enabled() || owner<0 || !GET_PLAYER((PlayerTypes)owner).isHumanPlayer()
+    || !GET_PLAYER((PlayerTypes)owner).isAlive()) return false;
+ CvCity* choice=NULL;
+ if(!early){
+  if(!openPlanningView(owner,false))return false;
+  State& s=*active;
 #ifdef C2C_PERFORMANCE_PORT_TEST
   sampleInput(choice!=NULL || s.unitPreview.enabled);
 #endif
@@ -722,7 +766,24 @@ bool offerPlanning(int owner)
   active->cityTransition=false;
   active->refreshDecisions=true;
  }
- if(!choice && !active->view.hasPreviewInput() && !unitFrameDue())return false;
+ // Moves can finish before the player supplies the last order.
+ // Keep the same interactive EXE frame until all required queues are covered.
+ bool waitForCity=false;
+ if(active->view.choosingProduction){
+  CvCity* next=pendingProduction(*active);
+  CvDLLInterfaceIFaceBase* ui=originalDll()->getInterfaceIFace();
+  if(!next || active->view.blockedMessage==WM_CLOSE || active->view.blockedMessage==WM_SYSCOMMAND){
+   active->view.choosingProduction=false;
+  }else{
+   waitForCity=GC.getGame().getNumGameTurnActive()==0;
+   if(!active->inputFrames || (!ui->getHeadSelectedCity() && !ui->isCityScreenUp() && !blockingPopup()))
+    choice=next;
+  }
+ }
+ if(!choice && !active->view.hasPreviewInput() && !unitFrameDue()){
+  if(waitForCity)presentPlanningSlice();
+  return waitForCity;
+ }
  earlyFrame=true;
  try{if(presentInput(choice))return true;}
  catch(...){earlyFrame=false;throw;}
@@ -800,6 +861,15 @@ bool resumePlanning()
  // Keep the input frame and ownership of the world while the native
  // trade screen can inspect or change either side of the deal.
  if(rpcDepth || (LONG)(GetTickCount()-active->renderUntil)<0 || negotiating())return false;
+ // Selection is still being enumerated while the HUD sends its command.
+ // Advance only after that callback has fully unwound.
+ if(active->view.choosingProduction && active->advanceProduction>=0){
+  CvDLLInterfaceIFaceBase* ui=originalDll()->getInterfaceIFace();
+  const CvCity* city=ui->getHeadSelectedCity();
+  if(city && city->getOwner()==active->owner && city->getID()==active->advanceProduction && !ui->isCityScreenUp())
+   ui->clearSelectedCities();
+  active->advanceProduction=-1;
+ }
  if(cityChoiceClosed())active->refreshDecisions=true;
  active->view.previewEnd();
  // Schedule from resume, not dispatch. Even a slow EXE frame must leave
@@ -846,7 +916,32 @@ bool begin(void(*callback)(void*),void* context){
  if(!s.task.start(run,NULL,false,true)){mainAcquire();InterlockedExchange(&worldPending,0);s.status=IDLE;clearUnitPresentation();if(continuous())s.view.end(true);return false;}
  return true;
 }
-void noteTurnFinished(int turn){if(active&&inSimulation())active->finishedTurn=turn;}
+// CvGame has ended the old turn and incremented the turn number. Execute
+// on the owner thread with the worker parked, before the new economy runs.
+struct PublishProduction : Call {
+ void execute(){
+  State& s=*active;
+  if(!s.cancel && ownerValid()){
+   for(size_t i=0;i<s.productionOrders.size();++i){
+    s.productionOrders[i]->Execute();
+    ++s.executed;
+   }
+  }else s.dropped+=(unsigned)s.productionOrders.size();
+  clearMessages(s.productionOrders);
+  for(std::set<int>::const_iterator i=s.productionCities.begin();i!=s.productionCities.end();++i)
+   s.cityPreview.erase(s.owner,*i);
+  s.productionCities.clear();
+  s.governors.clear();
+ }
+};
+void noteTurnFinished(int turn){
+ if(!active)return;
+ if(inSimulation())active->finishedTurn=turn;
+ if(active->turn==turn && !active->productionCities.empty()){
+  PublishProduction call;
+  dispatch(call,"Fluid production orders");
+ }
+}
 bool pump(){
  if(!pending())return true;if(rpcDepth)return false;State& s=*active;LARGE_INTEGER hz;QueryPerformanceFrequency(&hz);
  if(s.renderPending){
@@ -893,6 +988,7 @@ bool deferEndTurn(int owner,bool end){
  if(active&&!inSimulation()&&(!rpcDepth||inputPresentation())&&owner==active->owner&&(!active->popups.empty()||active->waiting())){
   active->endRequested=end;return true;
  }
+ if(early && active && active->view.choosingProduction && planningView(owner))return true;
  if(!active||!planningView(owner))return false;if(!end){active->endRequested=false;return pending();}
  if(pending()){active->endRequested=true;return true;}return false;
 }
@@ -901,10 +997,55 @@ void executeOrders(int owner){
  // Retained call site for older drivers; idle input goes directly to the engine.
 }
 bool reserveUpgrade(CvNetDoCommand& command);
+static bool bufferProduction(State& s,CvMessageData* message){
+ if(!early || !s.view.choosingProduction || !inputPresentation())return false;
+ const GameMessageTypes type=message->getType();
+ int id;
+ bool advance=false;
+ if(type==GAMEMESSAGE_PUSH_ORDER){
+  const CvNetPushOrder& add=*static_cast<CvNetPushOrder*>(message);
+  id=add.planningCity();
+  if(add.planningPlayer()!=s.owner || !s.productionCities.count(id))return false;
+  advance=!add.planningCtrl() && !add.planningShift();
+  // A replacement supersedes the previous provisional head. A repeated
+  // notification for one click must not fire two city production events.
+  if(advance && !s.productionOrders.empty() && s.productionOrders.back()->getType()==type){
+   const CvNetPushOrder& prev=*static_cast<CvNetPushOrder*>(s.productionOrders.back());
+   if(prev.planningCity()==id && !prev.planningCtrl() && !prev.planningShift()
+      && prev.planningOrder()==add.planningOrder() && prev.planningData()==add.planningData()
+      && prev.planningAlt()==add.planningAlt()){
+    delete message;return true;
+   }
+  }
+ }else if(type==GAMEMESSAGE_POP_ORDER){
+  const CvNetPopOrder& pop=*static_cast<CvNetPopOrder*>(message);
+  id=pop.planningCity();
+  if(pop.planningPlayer()!=s.owner || !s.productionCities.count(id))return false;
+ }else if(type==GAMEMESSAGE_DO_TASK){
+  const CvNetDoTask& task=*static_cast<CvNetDoTask*>(message);
+  id=task.planningCity();
+  if(task.planningPlayer()!=s.owner || task.planningTask()!=TASK_SET_AUTOMATED_PRODUCTION
+     || !s.productionCities.count(id))return false;
+  if(task.planningOption()){
+   if(!s.governors.insert(id).second){delete message;return true;}
+   advance=true;
+  }
+  else s.governors.erase(id);
+ }else return false;
+ s.productionOrders.push_back(message);++s.queued;
+ if(type!=GAMEMESSAGE_DO_TASK)previewMessage(message);
+ if(advance)s.advanceProduction=id;
+ s.refreshDecisions=true;
+ return true;
+}
 bool deferMessage(CvMessageData* message){
  if(!active||!pending()||!planningView(active->owner))return false;State& s=*active;
  const GameMessageTypes type=message->getType();
- if(type==GAMEMESSAGE_TURN_COMPLETE){if(!pending())return false;s.endRequested=true;delete message;return true;}
+ if(type==GAMEMESSAGE_TURN_COMPLETE){
+  if(!s.view.choosingProduction)s.endRequested=true;
+  delete message;return true;
+ }
+ if(bufferProduction(s,message))return true;
  if(s.unitPreview.enabled && inputPresentation() && type==GAMEMESSAGE_DO_COMMAND
     && reserveUpgrade(*static_cast<CvNetDoCommand*>(message))){
   delete message;
@@ -926,6 +1067,7 @@ void shutdown(){
  WorldTurnView::FrozenView::cancelPending();
  for(unsigned i=0;i<s.messages.size();++i)delete s.messages[i];s.messages.clear();for(unsigned i=0;i<s.publicationMessages.size();++i)delete s.publicationMessages[i];s.publicationMessages.clear();discardPopups();removePopupPython();removeEngineFacade();
  if(s.python){PyThreadState_Clear(s.python);PyThreadState_Delete(s.python);}if(s.signal)CloseHandle(s.signal);if(s.resume)CloseHandle(s.resume);
+ clearMessages(s.productionOrders);
  delete active;active=NULL;workerThread=0;worldRuntimeInstalled=false;
 }
 }

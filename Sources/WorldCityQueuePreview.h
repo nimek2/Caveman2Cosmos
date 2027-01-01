@@ -31,6 +31,7 @@ public:
   Queue& queue=cities[Key(owner,city)];
   if(index>=0&&index<(int)queue.size())queue.erase(queue.begin()+index);
  }
+ void erase(int owner,int city){cities.erase(Key(owner,city));}
  void clear(){cities.clear();}
 };
 }

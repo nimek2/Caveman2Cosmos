@@ -7594,7 +7594,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 		{
 			foreach_(CvUnit* unit, units())
 				if (!unit->isUsingDummyEntities())
-					gDLL->getEntityIFace()->updateEnemyGlow(unit->getUnitEntity());
+					if (!MapUnits::unitGraphics("updateEnemyGlow")) gDLL->getEntityIFace()->updateEnemyGlow(unit->getUnitEntity());
 		}
 
 		// C2C Optimization: If a plot with a resource changes owner, clear the vicinity cache for old and new players' cities.

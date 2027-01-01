@@ -19042,7 +19042,7 @@ void CvPlayer::doWarnings()
 		//update glow
 		if ( !pLoopUnit->isUsingDummyEntities() )
 		{
-			gDLL->getEntityIFace()->updateEnemyGlow(pLoopUnit->getUnitEntity());
+			if (!MapUnits::unitGraphics("updateEnemyGlow")) gDLL->getEntityIFace()->updateEnemyGlow(pLoopUnit->getUnitEntity());
 		}
 	}
 

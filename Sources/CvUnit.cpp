@@ -278,7 +278,7 @@ CvUnit::~CvUnit()
 		// Don't need to remove entity when the app is shutting down, or crash can occur
 		if (!gDLL->GetDone() && GC.IsGraphicsInitialized())
 		{
-			gDLL->getEntityIFace()->RemoveUnitFromBattle(this);
+			if (!MapUnits::unitGraphics("RemoveUnitFromBattle")) gDLL->getEntityIFace()->RemoveUnitFromBattle(this);
 			CvDLLEntity::removeEntity(); // remove entity from engine
 		}
 		CvDLLEntity::destroyEntity(); // delete CvUnitEntity and detach from us
@@ -368,7 +368,7 @@ void CvUnit::reloadEntity(bool bForceLoad, bool bKeepReadyEntity)
 			// Destroy old entity, don't need to remove entity when the app is shutting down, or crash can occur
 			if (!gDLL->GetDone() && GC.IsGraphicsInitialized())
 			{
-				gDLL->getEntityIFace()->RemoveUnitFromBattle(this);
+				if (!MapUnits::unitGraphics("RemoveUnitFromBattle")) gDLL->getEntityIFace()->RemoveUnitFromBattle(this);
 				CvDLLEntity::removeEntity(); // remove entity from engine
 			}
 			CvDLLEntity::destroyEntity(); // delete CvUnitEntity and detach from us
@@ -1442,7 +1442,7 @@ void CvUnit::setPagingGraphicsHidden(bool hidden)
 	m_pagingGraphicsHidden = hidden;
 	if (hidden)
 	{
-		gDLL->getEntityIFace()->StopAnimation(getEntity());
+		if (!MapUnits::unitGraphics("StopAnimation")) gDLL->getEntityIFace()->StopAnimation(getEntity());
 		setVisible(false);
 	}
 	else
@@ -1927,7 +1927,7 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 		// XXX this is NOT a hack, without it, the game crashes.
 		if (!isUsingDummyEntities() && isInViewport())
 		{
-			gDLL->getEntityIFace()->RemoveUnitFromBattle(this);
+			if (!MapUnits::unitGraphics("RemoveUnitFromBattle")) gDLL->getEntityIFace()->RemoveUnitFromBattle(this);
 		}
 
 		FAssertMsg(!isCombat(), "isCombat did not return false as expected");
@@ -2048,13 +2048,15 @@ void CvUnit::NotifyEntity(MissionTypes eMission)
 	// independently by ExecuteMove, including native members of the group.
 	if (eMission == MISSION_BUILD && MapUnits::active()) MapUnits::accepted(*this);
 	if (MapUnits::perform(*this,eMission)) return;
-	const bool show = !isUsingDummyEntities() && isInViewport();
+	const bool visible = !isUsingDummyEntities() && isInViewport();
+	if (visible && MapUnits::deferNotification(*this, eMission)) return;
+	const bool show = visible && !MapUnits::unitGraphics("NotifyEntity");
 	if (MapUnits::active() && MapUnits::order && eMission >= 0 && eMission < GC.getNumMissionInfos()
 		&& GC.getMissionInfo(eMission).getTime() > 0 && MapUnits::runAhead())
 	{
 		MapUnits::recordOrder(getGroup(), show);
 	}
-	if (show && !MapUnits::deferNotification(*this, eMission))
+	if (show)
 	{
 		gDLL->getEntityIFace()->NotifyEntity(getUnitEntity(), eMission);
 	}
@@ -3965,7 +3967,8 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 						&& m_combatResult.pPlot && !pPlot->isCity() && !m_combatResult.bAttackerStampedes
 						&& !m_combatResult.bAttackerOnslaught && getGroup();
 					nativeBattle = (fluidBattle || kBattle.isValid()) && !CvPlotPaging::landmarksOnly()
-						&& !MapUnits::battle(kBattle, defenderLeaves, requestedBattleCamera) && !fluidBattle;
+						&& !MapUnits::battle(kBattle, defenderLeaves, requestedBattleCamera) && !fluidBattle
+						&& !MapUnits::unitGraphics("AddMission");
 					if (nativeBattle) addMission(kBattle);
 				}
 				// An unseen fight has no clip to wait for either. Keep the
@@ -4313,11 +4316,11 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 		//end the combat mission if this code executes first
 		if (!isUsingDummyEntities() && isInViewport())
 		{
-			gDLL->getEntityIFace()->RemoveUnitFromBattle(this);
+			if (!MapUnits::unitGraphics("RemoveUnitFromBattle")) gDLL->getEntityIFace()->RemoveUnitFromBattle(this);
 		}
 		if (!pDefender->isUsingDummyEntities() && pDefender->isInViewport())
 		{
-			gDLL->getEntityIFace()->RemoveUnitFromBattle(pDefender);
+			if (!MapUnits::unitGraphics("RemoveUnitFromBattle")) gDLL->getEntityIFace()->RemoveUnitFromBattle(pDefender);
 		}
 		setAttackPlot(NULL, false);
 		setCombatUnit(NULL);
@@ -8071,7 +8074,7 @@ void CvUnit::airCircle(bool bStart)
 	// Cancel previous native missions.
 	if ( !isUsingDummyEntities() && isInViewport() )
 	{
-		gDLL->getEntityIFace()->RemoveUnitFromBattle( this );
+		if (!MapUnits::unitGraphics("RemoveUnitFromBattle")) gDLL->getEntityIFace()->RemoveUnitFromBattle( this );
 
 		if (bStart)
 		{
@@ -17048,7 +17051,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 	//update glow
 	if (pNewPlot && !isUsingDummyEntities() && isInViewport())
 	{
-		gDLL->getEntityIFace()->updateEnemyGlow(getUnitEntity());
+		if (!MapUnits::unitGraphics("updateEnemyGlow")) gDLL->getEntityIFace()->updateEnemyGlow(getUnitEntity());
 	}
 	// Upgrade placement precedes promotion copying; do not assign a new school there.
 	if (!bInit && isPromotionReady() && pNewPlot && pNewPlot->getPlotCity() && pNewPlot->getPlotCity()->getOwner() == getOwner())
@@ -20168,7 +20171,7 @@ void CvUnit::setPromotionReady(bool bNewValue)
 		MapUnits::mark(plot());
 		if ( !isUsingDummyEntities() && isInViewport())
 		{
-			gDLL->getEntityIFace()->showPromotionGlow(getUnitEntity(), bNewValue);
+			if (!MapUnits::unitGraphics("showPromotionGlow")) gDLL->getEntityIFace()->showPromotionGlow(getUnitEntity(), bNewValue);
 		}
 
 		if (m_bPromotionReady)
@@ -22577,7 +22580,7 @@ void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPr
 			//update graphics
 			if (!isUsingDummyEntities() && isInViewport())
 			{
-				gDLL->getEntityIFace()->updatePromotionLayers(getUnitEntity());
+				if (!MapUnits::unitGraphics("updatePromotionLayers")) gDLL->getEntityIFace()->updatePromotionLayers(getUnitEntity());
 			}
 		}
 	}
@@ -23345,7 +23348,7 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, 
 			//update graphics
 			if (!isUsingDummyEntities() && isInViewport())
 			{
-				gDLL->getEntityIFace()->updatePromotionLayers(getUnitEntity());
+				if (!MapUnits::unitGraphics("updatePromotionLayers")) gDLL->getEntityIFace()->updatePromotionLayers(getUnitEntity());
 			}
 		}
 	}
@@ -31700,12 +31703,13 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 	{
 		if (!MapUnits::active())
 		{
+			if (MapUnits::unitGraphics("AddMission")) return;
 			gDLL->getEntityIFace()->AddMission(&mission);
 			return;
 		}
 		if (type == MISSION_GOLDEN_AGE && MapUnits::perform(*attacker, type)) return;
 		const bool submitted = MapUnits::drop(mission) || MapUnits::fly(mission) || MapUnits::gesture(mission);
-		if (!submitted && MapUnits::fluidReplay())
+		if (!submitted && (MapUnits::fluidReplay() || MapUnits::unitGraphics("AddMission")))
 		{
 			// A rejected clip still needs the normal combat finish callback.
 			if (MapUnits::order) MapUnits::order->complete();

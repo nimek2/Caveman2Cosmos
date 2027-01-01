@@ -6,6 +6,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "MapUnits.h"
 #include "Multitask.h"
 #include "SmartPython.h"
 #include "PersistentAIPlans.h"
@@ -5044,7 +5045,7 @@ void CvGame::updateUnitEnemyGlow()
 		foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)iI).units()
 		| filtered(!bind(&CvUnit::isUsingDummyEntities, _1)))
 		{
-			gDLL->getEntityIFace()->updateEnemyGlow(pLoopUnit->getUnitEntity());
+			if (!MapUnits::unitGraphics("updateEnemyGlow")) gDLL->getEntityIFace()->updateEnemyGlow(pLoopUnit->getUnitEntity());
 		}
 	}
 }

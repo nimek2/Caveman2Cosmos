@@ -24,6 +24,7 @@ namespace MapUnits
     };
     bool holdsBattleCamera();
     bool fluidGraphics();
+    bool unitGraphics(const char* operation);
     bool turnGraphics(const char* operation);
     bool turnTileArt(int x,int y);
     void nativeGraphics(const char* operation);

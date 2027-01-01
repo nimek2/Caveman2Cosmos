@@ -127,11 +127,15 @@ namespace MapUnits
     // The renderer must own both layers. A suspended, paged, or native
     // scene still needs the ordinary engine updates. Never skip simulation,
     // selection handles, or destruction of an existing entity.
+    static bool ownsScene()
+    {
+        return owner && !hidden && fastScene() && !GC.viewportsEnabled() && !GC.isGraphicalPaging()
+            && !CvPlotPaging::landmarksOnly() && !CvMap::isSwitchInProgress();
+    }
+
     static bool ownsTurnScene()
     {
-        if (!owner || hidden || !fastScene() || GC.viewportsEnabled() || GC.isGraphicalPaging()
-            || CvPlotPaging::landmarksOnly() || CvMap::isSwitchInProgress()) return false;
-        return WorldTurn::engineRpcActive() || WorldTurn::pending();
+        return (WorldTurn::engineRpcActive() || WorldTurn::pending()) && ownsScene();
     }
 
     // Calls are serialized by WorldTurn's handoff. Report once on publication,
@@ -162,6 +166,15 @@ namespace MapUnits
         }
         redirected.clear();
         delivered.clear();
+    }
+
+    // Ordinary player orders and synchronous AI turns can run without
+    // WorldTurn's EXE proxy. Check scene ownership at the source as well.
+    bool unitGraphics(const char* operation)
+    {
+        if (!ownsScene()) return false;
+        if (graphicsLog()) ++redirected[operation];
+        return true;
     }
 
     bool turnGraphics(const char* operation)
@@ -777,7 +790,7 @@ namespace MapUnits
             || stepDistance(from->getX(),from->getY(),to->getX(),to->getY())!=1
             || (it!=paths.end() && !it->second.empty() && it->second.back()!=from))
         {
-            if (it!=paths.end() && !fluidReplay()) replay(u,it->second);
+            if (it!=paths.end() && !fluidReplay() && !ownsScene()) replay(u,it->second);
             paths[&u].clear();
             paths[&u].rejected=true;
             return false;
@@ -1602,7 +1615,7 @@ namespace MapUnits
         // engine's selection target in the middle of a move order.
         stopPatrol(&u);
         instances.erase(&u);
-        gDLL->getEntityIFace()->StopAnimation(u.getEntity());
+        if (!unitGraphics("StopAnimation")) gDLL->getEntityIFace()->StopAnimation(u.getEntity());
         u.removeEntity();
         Playback p={u.getOwner(),u.getID(),end,u.getEntity(),
                     u.plot()->getViewportX(),u.plot()->getViewportY(),path};
@@ -2439,7 +2452,7 @@ namespace MapUnits
         auto it=paths.find(&u);
         if (it==paths.end())
         {
-            if (!fluidReplay()) return false;
+            if (!fluidReplay() && !unitGraphics("ExecuteMove")) return false;
             accepted(u);
             return true;
         }
@@ -2449,10 +2462,10 @@ namespace MapUnits
         path.swap(it->second);
         paths.erase(it);
         if (!path.empty() && playRoute(u,path,seconds,combat,NULL)) return true;
-        if (fluidReplay())
+        if (fluidReplay() || unitGraphics("ExecuteMove"))
         {
             // The bridge can reject a model or route. Reconcile the final
-            // pose without launching another EXE mission during publication.
+            // pose without launching an EXE mission.
             moving.erase(&u);
             mark(u.plot());
             accepted(u);

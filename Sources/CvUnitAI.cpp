@@ -1008,6 +1008,11 @@ void CvUnitAI::AI_killed()
 // Returns true if took an action or should wait to move later...
 bool CvUnitAI::AI_follow()
 {
+	return AI_follow(NULL);
+}
+
+bool CvUnitAI::AI_follow(FollowAmbushOdds* ambush)
+{
 	if (AI_followBombard())
 	{
 		return true;
@@ -1026,7 +1031,7 @@ bool CvUnitAI::AI_follow()
 		getGroup()->pushMission(MISSION_PILLAGE);
 		return true;
 	}
-	if (bCanAllMove && AI_anyAttack(1, 70, 2, true, true))
+	if (bCanAllMove && AI_anyAttack(1, 70, 2, true, true, NULL, NULL, ambush))
 	{
 		return true;
 	}
@@ -20747,7 +20752,7 @@ CvPlot* CvUnitAI::AI_anyAttackDirectEndTurn(CvPlot* target, int range) const
 	return found ? getPathEndTurnPlot() : NULL;
 }
 
-bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow, AssaultAttackPaths* assaultPaths, AttackCandidatePlots* candidates)
+bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow, AssaultAttackPaths* assaultPaths, AttackCandidatePlots* candidates, FollowAmbushOdds* ambush)
 {
 	MT_SCOPE(AI_anyAttack);
 	TARGET_DIAG_ACCUM(selectorPlots, ATTACK_SELECTOR_PLOTS);
@@ -20758,7 +20763,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 	PROFILE_FUNC();
 	FAssert(canMove());
 
-	if (AI_ambush(iOddsThreshold))
+	if (AI_ambush(iOddsThreshold, false, ambush))
 	{
 		NAVAL_DIAG_PHASE_RETURN((true));
 	}
@@ -34309,7 +34314,7 @@ bool CvUnitAI::AI_arrest()
 }
 
 
-bool CvUnitAI::AI_ambush(int iOddsThreshold, bool bAssassinationOnly)
+bool CvUnitAI::AI_ambush(int iOddsThreshold, bool bAssassinationOnly, FollowAmbushOdds* ambush)
 {
 	PROFILE_FUNC();
 
@@ -34318,6 +34323,7 @@ bool CvUnitAI::AI_ambush(int iOddsThreshold, bool bAssassinationOnly)
 
 	if (!bAssassinationOnly && canHunt(pPlot))
 	{
+		if (ambush) ambush->plot = NULL;
 		return getGroup()->pushMissionInternal(MISSION_HUNT, pPlot->getX(), pPlot->getY());
 	}
 
@@ -34348,7 +34354,24 @@ bool CvUnitAI::AI_ambush(int iOddsThreshold, bool bAssassinationOnly)
 	PROFILE("CvUnitAI::AI_anyAttack.FoundTargetforAmbush");
 	if (iVisDef > 0)
 	{
-		iValue = getGroup()->AI_attackOdds(pPlot, true, true, &bWinLikely, iOddsThreshold);
+		if (ambush && ambush->plot == pPlot && ambush->threshold == iOddsThreshold
+		&& ambush->detailed == StackPromotions::detailed())
+		{
+			iValue = ambush->odds;
+			bWinLikely = ambush->win;
+		}
+		else
+		{
+			iValue = getGroup()->AI_attackOdds(pPlot, true, true, &bWinLikely, iOddsThreshold);
+			if (ambush)
+			{
+				ambush->plot = pPlot;
+				ambush->threshold = iOddsThreshold;
+				ambush->detailed = StackPromotions::detailed();
+				ambush->odds = iValue;
+				ambush->win = bWinLikely;
+			}
+		}
 		iAdjustedOddsThreshold = AI_finalOddsThreshold(pPlot, iOddsThreshold);
 		if (bWinLikely)
 		{
@@ -34370,6 +34393,9 @@ bool CvUnitAI::AI_ambush(int iOddsThreshold, bool bAssassinationOnly)
 
 	if (iValue > 0 && iValue >= iAdjustedOddsThreshold)
 	{
+		// A rejected order can still clear the queue and change mission AI.
+		// Re-evaluate the group before the next unit tries an ambush.
+		if (ambush) ambush->plot = NULL;
 		if (bCanAssassinate)
 		{
 			return getGroup()->pushMissionInternal(MISSION_ASSASSINATE, pPlot->getX(), pPlot->getY());

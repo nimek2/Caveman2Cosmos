@@ -103,7 +103,15 @@ public:
      * - Handles attacks, pillaging, and movement toward objectives.
      * - Returns true if an action is performed.
      */
+	struct FollowAmbushOdds
+	{
+		const CvPlot* plot;
+		int threshold, odds;
+		bool win, detailed;
+		FollowAmbushOdds() : plot(NULL), threshold(0), odds(0), win(false), detailed(false) {}
+	};
 	bool AI_follow();
+	bool AI_follow(FollowAmbushOdds* ambush);
 
     /**
      * Loads the unit onto a transport or performs a loading mission.
@@ -375,7 +383,7 @@ public:
      *   2. Perform ambush if odds are above threshold.
      *   3. Return true if action taken.
      */
-    bool AI_ambush(int iOddsThreshold, bool bAssassinationOnly = false);
+    bool AI_ambush(int iOddsThreshold, bool bAssassinationOnly = false, FollowAmbushOdds* ambush = NULL);
 
     /**
      * Activates a status effect (promotion) for the unit or stack.
@@ -1776,7 +1784,7 @@ protected:
      *   2. Moves to and attacks the best target.
      *   3. Returns true if attack was performed.
      */
-	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false, AssaultAttackPaths* assaultPaths = NULL, class AttackCandidatePlots* candidates = NULL);
+	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false, AssaultAttackPaths* assaultPaths = NULL, class AttackCandidatePlots* candidates = NULL, FollowAmbushOdds* ambush = NULL);
 	CvPlot* AI_anyAttackDirectEndTurn(CvPlot* target, int range) const;
 	bool AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, class AttackCandidateMemo* memo = NULL, class AttackCandidatePlots* candidates = NULL);
 

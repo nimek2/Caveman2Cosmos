@@ -21,6 +21,7 @@
 #include "CvSelectionGroupAI.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
+#include "CvUnitAI.h"
 #include "CvImprovementInfo.h"
 
 // Public Functions...
@@ -294,13 +295,16 @@ bool CvSelectionGroupAI::AI_update()
 		// if we not group attacking, then check for follow action
 		if (!m_bGroupAttack)
 		{
+			// The first accepted mission ends this loop. Only the forced group
+			// forecast is shared. Each unit still selects and validates its action.
+			CvUnitAI::FollowAmbushOdds ambush;
 			foreach_ (CvUnit* unit, units() | filtered(CvUnit::fn::canMove()))
 			{
 				if (!readyToMove(true))
 					break;
 
 				resetPath();
-				if (unit->AI_follow())
+				if (static_cast<CvUnitAI*>(unit)->AI_follow(&ambush))
 				{
 					bFollow = true;
 					break;

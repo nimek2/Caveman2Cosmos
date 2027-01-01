@@ -27674,6 +27674,14 @@ int CvUnit::getSelectionSoundScript() const
 	{
 		iScriptId = GC.getCivilizationInfo(getCivilizationType()).getSelectionSoundScriptId();
 	}
+	if (MapUnits::active() && (MapUnits::instances.count(this) || MapUnits::playing.count(this)))
+	{
+		// FastGPU keeps a selection handle without a native scene node.
+		// Play the sound here so BtS never reads a position from that node.
+		const CvPlot* pPlot = plot();
+		if (iScriptId >= 0 && pPlot) gDLL->Do3DSound(iScriptId, pPlot->getPoint());
+		return -1;
+	}
 	return iScriptId;
 }
 

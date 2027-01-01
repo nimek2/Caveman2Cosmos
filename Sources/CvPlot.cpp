@@ -11718,7 +11718,7 @@ void CvPlot::updateFlagSymbol()
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("exe calls getCenterUnit() for plot at (%d, %d)\n", getX(), getY()).c_str());
 #endif
-	return !m_graphics || CvPlotPaging::landmarksOnly() ? NULL : m_pCenterUnit;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pCenterUnit;
 }
 
 /*DllExport*/ CvUnit* CvPlot::getDebugCenterUnit() const

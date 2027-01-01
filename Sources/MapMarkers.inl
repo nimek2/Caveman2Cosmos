@@ -110,7 +110,8 @@ namespace MapMarkers
 				bar(item.food, portions, colors);
 			}
 			portions.clear();
-			if (c->getProductionBarPercentages(portions))
+			// Processes such as Wealth return true without filling a progress bar.
+			if (c->getProductionBarPercentages(portions) && portions.size() >= NUM_INFOBAR_TYPES)
 			{
 				GAMETEXT.getCityBillboardProductionbarColors(c, colors);
 				bar(item.work, portions, colors);

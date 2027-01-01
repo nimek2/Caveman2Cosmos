@@ -68,6 +68,12 @@ uint16_t CvRandom::get(uint16_t usNum, const char* pszLog)
 	return us;
 }
 
+// Commit the position of rolls already resolved on a private combat stream.
+void CvRandom::discard(unsigned count)
+{
+	while (count--) m_ulRandomSeed = RANDOM_A * m_ulRandomSeed + RANDOM_C;
+}
+
 unsigned int CvRandom::getInt()
 {
 	const unsigned int low = get(MAX_UNSIGNED_SHORT, NULL);

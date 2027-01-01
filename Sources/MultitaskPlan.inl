@@ -1254,6 +1254,20 @@ namespace Multitask
         return local;
     }
 
+    // The early city UI can open before the local movement pass. Only
+    // trust the roster after the actual handoff, including the NPC turns.
+    bool movementSettled(const CvUnit& unit)
+    {
+        const PlayerTypes id=unit.getOwner();
+        if (planningRound!=GC.getGame().getGameTurn() || priorityRound!=planningRound || ready[id]) return false;
+        // An empire can resume remote groups after completing its local pass.
+        // Use the same group predicate as frontComplete for that case.
+        if (!suspended.test(id) && !GET_PLAYER(id).isTurnActive()) return true;
+        CvSelectionGroup* group=unit.getGroup();
+        return group && frontGroup(*group) && !group->AI_isGroupAttack()
+            && !group->readyToMove(true) && !group->readyToAuto() && !group->isBusy();
+    }
+
     // A fight or a regroup can leave another local action pending. Finish
     // that empire normally rather than suspending it with a live threat.
     static bool frontComplete(CvPlayer& player)

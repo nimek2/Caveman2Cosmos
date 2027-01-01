@@ -3,6 +3,7 @@
 #include <vector>
 #include <utility>
 class CvUnit;
+class CvMessageData;
 namespace WorldTurn {
 // Only graphical copies belong here. No unit is registered in a player, plot
 // or group, and the simulation never reads these positions or exploration.
@@ -13,9 +14,24 @@ struct UnitMotionPreview {
  bool moving,fighting,gpu;
  UnitMotionPreview():actor(NULL),defender(NULL),owner(-1),id(-1),position(-1),remaining(0),combatPlot(-1),defenderOwner(-1),defenderId(-1),next(0),until(0),moving(false),fighting(false),gpu(false){}
 };
+// A short-lived reservation only for a visible, adjacent human attack.
+// The order is owned by the FIFO. No simulation unit or plot carries a flag.
+struct CombatPlan;
+struct StableBattle {
+ const CvMessageData* order;
+ int defenderOwner,defender,from,to,attackerDamage,defenderDamage;
+ bst::shared_ptr<CombatPlan> plan;
+ int attackerEnd,defenderEnd;
+ bool leaves;
+ DWORD finish;
+ int rounds;
+ bool confirmed;
+ StableBattle():order(NULL),attackerEnd(0),defenderEnd(0),leaves(false),finish(0),rounds(0),confirmed(false){}
+};
 struct UnitPreviews {
  typedef std::map<std::pair<int,int>,UnitMotionPreview> Units;
  Units units;
+ std::map<int,StableBattle> battles;
  // A published move to the same tile must not start a second animation.
  std::map<std::pair<int,int>,int> shown;
  // Group IDs, never pointers into a simulation that resumes between frames.

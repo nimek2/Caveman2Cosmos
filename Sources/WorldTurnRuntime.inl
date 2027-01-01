@@ -35,6 +35,7 @@
 namespace Multitask
 {
  bool canRequestPlanning(PlayerTypes);
+ bool movementSettled(const CvUnit&);
 #ifdef C2C_PERFORMANCE_PORT_TEST
  int unpaidCityTicks();
 #endif
@@ -482,8 +483,29 @@ static void executePlanned(CvMessageData* message,const std::map<CvMessageData*,
 }
 // Only the owner thread replaying a player mission after DONE may
 // submit live animation while the world is still being published.
-static bool publishingPlayerMission=false;
+static const CvMessageData* publishingPlayerMission=NULL;
 bool publishingMission(){return publishing && publishingPlayerMission && !onWorker();}
+static StableBattle* matchingBattle(const CvUnit& a,const CvUnit& d){
+ if(!publishingMission()||a.getOwner()!=active->owner)return NULL;
+ auto& battles=active->unitPreview.battles;
+ auto it=battles.find(a.getID());
+ if(it==battles.end())return NULL;
+ StableBattle& b=it->second;
+ if(b.order!=publishingPlayerMission||b.defenderOwner!=d.getOwner()||b.defender!=d.getID()
+    ||a.plot()!=GC.getMap().plotByIndex(b.from)||d.plot()!=GC.getMap().plotByIndex(b.to))return NULL;
+ return &b;
+}
+StableBattle* pendingBattle(const CvUnit& a,const CvUnit& d){
+ StableBattle* b=matchingBattle(a,d);
+ if(!b||!b->plan||b->confirmed||b->attackerDamage!=a.getDamage()||b->defenderDamage!=d.getDamage())return NULL;
+ return b;
+}
+bool previewedBattle(const CvUnit& a,const CvUnit& d,int rounds){
+ const StableBattle* b=matchingBattle(a,d);
+ const bool matched=b&&b->confirmed&&b->rounds==rounds&&d.getDamage()==b->defenderEnd&&a.getDamage()==b->attackerEnd
+     &&(LONG)(GetTickCount()-b->finish)>=0;
+ return matched;
+}
 bool previewedMove(int owner,int id,int destination){
  if(!publishingMission())return false;
  const auto& shown=active->unitPreview.shown;
@@ -506,9 +528,9 @@ inline void publishMessages(){
    CvPlayer& player=GET_PLAYER((PlayerTypes)s.owner);
    const int64_t before=player.getGold();
 #endif
-   try{publishingPlayerMission=m->getType()==GAMEMESSAGE_PUSH_MISSION;
-    executePlanned(m,targets);publishingPlayerMission=false;
-   }catch(...){publishingPlayerMission=false;delete m;throw;}
+   try{publishingPlayerMission=m->getType()==GAMEMESSAGE_PUSH_MISSION ? m : NULL;
+    executePlanned(m,targets);publishingPlayerMission=NULL;
+   }catch(...){publishingPlayerMission=NULL;delete m;throw;}
 #ifdef C2C_PERFORMANCE_PORT_TEST
    if(upgrade && upgrade->planningCommand()==COMMAND_UPGRADE){
     const CvUnit* old=player.getUnit(upgrade->planningUnit());
@@ -523,7 +545,7 @@ inline void publishMessages(){
    delete m;++s.executed;
   }
  }catch(...){s.replaying=false;clearMessages(s.messages);throw;}
- s.messages.clear();s.replaying=false;s.unitPreview.shown.clear();
+ s.messages.clear();s.replaying=false;s.unitPreview.shown.clear();s.unitPreview.battles.clear();
  s.acknowledgeResearch();
 #ifdef C2C_PERFORMANCE_PORT_TEST
  recordOrders(s);
@@ -708,7 +730,7 @@ static bool openPlanningView(int owner,bool production)
   s.preview.clear();s.cityPreview.clear();s.citizens.clear();
   s.renderPending=s.inputFrame=false;
   early=true;
-  s.unitPreview.shown.clear();
+  s.unitPreview.shown.clear();s.unitPreview.battles.clear();
   s.unitPreview.enabled=getBugOptionBOOL("MainInterface__Multitask",true) && GC.getGame().getCurrentMap()==MAP_EARTH;
   s.view.hover=s.unitPreview.enabled;
   // The planning view must not advance income, deals or city production.

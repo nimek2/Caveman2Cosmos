@@ -23,6 +23,7 @@ public:
 
 	void reseed(unsigned long ulNewValue);
 	unsigned long getSeed();
+	void discard(unsigned count);
 
 	// for serialization
 	void read(FDataStreamBase* pStream);

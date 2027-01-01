@@ -11,6 +11,7 @@
 #include "FaunaMultitask.h"
 #include "Multitask.h"
 #include "WorldTurnRpc.h"
+#include "CvRandom.h"
 #include "PackedSaveRecord.h"
 #include "CvPlotPaging.h"
 #include "PeacekeepingMissions.h"
@@ -2685,18 +2686,189 @@ namespace {
 	}
 }
 
-void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition& kBattle, bool bSamePlot)
+namespace WorldTurn
+{
+	// A buffered fight owns its counters. Reading the two real units for
+	// modifiers is safe at the planning barrier, mutating them is not.
+	struct DuelSide
+	{
+		CvUnit* unit;
+		// changeDamage applies the same positive hit to every heal-as track.
+		// Their clamped maximum is sufficient until the real hit is applied.
+		int damage, maxHP, first, initialFirst, power, stuns, knockbacks, repels, round;
+		int type, group, level, experience, baseStrength;
+		DuelSide(CvUnit& u)
+			: unit(&u), damage(u.getDamage()), maxHP(u.getMaxHP()), first(0), initialFirst(0),
+			  power(u.powerShotsTotal()), stuns(0), knockbacks(u.knockbackTotal()>0 ? u.knockbackRetriesTotal()+1 : 0),
+			  repels(u.repelTotal()>0 ? u.repelRetriesTotal()+1 : 0), round(0),
+			  type(u.getUnitType()), group(u.getGroupID()), level(u.getLevel()), experience(u.getExperience100()),
+			  baseStrength(u.baseCombatStr()) {}
+
+		bool matches(const CvUnit& u) const
+		{
+			return unit==&u && type==u.getUnitType() && group==u.getGroupID() && maxHP==u.getMaxHP()
+				&& level==u.getLevel() && experience==u.getExperience100() && baseStrength==u.baseCombatStr()
+				&& !u.isDelayedDeath() && !u.isCargo();
+		}
+		int strength(const CvPlot* plot,const CvUnit* enemy,int& fire,CombatDetails* details) const
+		{
+			const int maximum=unit->maxCombatStr(plot,enemy,details);
+			const int base=maximum*(maxHP-damage)/maxHP;
+			const int value=base + base*(unit->strAdjperRndTotal()*round)/100;
+			fire=(maximum+value+1)/2;
+			if (details)
+			{
+				details->iCurrHitPoints=maxHP-damage;
+				details->iCurrCombatStr=details->iMaxCombatStr*(maxHP-damage)/maxHP;
+			}
+			return value;
+		}
+		void publishCounters() const
+		{
+			unit->changeRoundCount(round-unit->getRoundCount());
+			unit->setCombatFirstStrikes(first);
+			unit->setCombatStuns(stuns);
+			unit->setCombatPowerShots(power);
+			unit->setCombatKnockbacks(knockbacks);
+			unit->setCombatRepels(repels);
+		}
+	};
+
+	struct CombatPlan
+	{
+		DuelSide a,d;
+		CombatResult result;
+		CombatDetails finalDetails;
+		CvBattleDefinition battle;
+		int turns;
+		bool stealth,checkedExit;
+		CvRandom hits,other;
+		unsigned draws;
+		// Only retained until this FIFO entry is executed or dropped. The
+		// captured pair and plot are validated before any callback may run.
+		std::vector<bst::function<void()> > effects;
+
+		CombatPlan(CvUnit& attacker,CvUnit& defender,const CvBattleDefinition& initial)
+			: a(attacker),d(defender),battle(initial),turns(0),
+			  stealth(attacker.isInvisible(defender.getTeam(),false,false)),checkedExit(false),draws(0)
+		{
+			const unsigned seed=GC.getGame().getSorenRand().getSeed()
+				^ (unsigned(attacker.getID())*2654435761u) ^ unsigned(defender.getID());
+			hits.init(seed);
+			other.init(seed^0x9e3779b9u);
+			a.initialFirst=a.first=stealth ? attacker.stealthStrikesTotal() : defender.immuneToFirstStrikes()
+				? 0 : attacker.firstStrikes()+roll(attacker.chanceFirstStrikes()+1);
+			d.initialFirst=d.first=attacker.immuneToFirstStrikes()
+				? 0 : defender.firstStrikes()+roll(defender.chanceFirstStrikes()+1);
+		}
+		int roll(int limit,bool hit=false)
+		{
+			++draws;
+			// Same scaling as getSorenRandNum, including the large stun rolls.
+			int scale=1;
+			while (limit>MAX_UNSIGNED_SHORT) { limit/=2; scale*=2; }
+			return (hit ? hits : other).get(limit)*scale;
+		}
+		bool valid(CvUnit& attacker,CvUnit& defender) const
+		{
+			if (!a.matches(attacker) || !d.matches(defender)
+				|| stealth!=attacker.isInvisible(defender.getTeam(),false,false)) return false;
+			return !checkedExit || result.pPlot==selectWithdrawPlot(false,&defender).get_value_or(nullptr);
+		}
+	};
+}
+
+namespace
+{
+	// Only values changed inside a round need a shadow. All other modifiers
+	// come from the same unit methods as a regular fight.
+	struct RoundView
+	{
+		const CvUnit& unit;
+		const WorldTurn::DuelSide* side;
+		int getDamage() const { return side ? side->damage : unit.getDamage(); }
+		int getHP() const { return side ? side->maxHP-side->damage : unit.getHP(); }
+		bool isDead() const { return side ? side->damage>=side->maxHP : unit.isDead(); }
+		int getCombatFirstStrikes() const { return side ? side->first : unit.getCombatFirstStrikes(); }
+		int getCombatPowerShots() const { return side ? side->power : unit.getCombatPowerShots(); }
+		int getCombatKnockbacks() const { return side ? side->knockbacks : unit.getCombatKnockbacks(); }
+		int getCombatRepels() const { return side ? side->repels : unit.getCombatRepels(); }
+		int getCombatStuns() const { return side ? side->stuns : unit.getCombatStuns(); }
+	};
+
+	// Execute normal combat immediately. For Fluid, copy just the arguments
+	// of each effect in order. Never capture a stack local by reference.
+	template<class F>
+	inline void combatEffect(WorldTurn::CombatPlan* plan, F action)
+	{
+		if (plan) plan->effects.push_back(action);
+		else action();
+	}
+
+	inline int combatRoll(WorldTurn::CombatPlan* plan, int limit, const char* name, bool hit=false)
+	{
+		return plan ? plan->roll(limit,hit) : GC.getGame().getSorenRandNum(limit,name);
+	}
+
+	void finishBattleDamage(CvBattleDefinition& battle,int attackerDamage,int defenderDamage)
+	{
+		battle.setDamage(BATTLE_UNIT_ATTACKER,BATTLE_TIME_END,attackerDamage);
+		battle.setDamage(BATTLE_UNIT_DEFENDER,BATTLE_TIME_END,defenderDamage);
+		if (battle.getUnit(BATTLE_UNIT_ATTACKER)->isRanged() && battle.getUnit(BATTLE_UNIT_DEFENDER)->isRanged())
+		{
+			battle.setDamage(BATTLE_UNIT_ATTACKER,BATTLE_TIME_RANGED,attackerDamage);
+			battle.setDamage(BATTLE_UNIT_DEFENDER,BATTLE_TIME_RANGED,defenderDamage);
+		}
+		else
+		{
+			battle.addDamage(BATTLE_UNIT_ATTACKER,BATTLE_TIME_RANGED,battle.getDamage(BATTLE_UNIT_ATTACKER,BATTLE_TIME_BEGIN));
+			battle.addDamage(BATTLE_UNIT_DEFENDER,BATTLE_TIME_RANGED,battle.getDamage(BATTLE_UNIT_DEFENDER,BATTLE_TIME_BEGIN));
+		}
+	}
+}
+
+bool CvUnit::bufferCombat(CvUnit& d,CvBattleDefinition& battle,WorldTurn::StableBattle& slot)
+{
+#ifdef OUTBREAKS_AND_AFFLICTIONS
+	// Immediate afflictions can change promotions between blows.
+	if (GC.getGame().isOption(GAMEOPTION_COMBAT_OUTBREAKS_AND_AFFLICTIONS)) return false;
+#endif
+	if (!canFight() || !d.canDefend() || isSuicide() || isBreakdownCombat(d.plot())
+		|| strAdjperAttTotal() || d.strAdjperDefTotal() || withdrawAdjperAttTotal()
+		|| AI_getPredictedHitPoints()!=-1 || d.AI_getPredictedHitPoints()!=-1) return false;
+	bst::shared_ptr<WorldTurn::CombatPlan> saved(new WorldTurn::CombatPlan(*this,d,battle));
+	resolveCombat(&d,d.plot(),saved->battle,false,saved.get());
+	finishBattleDamage(saved->battle,saved->a.damage,saved->d.damage);
+	saved->turns=planBattle(saved->battle,saved.get());
+	saved->battle.setMissionTime(saved->turns*gDLL->getSecsPerTurn());
+	slot.attackerEnd=saved->a.damage;
+	slot.defenderEnd=saved->d.damage;
+	slot.leaves=saved->result.pPlot && (saved->result.bDefenderWithdrawn || saved->result.bDefenderKnockedBack);
+	battle=saved->battle;
+	slot.plan=saved;
+	return true;
+}
+
+void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition& kBattle, bool bSamePlot, WorldTurn::CombatPlan* plan)
 {
     StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_FUNC();
 
+	const RoundView attacker={*this,plan ? &plan->a : NULL};
+	const RoundView defender={*pDefender,plan ? &plan->d : NULL};
+	CombatResult& result=plan ? plan->result : m_combatResult;
+	const auto attackerStrength=[&](int& fire, CombatDetails* details) {
+		return plan ? plan->a.strength(NULL,NULL,fire,details) : currCombatStrAndFirepower(NULL,NULL,fire,details);
+	};
 	CombatDetails cdAttackerDetails;
 	CombatDetails cdDefenderDetails;
 
-	AI_setPredictedHitPoints(-1);
-	pDefender->AI_setPredictedHitPoints(-1);
+	combatEffect(plan,[=]() mutable {
+		AI_setPredictedHitPoints(-1);
+		pDefender->AI_setPredictedHitPoints(-1);
+	});
 	int iAttackerFirepower;
-	int iAttackerStrength = currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower, &cdAttackerDetails);
+	int iAttackerStrength = attackerStrength(iAttackerFirepower, &cdAttackerDetails);
 	int iDefenderStrength = 0;
 	int iAttackerDamage = 0;
 	int iDefenderDamage = 0;
@@ -2704,35 +2876,35 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 
 	bool bAttackerWithdrawn = false;
 	//TB Combat Mods Begin
-	m_combatResult.bAttackerPursued = false;
-	m_combatResult.bDefenderPursued = false;
-	m_combatResult.bAttackerPursuedSustain = false;
-	m_combatResult.bDefenderPursuedSustain = false;
-	m_combatResult.bAttackerRepelled = false;
-	m_combatResult.bAttackerRefusedtoYield = false;
-	m_combatResult.bDefenderRefusedtoYield = false;
-	m_combatResult.bDefenderKnockedBack = false;
-	m_combatResult.bAttackerStampedes = false;
-	m_combatResult.bAttackerWithdraws = false;
-	m_combatResult.bAttackerOnslaught = false;
-	m_combatResult.bAttackerInjured = false;
-	m_combatResult.bDefenderInjured = false;
-	m_combatResult.bDeathMessaged = true;
-	m_combatResult.bDefenderHitAttackerWithDistanceAttack = false;
-	m_combatResult.bAttackerHitDefenderWithDistanceAttack = false;
-	m_combatResult.bNeverMelee = true;
+	result.bAttackerPursued = false;
+	result.bDefenderPursued = false;
+	result.bAttackerPursuedSustain = false;
+	result.bDefenderPursuedSustain = false;
+	result.bAttackerRepelled = false;
+	result.bAttackerRefusedtoYield = false;
+	result.bDefenderRefusedtoYield = false;
+	result.bDefenderKnockedBack = false;
+	result.bAttackerStampedes = false;
+	result.bAttackerWithdraws = false;
+	result.bAttackerOnslaught = false;
+	result.bAttackerInjured = false;
+	result.bDefenderInjured = false;
+	result.bDeathMessaged = true;
+	result.bDefenderHitAttackerWithDistanceAttack = false;
+	result.bAttackerHitDefenderWithDistanceAttack = false;
+	result.bNeverMelee = true;
 	int temporarypursuit = 0;
 	int iDefenderDodge = pDefender->dodgeVSOpponentProbTotal(this);
 	int iDefenderPrecision = pDefender->precisionVSOpponentProbTotal(this);
 	int iAttackerDodge = dodgeVSOpponentProbTotal(pDefender);
 	int iAttackerPrecision = precisionVSOpponentProbTotal(pDefender);
 	bool bBreakdown = false;
-	int iDefenderFirstStrikes = pDefender->getCombatFirstStrikes();
-	int iAttackerFirstStrikes = getCombatFirstStrikes();
+	int iDefenderFirstStrikes = defender.getCombatFirstStrikes();
+	int iAttackerFirstStrikes = attacker.getCombatFirstStrikes();
 	//TB Combat Mods End
 	bool bAttackerHasLostNoHP = true;
-	int iAttackerInitialDamage = getDamage();
-	int iDefenderInitialDamage = pDefender->getDamage();
+	int iAttackerInitialDamage = attacker.getDamage();
+	int iDefenderInitialDamage = defender.getDamage();
 	int iDefenderCombatRoll = 0;
 	int iAttackerCombatRoll = 0;
 	int WithdrawalRollResult = 0;
@@ -2750,28 +2922,30 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 	int iInitialDefGGXP = GET_PLAYER(pDefender->getOwner()).getCombatExperience();
 	const bool bDynamicXP = GC.getGame().isModderGameOption(MODDERGAMEOPTION_IMPROVED_XP);
 
-	getDefenderCombatValues(*pDefender, pPlot, iAttackerStrength, iAttackerFirepower, iDefenderOdds, iDefenderStrength, iAttackerDamage, iDefenderDamage, &cdDefenderDetails, pDefender);
+	getDefenderCombatValues(*pDefender, pPlot, iAttackerStrength, iAttackerFirepower, iDefenderOdds, iDefenderStrength, iAttackerDamage, iDefenderDamage, &cdDefenderDetails, pDefender, plan);
 	int iInitialAttackerStrength = iAttackerStrength;
 	int iInitialDefenderStrength = iDefenderStrength;
 #ifdef OUTBREAKS_AND_AFFLICTIONS
 	//TB Combat Mods Begin
-	for (int iI = 0; iI < GC.getNumPromotionLineInfos(); iI++)
-	{
-		if (hasAfflictOnAttackType((PromotionLineTypes)iI))
+	combatEffect(plan,[=]() mutable {
+		for (int iI = 0; iI < GC.getNumPromotionLineInfos(); iI++)
 		{
-			setAfflictOnAttackTypeAttemptedCount((PromotionLineTypes)iI, 0);
+			if (hasAfflictOnAttackType((PromotionLineTypes)iI))
+			{
+				setAfflictOnAttackTypeAttemptedCount((PromotionLineTypes)iI, 0);
+			}
+			if (pDefender->hasAfflictOnAttackType((PromotionLineTypes)iI))
+			{
+				pDefender->setAfflictOnAttackTypeAttemptedCount((PromotionLineTypes)iI, 0);
+			}
 		}
-		if (pDefender->hasAfflictOnAttackType((PromotionLineTypes)iI))
-		{
-			pDefender->setAfflictOnAttackTypeAttemptedCount((PromotionLineTypes)iI, 0);
-		}
-	}
+	});
 #endif
 	//  Determine Attack Withdraw odds
 	int iHitLimitThem = pDefender->getMaxHP() - combatLimit(pDefender);
 
-	int iNeededRoundsUs = (iDefenderDamage == 0 ? MAX_INT : (std::max(0, pDefender->getHP() - iHitLimitThem) + iDefenderDamage - 1 ) / iDefenderDamage);
-	int iNeededRoundsThem = (iAttackerDamage == 0 ? MAX_INT : (std::max(0, getHP()) + iAttackerDamage - 1 ) / iAttackerDamage);
+	int iNeededRoundsUs = (iDefenderDamage == 0 ? MAX_INT : (std::max(0, defender.getHP() - iHitLimitThem) + iDefenderDamage - 1 ) / iDefenderDamage);
+	int iNeededRoundsThem = (iAttackerDamage == 0 ? MAX_INT : (std::max(0, attacker.getHP()) + iAttackerDamage - 1 ) / iAttackerDamage);
 	int iAttackerWithdraw = withdrawVSOpponentProbTotal(pDefender, pPlot);
 	int iDefenderPursuit = pDefender->pursuitVSOpponentProbTotal(this);
 	int iAttackerEarly = earlyWithdrawTotal();
@@ -2793,7 +2967,6 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 	}
 
 	int EvaluatedAttWithdrawOdds = z;
-
 
 	int iAttackerKnockback = knockbackVSOpponentProbTotal(pDefender);
 	int iDefenderUnyielding = pDefender->unyieldingTotal();
@@ -2820,29 +2993,36 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 	iAttackerKillOdds /= 100;
 	//TB Combat Mods End
 
+	// Compute the logged odds now, while both participants are undamaged.
+	// With one visible defender the buffered fight has no collateral targets.
+	const int plannedOdds=plan ? getCombatOdds(this,pDefender) : 0;
 	if (isHuman() || pDefender->isHuman())
 	{
-		//Added ST
-		CyArgsList pyArgsCD;
-		pyArgsCD.add(gDLL->getPythonIFace()->makePythonObject(&cdAttackerDetails));
-		pyArgsCD.add(gDLL->getPythonIFace()->makePythonObject(&cdDefenderDetails));
-		pyArgsCD.add(getCombatOdds(this, pDefender));
-		CvEventReporter::getInstance().genericEvent("combatLogCalc", pyArgsCD.makeFunctionArgs());
+		combatEffect(plan,[=]() mutable {
+			CyArgsList pyArgsCD;
+			pyArgsCD.add(gDLL->getPythonIFace()->makePythonObject(&cdAttackerDetails));
+			pyArgsCD.add(gDLL->getPythonIFace()->makePythonObject(&cdDefenderDetails));
+			pyArgsCD.add(plan ? plannedOdds : getCombatOdds(this,pDefender));
+			CvEventReporter::getInstance().genericEvent("combatLogCalc", pyArgsCD.makeFunctionArgs());
+		});
 	}
 
-	collateralCombat(pPlot, pDefender);
+	combatEffect(plan,[=]() mutable {
+		collateralCombat(pPlot, pDefender);
+	});
 
 	int iCloseCombatRoundNum = -1;
+
 	//bool bTryMobileWithdraw = false;	//if unit will be trying to withdraw from a plot it occupies
 	//if (pPlot->getNumDefenders(pDefender->getOwner()) == 1 && pDefender->baseMoves() > baseMoves())	//must be faster than attacker
 	//{
 	//	bTryMobileWithdraw = true;
 	//}
-	int iWinningOdds = getCombatOdds(this, pDefender);
+	int iWinningOdds = plan ? plannedOdds : getCombatOdds(this,pDefender);
 	bool bDefenderSkirmish = false; //iWinningOdds > 60;
-	m_combatResult.bDefenderWithdrawn = false;
-	m_combatResult.pPlot = NULL;
-	m_combatResult.iTurnCount++;
+	result.bDefenderWithdrawn = false;
+	result.pPlot = NULL;
+	result.iTurnCount++;
 	//Compile the Repel values only once as necessary
 	int iDefenderRepel = pDefender->repelVSOpponentProbTotal(this);
 	int iAttackerUnyielding = unyieldingTotal();
@@ -2851,7 +3031,6 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 	int AdjustedRepelstep2 = ((AdjustedRepelstep1 > 100) ? 100 : AdjustedRepelstep1);
 	int AdjustedRepel = ((AdjustedRepelstep2 < 0) ? 0 : AdjustedRepelstep2);
 	bool bNoFurtherDamagetoDefender = false;
-
 
 	int iDefenderWithdraw = pDefender->withdrawVSOpponentProbTotal(this, pPlot);
 	int iAttackerPursuit = pursuitVSOpponentProbTotal(pDefender);
@@ -2864,8 +3043,8 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 	bool bVanillaCombat = GC.getGame().isOption(GAMEOPTION_COMBAT_VANILLA_ENGINE);
 	if (bVanillaCombat)
 	{
-		iAttackerStrength = currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower, &cdAttackerDetails);
-		getDefenderCombatValues(*pDefender, pPlot, iAttackerStrength, iAttackerFirepower, iDefenderOdds, iDefenderStrength, iAttackerDamage, iDefenderDamage, &cdDefenderDetails, pDefender);
+		iAttackerStrength = attackerStrength(iAttackerFirepower, &cdAttackerDetails);
+		getDefenderCombatValues(*pDefender, pPlot, iAttackerStrength, iAttackerFirepower, iDefenderOdds, iDefenderStrength, iAttackerDamage, iDefenderDamage, &cdDefenderDetails, pDefender, plan);
 		iDefenderHitChance = std::max(5, iDefenderOdds + ((iDefenderHitModifier * iDefenderOdds)/100));
 		iAttackerHitChance = std::max(5, iAttackerOdds + ((iAttackerHitModifier * iAttackerOdds)/100));
 	}
@@ -2873,18 +3052,18 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 	while (true)
 	{
 		//TB Combat Mods (StrAdjperRnd) begin
-		changeRoundCount(1);
-		pDefender->changeRoundCount(1);
+		if (plan) ++plan->a.round; else changeRoundCount(1);
+		if (plan) ++plan->d.round; else pDefender->changeRoundCount(1);
 		if (!bVanillaCombat)
 		{
-			iAttackerStrength = currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower, &cdAttackerDetails);
-			getDefenderCombatValues(*pDefender, pPlot, iAttackerStrength, iAttackerFirepower, iDefenderOdds, iDefenderStrength, iAttackerDamage, iDefenderDamage, &cdDefenderDetails, pDefender);
+			iAttackerStrength = attackerStrength(iAttackerFirepower, &cdAttackerDetails);
+			getDefenderCombatValues(*pDefender, pPlot, iAttackerStrength, iAttackerFirepower, iDefenderOdds, iDefenderStrength, iAttackerDamage, iDefenderDamage, &cdDefenderDetails, pDefender, plan);
 			iDefenderHitChance = std::max(5, iDefenderOdds + ((iDefenderHitModifier * iDefenderOdds)/100));
 			iAttackerHitChance = std::max(5, iAttackerOdds + ((iAttackerHitModifier * iAttackerOdds)/100));
 		}
 
 		//Check if this is a Breakdown Attack round and adjust the local bool so as to avoid reprocessing the Breakdown check multiple times per round.
-		if (isBreakdownCombat(pPlot, bSamePlot) && /*getCombatFirstStrikes() == 0 &&*/ pDefender->getCombatFirstStrikes() == 0)
+		if (!plan && isBreakdownCombat(pPlot, bSamePlot) && defender.getCombatFirstStrikes() == 0)
 		{
 			bBreakdown = true;
 		}
@@ -2895,23 +3074,24 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 		//TB Combat Mods (StrAdjperRnd) end
 
 		//TB Combat Mods begin
-		if (getCombatPowerShots() > 0)
+		if (attacker.getCombatPowerShots() > 0)
 		{
 			iAttackerPrecision += powerShotPrecisionModifierTotal();
 		}
-		if (pDefender->getCombatPowerShots() > 0)
+		if (defender.getCombatPowerShots() > 0)
 		{
 			iDefenderPrecision += pDefender->powerShotPrecisionModifierTotal();
 		}
 		iAttackerHitModifier = iAttackerPrecision - iDefenderDodge;
 		iDefenderHitModifier = iDefenderPrecision - iAttackerDodge;
 		iAttackerOdds = std::max((GC.getCOMBAT_DIE_SIDES() - iDefenderOdds), 0);
-		iDefenderCombatRoll = GC.getGame().getSorenRandNum(GC.getCOMBAT_DIE_SIDES(), "DefenderCombatRoll");
-		iAttackerCombatRoll = GC.getGame().getSorenRandNum(GC.getCOMBAT_DIE_SIDES(), "AttackerCombatRoll");
-		WithdrawalRollResult = GC.getGame().getSorenRandNum(100, "Withdrawal");
-		DefenderWithdrawalRollResult = GC.getGame().getSorenRandNum(100, "DefenderWithdrawal");
-		RepelRollResult = GC.getGame().getSorenRandNum(100, "Repel");
-		PursuitRollResult = GC.getGame().getSorenRandNum(100, "Pursuit");
+		iDefenderCombatRoll = combatRoll(plan, GC.getCOMBAT_DIE_SIDES(), "DefenderCombatRoll", true);
+		iAttackerCombatRoll = combatRoll(plan, GC.getCOMBAT_DIE_SIDES(), "AttackerCombatRoll", true);
+
+		WithdrawalRollResult = combatRoll(plan, 100, "Withdrawal");
+		DefenderWithdrawalRollResult = combatRoll(plan, 100, "DefenderWithdrawal");
+		RepelRollResult = combatRoll(plan, 100, "Repel");
+		PursuitRollResult = combatRoll(plan, 100, "Pursuit");
 		//Breakdown attack round?  If so we make the damage the defender would be dealt 0 and the chance of the attcker
 		//hitting absolute so as to get through all normal checks to roll the chance for damaging the defenses while the
 		//unit really does not engage in any counterattack against the defender.
@@ -2933,127 +3113,141 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 			changeExperience100(10, MAX_INT, false, false, true);
 		}
 		bool bNeitherRanged = (!pDefender->isRanged() && !isRanged());
-		bool bDefenderRangedbutOutofFS = (pDefender->isRanged() && pDefender->getCombatFirstStrikes() < 1);
+		bool bDefenderRangedbutOutofFS = (pDefender->isRanged() && defender.getCombatFirstStrikes() < 1);
 		bool bDefenderNotRanged = (!pDefender->isRanged());
-		bool bAttackerRangedbutOutofFS = (isRanged() && getCombatFirstStrikes() < 1);
+		bool bAttackerRangedbutOutofFS = (isRanged() && attacker.getCombatFirstStrikes() < 1);
 		bool bAttackerNotRanged = (!isRanged());
 		if (bNeitherRanged ||
 			((bDefenderRangedbutOutofFS || bDefenderNotRanged) &&
 			(bAttackerRangedbutOutofFS || bAttackerNotRanged)))
 		{
-			m_combatResult.bNeverMelee = false;
+			result.bNeverMelee = false;
 		}
 		//Defender's attack round
-		if (pDefender->getCombatStuns() == 0 && iDefenderCombatRoll < iDefenderHitChance)
+		if (defender.getCombatStuns() == 0 && iDefenderCombatRoll < iDefenderHitChance)
 		{
-			if (getCombatFirstStrikes() == 0)
+			if (attacker.getCombatFirstStrikes() == 0)
 			{
 				// TB Combat Mods Begin
 				//	Attacker Attempts Withdrawal
-				if ((getDamage() + iAttackerDamage) >= withdrawalHP(getMaxHP(), iAttackerEarly) && iAttackerWithdraw > 0)
+				if ((attacker.getDamage() + iAttackerDamage) >= withdrawalHP(getMaxHP(), iAttackerEarly) && iAttackerWithdraw > 0)
 				{
 					if (WithdrawalRollResult < AdjustedAttWithdrawal)
 					{
-						flankingStrikeCombat(pPlot, iAttackerStrength, iAttackerFirepower, pDefender);
+						combatEffect(plan,[=]() mutable {
+							flankingStrikeCombat(pPlot, iAttackerStrength, iAttackerFirepower, pDefender);
+						});
 						bAttackerWithdrawn = true;
 
-						if (!bDynamicXP)
-						{
-							changeExperience100(getExperiencefromWithdrawal(AdjustedAttWithdrawal) * 10 / 100, 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
+						combatEffect(plan,[=]() mutable {
+							if (!bDynamicXP)
+							{
+								changeExperience100(getExperiencefromWithdrawal(AdjustedAttWithdrawal) * 10 / 100, 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
 
-							int iExperience = 100 * pDefender->defenseXPValue() * iInitialAttackerStrength / iInitialDefenderStrength;
-							iExperience = range(iExperience, 100 * GC.getMIN_EXPERIENCE_PER_COMBAT(), 100 * GC.getMAX_EXPERIENCE_PER_COMBAT());
-							pDefender->changeExperience100(iExperience, 100 * pDefender->maxXPValue(this), true, pPlot->getOwner() == pDefender->getOwner(), true);
-						}
+								int iExperience = 100 * pDefender->defenseXPValue() * iInitialAttackerStrength / iInitialDefenderStrength;
+								iExperience = range(iExperience, 100 * GC.getMIN_EXPERIENCE_PER_COMBAT(), 100 * GC.getMAX_EXPERIENCE_PER_COMBAT());
+								pDefender->changeExperience100(iExperience, 100 * pDefender->maxXPValue(this), true, pPlot->getOwner() == pDefender->getOwner(), true);
+							}
+						});
 
 // BUG - Combat Events - start
-						CvEventReporter::getInstance().combatRetreat(this, pDefender);
-						m_combatResult.bAttackerWithdraws = true;
-						m_combatResult.bDeathMessaged = false;
+						combatEffect(plan,[=]() mutable {
+							CvEventReporter::getInstance().combatRetreat(this, pDefender);
+						});
+						result.bAttackerWithdraws = true;
+						result.bDeathMessaged = false;
 // BUG - Combat Events - end
 						break;
 					}
 					else if ((WithdrawalRollResult < iAttackerWithdraw) && (WithdrawalRollResult > AdjustedAttWithdrawal))
 					{
-						if ((getDamage() + iAttackerDamage) < getMaxHP())
+						if ((attacker.getDamage() + iAttackerDamage) < getMaxHP())
 						{
-							m_combatResult.bAttackerPursuedSustain = true;
+							result.bAttackerPursuedSustain = true;
 						}
 						else
 						{
-							m_combatResult.bAttackerPursued = true;
+							result.bAttackerPursued = true;
 						}
 					}
 				}
 				//TB Combat Mod (Afflict) begin
 				if (iAttackerDamage > 0)
 				{
-					m_combatResult.bAttackerInjured = true;
+					result.bAttackerInjured = true;
 				}
 				//TB Combat Mod (Afflict) end
-				changeDamage(iAttackerDamage, pDefender->getOwner());
+				if (plan) plan->a.damage=std::min(plan->a.maxHP,plan->a.damage+iAttackerDamage);
+				combatEffect(plan,[=]() mutable {
+					changeDamage(iAttackerDamage, pDefender->getOwner());
+				});
 				//TB Combat Mod begin
-				checkForStun(iAttackerDamage, pDefender);
+				checkForStun(iAttackerDamage, pDefender, plan, true);
 #ifdef OUTBREAKS_AND_AFFLICTIONS
 				checkForCritical(iAttackerDamage, pDefender);
 #endif
 				if (pDefender->dealsColdDamage())
 				{
-					changeColdDamage(iAttackerDamage);
+					combatEffect(plan,[=]() mutable {
+						changeColdDamage(iAttackerDamage);
+					});
 				}
 				//TB Combat Mod end
 
 				bAttackerHasLostNoHP = false;
 
-				if (pDefender->getCombatFirstStrikes() > 0 && pDefender->isRanged())
+				if (defender.getCombatFirstStrikes() > 0 && pDefender->isRanged())
 				{
 					kBattle.addFirstStrikes(BATTLE_UNIT_DEFENDER, 1);
 					kBattle.addDamage(BATTLE_UNIT_ATTACKER, BATTLE_TIME_RANGED, iAttackerDamage);
 				}
 
-				cdAttackerDetails.iCurrHitPoints = getHP();
+				cdAttackerDetails.iCurrHitPoints = attacker.getHP();
 
 				if (isHuman() || pDefender->isHuman())
 				{
-					CyArgsList pyArgs;
-					pyArgs.add(gDLL->getPythonIFace()->makePythonObject(&cdAttackerDetails));
-					pyArgs.add(gDLL->getPythonIFace()->makePythonObject(&cdDefenderDetails));
-					pyArgs.add(1);
-					pyArgs.add(iAttackerDamage);
-					CvEventReporter::getInstance().genericEvent("combatLogHit", pyArgs.makeFunctionArgs());
+					combatEffect(plan,[=]() mutable {
+						CyArgsList pyArgs;
+						pyArgs.add(gDLL->getPythonIFace()->makePythonObject(&cdAttackerDetails));
+						pyArgs.add(gDLL->getPythonIFace()->makePythonObject(&cdDefenderDetails));
+						pyArgs.add(1);
+						pyArgs.add(iAttackerDamage);
+						CvEventReporter::getInstance().genericEvent("combatLogHit", pyArgs.makeFunctionArgs());
+					});
 				}
 				//TB Combat Mods Begin (Repel)
 				//within the 'after attacker's first strikes segment'
 
-
-				if (pDefender->getCombatRepels() > 0)
+				if (defender.getCombatRepels() > 0)
 				{
 					if (RepelRollResult < AdjustedRepel)
 					{
-						m_combatResult.bAttackerRepelled = true;
-						m_combatResult.bDeathMessaged = false;
+						result.bAttackerRepelled = true;
+						result.bDeathMessaged = false;
 
 						if (!bDynamicXP)
 						{
-							pDefender->changeExperience100(getExperiencefromWithdrawal(AdjustedRepel) * 15 / 100, 100 * pDefender->maxXPValue(this), true, pPlot->getOwner() == getOwner(), true);
+							combatEffect(plan,[=]() mutable {
+								pDefender->changeExperience100(getExperiencefromWithdrawal(AdjustedRepel) * 15 / 100, 100 * pDefender->maxXPValue(this), true, pPlot->getOwner() == getOwner(), true);
+							});
 						}
 						break;
 					}
 					else if (RepelRollResult < iDefenderRepel && RepelRollResult > AdjustedRepel)
 					{
-						if ((pDefender->getDamage() + iDefenderDamage) < pDefender->getMaxHP())
+						if ((defender.getDamage() + iDefenderDamage) < pDefender->getMaxHP())
 						{
-							m_combatResult.bAttackerRefusedtoYieldSustain = true;
+							result.bAttackerRefusedtoYieldSustain = true;
 						}
 						else
 						{
-							m_combatResult.bAttackerRefusedtoYield = true;
+							result.bAttackerRefusedtoYield = true;
 						}
 					}
 				}
-				if (pDefender->getCombatFirstStrikes() > 0 && pDefender->isRanged())
+				if (defender.getCombatFirstStrikes() > 0 && pDefender->isRanged())
 				{
-					m_combatResult.bDefenderHitAttackerWithDistanceAttack = true;
+					result.bDefenderHitAttackerWithDistanceAttack = true;
 				}
 #ifdef OUTBREAKS_AND_AFFLICTIONS
 				if (GC.getGame().isOption(GAMEOPTION_COMBAT_OUTBREAKS_AND_AFFLICTIONS))
@@ -3069,12 +3263,12 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 								pDefender->isAfflictOnAttackTypeImmediate(eAfflictionLine) &&
 								pDefender->isAfflictOnAttackTypeAttempted(eAfflictionLine) == false)
 							{
-								bool bDistanceQualified = ((pDefender->getCombatFirstStrikes() > 0 && pDefender->isAfflictOnAttackTypeDistance(eAfflictionLine) && pDefender->isRanged()) ||
-															((pDefender->getCombatFirstStrikes() < 1 || !pDefender->isRanged()) && pDefender->isAfflictOnAttackTypeMelee(eAfflictionLine) && !(getCombatFirstStrikes() > 0 && isRanged())));
+								bool bDistanceQualified = ((defender.getCombatFirstStrikes() > 0 && pDefender->isAfflictOnAttackTypeDistance(eAfflictionLine) && pDefender->isRanged()) ||
+															((defender.getCombatFirstStrikes() < 1 || !pDefender->isRanged()) && pDefender->isAfflictOnAttackTypeMelee(eAfflictionLine) && !(attacker.getCombatFirstStrikes() > 0 && isRanged())));
 								if (bDistanceQualified)
 								{
 									int iDefendersPoisonChance = pDefender->getAfflictOnAttackTypeProbability(eAfflictionLine) - fortitudeTotal() - getUnitAfflictionTolerance(eAfflictionLine);
-									if (GC.getGame().getSorenRandNum(100, "DefendersPoisonRoll") < iDefendersPoisonChance)
+									if (combatRoll(plan, 100, "DefendersPoisonRoll") < iDefendersPoisonChance)
 									{
 										afflict(eAfflictionLine, true, pDefender);
 									}
@@ -3088,9 +3282,9 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 			}
 		}
 		//Attacker's attack round
-		if (getCombatStuns() == 0 && ((bVanillaCombat && iDefenderCombatRoll >= iDefenderHitChance) || (iAttackerCombatRoll < iAttackerHitChance)))
+		if (attacker.getCombatStuns() == 0 && ((bVanillaCombat && iDefenderCombatRoll >= iDefenderHitChance) || (iAttackerCombatRoll < iAttackerHitChance)))
 		{
-			if (pDefender->getCombatFirstStrikes() == 0)
+			if (defender.getCombatFirstStrikes() == 0)
 			{
 				if (GC.getGame().isModderGameOption(MODDERGAMEOPTION_DEFENDER_WITHDRAW))
 				{
@@ -3098,26 +3292,33 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 				}
 				//TB Combat Mods Begin
 				//Attacker attempts withdrawal due to combatlimit
-				if ((std::min(pDefender->getMaxHP(), pDefender->getDamage() + iDefenderDamage) > combatLimit(pDefender)) && (PursuitRollResult > pDefender->pursuitVSOpponentProbTotal(this)))
+				if ((std::min(pDefender->getMaxHP(), defender.getDamage() + iDefenderDamage) > combatLimit(pDefender)) && (PursuitRollResult > pDefender->pursuitVSOpponentProbTotal(this)))
 				{
-					if (!bBreakdown || getDamage() > combatLimit(this))
+					if (!bBreakdown || attacker.getDamage() > combatLimit(this))
 					{
-						if (!bDynamicXP)
-						{
-							int iWithdrawOdds = 100 - pDefender->pursuitVSOpponentProbTotal(this);
-							changeExperience100(getExperiencefromWithdrawal(iWithdrawOdds), 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
-							int iExperience = 100 * pDefender->defenseXPValue() * iInitialAttackerStrength / iInitialDefenderStrength;
-							iExperience = range(iExperience, 100 * GC.getMIN_EXPERIENCE_PER_COMBAT(), 100 * GC.getMAX_EXPERIENCE_PER_COMBAT());
-							pDefender->changeExperience100(iExperience, 100 * pDefender->maxXPValue(this), true, pPlot->getOwner() == pDefender->getOwner(), true);
-						}
+						combatEffect(plan,[=]() mutable {
+							if (!bDynamicXP)
+							{
+								int iWithdrawOdds = 100 - pDefender->pursuitVSOpponentProbTotal(this);
+								changeExperience100(getExperiencefromWithdrawal(iWithdrawOdds), 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
+								int iExperience = 100 * pDefender->defenseXPValue() * iInitialAttackerStrength / iInitialDefenderStrength;
+								iExperience = range(iExperience, 100 * GC.getMIN_EXPERIENCE_PER_COMBAT(), 100 * GC.getMAX_EXPERIENCE_PER_COMBAT());
+								pDefender->changeExperience100(iExperience, 100 * pDefender->maxXPValue(this), true, pPlot->getOwner() == pDefender->getOwner(), true);
+							}
+						});
 
 						if (temporarypursuit == 0)
 						{
-							m_combatResult.bDeathMessaged = false;
-							pDefender->setDamage(combatLimit(pDefender), getOwner());
+							result.bDeathMessaged = false;
+							if (plan) plan->d.damage=combatLimit(pDefender);
+							combatEffect(plan,[=]() mutable {
+								pDefender->setDamage(combatLimit(pDefender), getOwner());
+							});
 							if (dealsColdDamage())
 							{
-								pDefender->setColdDamage(combatLimit(pDefender));
+								combatEffect(plan,[=]() mutable {
+									pDefender->setColdDamage(combatLimit(pDefender));
+								});
 							}
 						}
 						temporarypursuit = 0;
@@ -3128,48 +3329,51 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 						bNoFurtherDamagetoDefender = true;
 					}
 				}
-				else if ((std::min(pDefender->getMaxHP(), pDefender->getDamage() + iDefenderDamage) > combatLimit(pDefender)) && (PursuitRollResult < pDefender->pursuitVSOpponentProbTotal(this)) && pDefender->pursuitVSOpponentProbTotal(this) > 0)
+				else if ((std::min(pDefender->getMaxHP(), defender.getDamage() + iDefenderDamage) > combatLimit(pDefender)) && (PursuitRollResult < pDefender->pursuitVSOpponentProbTotal(this)) && pDefender->pursuitVSOpponentProbTotal(this) > 0)
 				{
-					if (!bBreakdown || getDamage() > combatLimit(this))
+					if (!bBreakdown || attacker.getDamage() > combatLimit(this))
 					{
 						temporarypursuit += 1;
-						m_combatResult.bAttackerPursuedSustain = true;
+						result.bAttackerPursuedSustain = true;
 					}
 				}
 				// Current Code (Defender Attempts Withdrawal):
 
-				if  ((!pPlot->isCity(true, pDefender->getTeam()) || bSamePlot) && GC.getGame().isModderGameOption(MODDERGAMEOPTION_DEFENDER_WITHDRAW) && ((pDefender->getDamage() + iDefenderDamage) >= withdrawalHP(pDefender->getMaxHP(), iDefenderEarlyWithdraw) || bDefenderSkirmish) && !isSuicide() && iCloseCombatRoundNum > 0 && pDefender->withdrawVSOpponentProbTotal(this, pPlot) > 0)	//can not to escape at close combat round 1
+				if  ((!pPlot->isCity(true, pDefender->getTeam()) || bSamePlot) && GC.getGame().isModderGameOption(MODDERGAMEOPTION_DEFENDER_WITHDRAW) && ((defender.getDamage() + iDefenderDamage) >= withdrawalHP(pDefender->getMaxHP(), iDefenderEarlyWithdraw) || bDefenderSkirmish) && !isSuicide() && iCloseCombatRoundNum > 0 && pDefender->withdrawVSOpponentProbTotal(this, pPlot) > 0)	//can not to escape at close combat round 1
 				{
 					if (DefenderWithdrawalRollResult < AdjustedDefWithdraw)
 					{
+						if (plan) plan->checkedExit=true;
 						bst::optional<CvPlot*> withdrawPlot = selectWithdrawPlot(bSamePlot, pDefender);
 						if (withdrawPlot)
 						{
-							m_combatResult.pPlot = *withdrawPlot;
-							m_combatResult.bDefenderWithdrawn = true;
-							m_combatResult.bDeathMessaged = false;
+							result.pPlot = *withdrawPlot;
+							result.bDefenderWithdrawn = true;
+							result.bDeathMessaged = false;
 
-							if (bDynamicXP)
-							{
-								doDynamicXP(pDefender, pPlot, iAttackerInitialDamage, iWinningOdds, iDefenderInitialDamage);
-							}
-							else
-							{
-								pDefender->changeExperience100(getExperiencefromWithdrawal(AdjustedDefWithdraw) * 10 / 100, 100 * pDefender->maxXPValue(this), true, pPlot->getOwner() == pDefender->getOwner(), true);
-								changeExperience100(10, 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
-							}
+							combatEffect(plan,[=]() mutable {
+								if (bDynamicXP)
+								{
+									doDynamicXP(pDefender, pPlot, iAttackerInitialDamage, iWinningOdds, iDefenderInitialDamage);
+								}
+								else
+								{
+									pDefender->changeExperience100(getExperiencefromWithdrawal(AdjustedDefWithdraw) * 10 / 100, 100 * pDefender->maxXPValue(this), true, pPlot->getOwner() == pDefender->getOwner(), true);
+									changeExperience100(10, 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
+								}
+							});
 							return;
 						}
 					}
 					else if (DefenderWithdrawalRollResult < iDefenderWithdraw && DefenderWithdrawalRollResult > AdjustedDefWithdraw)
 					{
-						if ((pDefender->getDamage() + iDefenderDamage) < pDefender->getMaxHP())
+						if ((defender.getDamage() + iDefenderDamage) < pDefender->getMaxHP())
 						{
-							m_combatResult.bDefenderPursuedSustain = true;
+							result.bDefenderPursuedSustain = true;
 						}
 						else
 						{
-							m_combatResult.bDefenderPursued = true;
+							result.bDefenderPursued = true;
 						}
 					}
 				}
@@ -3185,83 +3389,93 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 						const int iDefenderCombatLimit = combatLimit(pDefender);
 						if (iDefenderCombatLimit < pDefender->getMaxHP())
 						{
-							iAppliedDefenderDamage = std::min(iAppliedDefenderDamage, std::max(0, iDefenderCombatLimit - pDefender->getDamage()));
+							iAppliedDefenderDamage = std::min(iAppliedDefenderDamage, std::max(0, iDefenderCombatLimit - defender.getDamage()));
 						}
-						m_combatResult.bDefenderInjured = true;
-						pDefender->changeDamage(iAppliedDefenderDamage, getOwner());
+						result.bDefenderInjured = true;
+						if (plan) plan->d.damage=std::min(plan->d.maxHP,plan->d.damage+iAppliedDefenderDamage);
+						combatEffect(plan,[=]() mutable {
+							pDefender->changeDamage(iAppliedDefenderDamage, getOwner());
+						});
 					}
 				}
 				//TB Combat Mods (Afflict) end
 				//TB Combat Mods Begin
 				if (!bBreakdown)
 				{
-					pDefender->checkForStun(iDefenderDamage, this);
+					pDefender->checkForStun(iDefenderDamage, this, plan, false);
 #ifdef OUTBREAKS_AND_AFFLICTIONS
 					pDefender->checkForCritical(iDefenderDamage, this);
 #endif
 					if (dealsColdDamage())
 					{
-						pDefender->changeColdDamage(iDefenderDamage);
+						combatEffect(plan,[=]() mutable {
+							pDefender->changeColdDamage(iDefenderDamage);
+						});
 					}
 				}
 				//TB Combat Mods End
 
-				if (getCombatFirstStrikes() > 0 && isRanged())
+				if (attacker.getCombatFirstStrikes() > 0 && isRanged())
 				{
 					kBattle.addFirstStrikes(BATTLE_UNIT_ATTACKER, 1);
 					kBattle.addDamage(BATTLE_UNIT_DEFENDER, BATTLE_TIME_RANGED, iDefenderDamage);
 				}
 
-				cdDefenderDetails.iCurrHitPoints=pDefender->getHP();
+				cdDefenderDetails.iCurrHitPoints=defender.getHP();
 
 				if (isHuman() || pDefender->isHuman())
 				{
-					CyArgsList pyArgs;
-					pyArgs.add(gDLL->getPythonIFace()->makePythonObject(&cdAttackerDetails));
-					pyArgs.add(gDLL->getPythonIFace()->makePythonObject(&cdDefenderDetails));
-					pyArgs.add(0);
-					pyArgs.add(iDefenderDamage);
-					CvEventReporter::getInstance().genericEvent("combatLogHit", pyArgs.makeFunctionArgs());
+					combatEffect(plan,[=]() mutable {
+						CyArgsList pyArgs;
+						pyArgs.add(gDLL->getPythonIFace()->makePythonObject(&cdAttackerDetails));
+						pyArgs.add(gDLL->getPythonIFace()->makePythonObject(&cdDefenderDetails));
+						pyArgs.add(0);
+						pyArgs.add(iDefenderDamage);
+						CvEventReporter::getInstance().genericEvent("combatLogHit", pyArgs.makeFunctionArgs());
+					});
 				}
 
 				//TB Combat Mods (Knockback and attacker affliction)
-				if (!bBreakdown && !pDefender->isDead())
+				if (!bBreakdown && !defender.isDead())
 				{
 					if (!bSamePlot)
 					{
-						int KnockbackRollResult = GC.getGame().getSorenRandNum(100, "Knockback");
+						int KnockbackRollResult = combatRoll(plan, 100, "Knockback");
 
-						if (getCombatKnockbacks() > 0)
+						if (attacker.getCombatKnockbacks() > 0)
 						{
 							if (KnockbackRollResult < AdjustedKnockback)
 							{
-								m_combatResult.bDefenderKnockedBack = true;
-								m_combatResult.bDeathMessaged = false;
-								m_combatResult.pPlot = selectWithdrawPlot(bSamePlot, pDefender).get_value_or(nullptr);
+								result.bDefenderKnockedBack = true;
+								result.bDeathMessaged = false;
+								if (plan) plan->checkedExit=true;
+								result.pPlot = selectWithdrawPlot(bSamePlot, pDefender).get_value_or(nullptr);
 
-								if (bDynamicXP)
-								{
-									doDynamicXP(pDefender, pPlot, iAttackerInitialDamage, iWinningOdds, iDefenderInitialDamage);
-								}
-								else changeExperience100(getExperiencefromWithdrawal(AdjustedKnockback) * 15 / 100, 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
+								combatEffect(plan,[=]() mutable {
+									if (bDynamicXP)
+									{
+										doDynamicXP(pDefender, pPlot, iAttackerInitialDamage, iWinningOdds, iDefenderInitialDamage);
+									}
+									else changeExperience100(getExperiencefromWithdrawal(AdjustedKnockback) * 15 / 100, 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
+								});
 								return;
 							}
 							else if ((KnockbackRollResult < iAttackerKnockback) && (KnockbackRollResult > AdjustedKnockback))
 							{
-								if ((pDefender->getDamage() + iDefenderDamage) < pDefender->getMaxHP())
+								if ((defender.getDamage() + iDefenderDamage) < pDefender->getMaxHP())
 								{
-									m_combatResult.bDefenderRefusedtoYieldSustain = true;
+									result.bDefenderRefusedtoYieldSustain = true;
 								}
 								else
 								{
-									m_combatResult.bDefenderRefusedtoYield = true;
+									result.bDefenderRefusedtoYield = true;
 								}
 							}
 						}
 					}
-					if (getCombatFirstStrikes() > 0 && isRanged())
+					if (attacker.getCombatFirstStrikes() > 0 && isRanged())
 					{
-						m_combatResult.bAttackerHitDefenderWithDistanceAttack = true;
+						result.bAttackerHitDefenderWithDistanceAttack = true;
 					}
 #ifdef OUTBREAKS_AND_AFFLICTIONS
 					if (GC.getGame().isOption(GAMEOPTION_COMBAT_OUTBREAKS_AND_AFFLICTIONS))
@@ -3275,13 +3489,13 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 									isAfflictOnAttackTypeImmediate(eAfflictionLine) &&
 									isAfflictOnAttackTypeAttempted(eAfflictionLine) == false)
 								{
-									bool bDistanceQualified = ((getCombatFirstStrikes() > 0 && isAfflictOnAttackTypeDistance(eAfflictionLine) && isRanged()) ||
-															((getCombatFirstStrikes() < 1 || !isRanged()) && isAfflictOnAttackTypeMelee(eAfflictionLine) && !(pDefender->getCombatFirstStrikes() > 0 && pDefender->isRanged())));
+									bool bDistanceQualified = ((attacker.getCombatFirstStrikes() > 0 && isAfflictOnAttackTypeDistance(eAfflictionLine) && isRanged()) ||
+															((attacker.getCombatFirstStrikes() < 1 || !isRanged()) && isAfflictOnAttackTypeMelee(eAfflictionLine) && !(defender.getCombatFirstStrikes() > 0 && pDefender->isRanged())));
 									if (bDistanceQualified)
 									{
 										int iAttackersPoisonChance = getAfflictOnAttackTypeProbability(eAfflictionLine) - pDefender->fortitudeTotal() - pDefender->getUnitAfflictionTolerance(eAfflictionLine);
 
-										if (GC.getGame().getSorenRandNum(100, "AttackersPoisonRoll") < iAttackersPoisonChance)
+										if (combatRoll(plan, 100, "AttackersPoisonRoll") < iAttackersPoisonChance)
 										{
 											pDefender->afflict(eAfflictionLine, true, this);
 										}
@@ -3296,107 +3510,119 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 			}
 		}
 		//TB Combat Mods begin
-		if (pDefender->getCombatFirstStrikes() == 0 && getCombatPowerShots() > 0)
+		if (defender.getCombatFirstStrikes() == 0 && attacker.getCombatPowerShots() > 0)
 		{
 			if (!bBreakdown)
 			{
-				changeCombatPowerShots(-1);
+				if (plan) --plan->a.power; else changeCombatPowerShots(-1);
 			}
 		}
 
-		if (getCombatFirstStrikes() == 0 && pDefender->getCombatPowerShots() > 0)
+		if (attacker.getCombatFirstStrikes() == 0 && defender.getCombatPowerShots() > 0)
 		{
-			pDefender->changeCombatPowerShots(-1);
+			if (plan) --plan->d.power; else pDefender->changeCombatPowerShots(-1);
 		}
 
-		if ((getCombatKnockbacks() > 0) && (pDefender->getCombatFirstStrikes() == 0))
+		if ((attacker.getCombatKnockbacks() > 0) && (defender.getCombatFirstStrikes() == 0))
 		{
 			if (!bBreakdown && !bSamePlot)
 			{
-				changeCombatKnockbacks(-1);
+				if (plan) --plan->a.knockbacks; else changeCombatKnockbacks(-1);
 			}
 		}
 
-		if ((pDefender->getCombatRepels() > 0) && (getCombatFirstStrikes() == 0))
+		if ((defender.getCombatRepels() > 0) && (attacker.getCombatFirstStrikes() == 0))
 		{
-			pDefender->changeCombatRepels(-1);
+			if (plan) --plan->d.repels; else pDefender->changeCombatRepels(-1);
 		}
 
-		if (getCombatStuns() > 0)
+		if (attacker.getCombatStuns() > 0)
 		{
 			if (!bBreakdown)
 			{
-				changeCombatStuns(-1);
+				if (plan) --plan->a.stuns; else changeCombatStuns(-1);
 			}
 		}
 
-		if (pDefender->getCombatStuns() > 0)
+		if (defender.getCombatStuns() > 0)
 		{
-			pDefender->changeCombatStuns(-1);
+			if (plan) --plan->d.stuns; else pDefender->changeCombatStuns(-1);
 		}
 		//TB Combat Mods end
-		if (pDefender->getCombatStuns() == 0 && getCombatFirstStrikes() > 0)
+		if (defender.getCombatStuns() == 0 && attacker.getCombatFirstStrikes() > 0)
 		{
-			changeCombatFirstStrikes(-1);
+			if (plan) --plan->a.first; else changeCombatFirstStrikes(-1);
 		}
 
-		if (getCombatStuns() == 0 && pDefender->getCombatFirstStrikes() > 0)
+		if (attacker.getCombatStuns() == 0 && defender.getCombatFirstStrikes() > 0)
 		{
-			pDefender->changeCombatFirstStrikes(-1);
+			if (plan) --plan->d.first; else pDefender->changeCombatFirstStrikes(-1);
 		}
 
-		if (isDead() || pDefender->isDead())
+		if (attacker.isDead() || defender.isDead())
 		{
-			if (isDead())
+			if (attacker.isDead())
 			{
-				if (!bDynamicXP)
-				{
-					int iExperience = pDefender->defenseXPValue() * iInitialAttackerStrength / iInitialDefenderStrength;
-					iExperience = range(iExperience, GC.getMIN_EXPERIENCE_PER_COMBAT(), GC.getMAX_EXPERIENCE_PER_COMBAT());
-					pDefender->changeExperience(iExperience, pDefender->maxXPValue(this), true, pPlot->getOwner() == pDefender->getOwner(), true);
-				}
-				// Koshling - add rolling history of combat results to allow the AI to adapt to what it sees happening
-				pPlot->area()->recordCombatDeath(getOwner(), getUnitType(), pDefender->getUnitType());
+				combatEffect(plan,[=]() mutable {
+					if (!bDynamicXP)
+					{
+						int iExperience = pDefender->defenseXPValue() * iInitialAttackerStrength / iInitialDefenderStrength;
+						iExperience = range(iExperience, GC.getMIN_EXPERIENCE_PER_COMBAT(), GC.getMAX_EXPERIENCE_PER_COMBAT());
+						pDefender->changeExperience(iExperience, pDefender->maxXPValue(this), true, pPlot->getOwner() == pDefender->getOwner(), true);
+					}
+					// Koshling - add rolling history of combat results to allow the AI to adapt to what it sees happening
+					pPlot->area()->recordCombatDeath(getOwner(), getUnitType(), pDefender->getUnitType());
+				});
 			}
 			else
 			{
 				//TB Note: Place again in the successful withdrawal segment if its not already there.  This may need debugging as well based on reports.
-				flankingStrikeCombat(pPlot, iAttackerStrength, iAttackerFirepower, pDefender);
+				combatEffect(plan,[=]() mutable {
+					flankingStrikeCombat(pPlot, iAttackerStrength, iAttackerFirepower, pDefender);
 
-				if (!bDynamicXP)
-				{
-					int iExperience = attackXPValue() * iInitialDefenderStrength / std::max(1, iInitialAttackerStrength);
-					iExperience = range(iExperience, GC.getMIN_EXPERIENCE_PER_COMBAT(), GC.getMAX_EXPERIENCE_PER_COMBAT());
-					const int iExperience100 = shareSpotterXP(pDefender, iExperience * 100);
-					changeExperience100(iExperience100, 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
-				}
-				// Koshling - add rolling history of combat results to allow the AI to adapt to what it sees happening
-				pPlot->area()->recordCombatDeath(pDefender->getOwner(), pDefender->getUnitType(), getUnitType());
+					if (!bDynamicXP)
+					{
+						int iExperience = attackXPValue() * iInitialDefenderStrength / std::max(1, iInitialAttackerStrength);
+						iExperience = range(iExperience, GC.getMIN_EXPERIENCE_PER_COMBAT(), GC.getMAX_EXPERIENCE_PER_COMBAT());
+						const int iExperience100 = shareSpotterXP(pDefender, iExperience * 100);
+						changeExperience100(iExperience100, 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
+					}
+					// Koshling - add rolling history of combat results to allow the AI to adapt to what it sees happening
+					pPlot->area()->recordCombatDeath(pDefender->getOwner(), pDefender->getUnitType(), getUnitType());
+				});
 			}
 			break;
 		}
 	}
 
-	bool bPromotion = false;
-	bool bDefPromotion = false;
-	//TB Note: for both doBattleFieldPromotions and doDynamicXP, the iWinningOdds needs adjusted by YOUR ability to withdraw - if you have withdrawn at least.  Check the instance there.
-	int iNonLethalAttackWinChance = std::max(0, std::max(AdjustedAttWithdrawal, AdjustedKnockback));
-	int iNonLethalDefenseWinChance = std::max(0, std::max(AdjustedDefWithdraw, AdjustedRepel));
-	doBattleFieldPromotions(
-		pDefender, cdDefenderDetails, pPlot,
-		bAttackerHasLostNoHP, bAttackerWithdrawn,
-		iAttackerInitialDamage, iWinningOdds,
-		iInitialAttXP, iInitialAttGGXP, iDefenderInitialDamage,
-		iInitialDefXP, iInitialDefGGXP, bPromotion, bDefPromotion,
-		iNonLethalAttackWinChance, iNonLethalDefenseWinChance,
-		iDefenderFirstStrikes, iAttackerFirstStrikes
-	);
-	if (bDynamicXP)
+	// Do not copy the defender's name and modifiers on the normal AI path.
+	const CombatDetails* finalDetails=&cdDefenderDetails;
+	if (plan)
 	{
-		doDynamicXP(pDefender, pPlot, iAttackerInitialDamage, iWinningOdds, iDefenderInitialDamage, bPromotion, bDefPromotion);
+		plan->finalDetails=cdDefenderDetails;
+		finalDetails=&plan->finalDetails;
 	}
+	combatEffect(plan,[=]() mutable {
+		bool bPromotion = false;
+		bool bDefPromotion = false;
+		//TB Note: for both doBattleFieldPromotions and doDynamicXP, the iWinningOdds needs adjusted by YOUR ability to withdraw - if you have withdrawn at least.  Check the instance there.
+		int iNonLethalAttackWinChance = std::max(0, std::max(AdjustedAttWithdrawal, AdjustedKnockback));
+		int iNonLethalDefenseWinChance = std::max(0, std::max(AdjustedDefWithdraw, AdjustedRepel));
+		doBattleFieldPromotions(
+			pDefender, *finalDetails, pPlot,
+			bAttackerHasLostNoHP, bAttackerWithdrawn,
+			iAttackerInitialDamage, iWinningOdds,
+			iInitialAttXP, iInitialAttGGXP, iDefenderInitialDamage,
+			iInitialDefXP, iInitialDefGGXP, bPromotion, bDefPromotion,
+			iNonLethalAttackWinChance, iNonLethalDefenseWinChance,
+			iDefenderFirstStrikes, iAttackerFirstStrikes
+		);
+		if (bDynamicXP)
+		{
+			doDynamicXP(pDefender, pPlot, iAttackerInitialDamage, iWinningOdds, iDefenderInitialDamage, bPromotion, bDefPromotion);
+		}
+	});
 }
-
 
 void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bStealth, bool bNoCache)
 {
@@ -3471,6 +3697,8 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 
 	//if not finished and not fighting yet, set up combat damage and mission
 	CvUnit* firstAttacker = NULL;
+	WorldTurn::StableBattle* pending=NULL;
+	WorldTurn::CombatPlan* saved=NULL;
 	bool requestedBattleCamera = false;
 	if (!bFinish)
 	{
@@ -3569,11 +3797,16 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				FErrorMsg("Not expected, though this code is a mess and need a full overhaul");
 				getCombatUnit()->setCombatUnit(NULL);
 			}
-			setCombatUnit(pDefender, true, bQuick, bStealthAttack, bStealthDefense);
+			if (!bSamePlot && !bStealthDefense && WorldTurn::publishingMission())
+			{
+				pending=WorldTurn::pendingBattle(*this,*pDefender);
+				if (pending && pending->plan->valid(*this,*pDefender)) saved=pending->plan.get();
+			}
+			setCombatUnit(pDefender, true, bQuick, bStealthAttack, bStealthDefense, saved ? saved->a.initialFirst : -1);
 
 			firstAttacker = pDefender->getCombatUnit();
 
-			pDefender->setCombatUnit(this, false, bQuick, bStealthAttack, bStealthDefense);
+			pDefender->setCombatUnit(this, false, bQuick, bStealthAttack, bStealthDefense, saved ? saved->d.initialFirst : -1);
 			//TB Combat Mods (Att&DefCounters)
 			pDefender->changeDefenseCount(1);
 			//TB Combat Mods end
@@ -3682,30 +3915,30 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 			setupPreCombatDamage();
 			pDefender->setupPreCombatDamage();
 
-			resolveCombat(pDefender, pPlot, kBattle, bSamePlot);
+			if (saved)
+			{
+				// Publication is the sole writer. No round, hit test or animation
+				// planning is repeated for the validated order.
+				StackPromotions::MechanicsScope exactMechanics;
+				pending->confirmed=true;
+				saved->result.iAttacksCount=m_combatResult.iAttacksCount;
+				saved->result.iTurnCount=m_combatResult.iTurnCount+1;
+				m_combatResult=saved->result;
+				GC.getGame().getSorenRand().discard(saved->draws);
+				saved->a.publishCounters();
+				saved->d.publishCounters();
+				for (auto& effect:saved->effects) effect();
+				kBattle=saved->battle;
+			}
+			else resolveCombat(pDefender,pPlot,kBattle,bSamePlot);
 
 			if (!bQuick)
 			{
-				kBattle.setDamage(BATTLE_UNIT_ATTACKER, BATTLE_TIME_END, getDamage());
-				kBattle.setDamage(BATTLE_UNIT_DEFENDER, BATTLE_TIME_END, pDefender->getDamage());
+				if (!saved) finishBattleDamage(kBattle,getDamage(),pDefender->getDamage());
 				if (!bSamePlot)
-				{
-					kBattle.setAdvanceSquare(canAdvance(pPlot, pDefender->isDead() ? 0 : 1));
-				}
-
-				if (isRanged() && pDefender->isRanged())
-				{
-					kBattle.setDamage(BATTLE_UNIT_ATTACKER, BATTLE_TIME_RANGED, kBattle.getDamage(BATTLE_UNIT_ATTACKER, BATTLE_TIME_END));
-					kBattle.setDamage(BATTLE_UNIT_DEFENDER, BATTLE_TIME_RANGED, kBattle.getDamage(BATTLE_UNIT_DEFENDER, BATTLE_TIME_END));
-				}
-				else
-				{
-					kBattle.addDamage(BATTLE_UNIT_ATTACKER, BATTLE_TIME_RANGED, kBattle.getDamage(BATTLE_UNIT_ATTACKER, BATTLE_TIME_BEGIN));
-					kBattle.addDamage(BATTLE_UNIT_DEFENDER, BATTLE_TIME_RANGED, kBattle.getDamage(BATTLE_UNIT_DEFENDER, BATTLE_TIME_BEGIN));
-				}
-
-				const int iTurns = planBattle(kBattle);
-				kBattle.setMissionTime(iTurns * gDLL->getSecsPerTurn());
+					kBattle.setAdvanceSquare(canAdvance(pPlot,pDefender->isDead() ? 0 : 1));
+				const int iTurns=saved ? saved->turns : planBattle(kBattle);
+				kBattle.setMissionTime(iTurns*gDLL->getSecsPerTurn());
 
 				setCombatTimer(firstAttacker ? std::max(firstAttacker->getCombatTimer() + 1, iTurns) : iTurns);
 
@@ -20139,7 +20372,7 @@ CvUnit* CvUnit::getCombatUnit() const
 }
 
 
-void CvUnit::setCombatUnit(CvUnit* pCombatUnit, bool bAttacking, bool bQuick, bool bStealthAttack, bool bStealthDefense)
+void CvUnit::setCombatUnit(CvUnit* pCombatUnit, bool bAttacking, bool bQuick, bool bStealthAttack, bool bStealthDefense, int plannedStrikes)
 {
 	if (pCombatUnit)
 	{
@@ -20166,7 +20399,8 @@ void CvUnit::setCombatUnit(CvUnit* pCombatUnit, bool bAttacking, bool bQuick, bo
 			{
 				CvDLLEntity::SetSiegeTower(true);
 			}
-			if (!bStealthAttack && !bStealthDefense)
+			if (plannedStrikes>=0) setCombatFirstStrikes(plannedStrikes);
+			else if (!bStealthAttack && !bStealthDefense)
 			{
 				setCombatFirstStrikes((pCombatUnit->immuneToFirstStrikes()) ? 0 : (firstStrikes() + GC.getGame().getSorenRandNum(chanceFirstStrikes() + 1, "First Strike")));
 			}
@@ -20175,6 +20409,7 @@ void CvUnit::setCombatUnit(CvUnit* pCombatUnit, bool bAttacking, bool bQuick, bo
 				setCombatFirstStrikes(stealthStrikesTotal());
 			}
 		}
+		else if (plannedStrikes>=0) setCombatFirstStrikes(plannedStrikes);
 		else if (bStealthDefense)
 		{
 			setCombatFirstStrikes(stealthStrikesTotal());
@@ -26900,7 +27135,7 @@ bool CvUnit::rangeStrike(int iX, int iY)
 //! \param      kBattleDefinition The battle definition, which receives the battle plan.
 //! \retval     The number of game turns that the battle should be given.
 //------------------------------------------------------------------------------------------------
-int CvUnit::planBattle( CvBattleDefinition & kBattleDefinition ) const
+int CvUnit::planBattle( CvBattleDefinition & kBattleDefinition, WorldTurn::CombatPlan* preview ) const
 {
 PROFILE_EXTRA_FUNC();
 #define BATTLE_TURNS_SETUP 4
@@ -26981,7 +27216,7 @@ PROFILE_EXTRA_FUNC();
 			aiUnitsEnd[unitType] = aiUnitsBegin[unitType] - aiToKillMelee[unitType] - aiToKillRanged[unitType];
 
 			// Make sure that if they aren't dead at the end, they have at least one unit left
-			if ( aiUnitsEnd[unitType] == 0 && !kBattleDefinition.getUnit(unitType)->isDead() )
+			if ( aiUnitsEnd[unitType] == 0 && !preview && !kBattleDefinition.getUnit(unitType)->isDead() )
 			{
 				aiUnitsEnd[unitType]++;
 				if ( aiToKillMelee[unitType] > 0 )
@@ -27014,14 +27249,14 @@ PROFILE_EXTRA_FUNC();
 			// Randomize the ranged deaths
 			for ( j = 0; j < aiToKillRanged[unitType]; j++ )
 			{
-				iRoundIndex = GC.getGame().getSorenRandNum( range( kBattleDefinition.getNumRangedRounds(), 0, kBattleDefinition.getNumRangedRounds()), "Ranged combat death");
+				iRoundIndex = preview ? preview->roll(kBattleDefinition.getNumRangedRounds()) : GC.getGame().getSorenRandNum( range( kBattleDefinition.getNumRangedRounds(), 0, kBattleDefinition.getNumRangedRounds()), "Ranged combat death");
 				kBattleDefinition.getBattleRound(iRoundIndex).addNumKilled(unitType, 1);
 			}
 
 			// Randomize the melee deaths
 			for ( j = 0; j < aiToKillMelee[unitType]; j++ )
 			{
-				iRoundIndex = GC.getGame().getSorenRandNum( range( kBattleDefinition.getNumMeleeRounds() - (bIsLoser ? 1 : 2 ), 0, kBattleDefinition.getNumMeleeRounds()), "Melee combat death");
+				iRoundIndex = preview ? preview->roll(std::max(0,kBattleDefinition.getNumMeleeRounds()-(bIsLoser ? 1 : 2))) : GC.getGame().getSorenRandNum( range( kBattleDefinition.getNumMeleeRounds() - (bIsLoser ? 1 : 2 ), 0, kBattleDefinition.getNumMeleeRounds()), "Melee combat death");
 				kBattleDefinition.getBattleRound(kBattleDefinition.getNumRangedRounds() + iRoundIndex).addNumKilled(unitType, 1);
 			}
 
@@ -27040,7 +27275,7 @@ PROFILE_EXTRA_FUNC();
 		for(int i=0;i<kBattleDefinition.getNumBattleRounds();i++)
 		{
 			CvBattleRound &round = kBattleDefinition.getBattleRound(i);
-			round.setWaveSize(computeWaveSize(round.isRangedRound(), round.getNumAlive(BATTLE_UNIT_ATTACKER) + round.getNumKilled(BATTLE_UNIT_ATTACKER), round.getNumAlive(BATTLE_UNIT_DEFENDER) + round.getNumKilled(BATTLE_UNIT_DEFENDER)));
+			round.setWaveSize(computeWaveSize(*kBattleDefinition.getUnit(BATTLE_UNIT_DEFENDER), round.isRangedRound(), round.getNumAlive(BATTLE_UNIT_ATTACKER) + round.getNumKilled(BATTLE_UNIT_ATTACKER), round.getNumAlive(BATTLE_UNIT_DEFENDER) + round.getNumKilled(BATTLE_UNIT_DEFENDER)));
 		}
 
 		if ( iTotalRounds > 400 )
@@ -27141,19 +27376,18 @@ void CvUnit::increaseBattleRounds( CvBattleDefinition & kBattleDefinition ) cons
 //! \param		iDefenderMax The maximum number of Defenders that can participate in a wave (alive)
 //! \retval     The desired wave size for the given parameters
 //------------------------------------------------------------------------------------------------
-int CvUnit::computeWaveSize( bool bRangedRound, int iAttackerMax, int iDefenderMax ) const
+int CvUnit::computeWaveSize( const CvUnit& defender, bool bRangedRound, int iAttackerMax, int iDefenderMax ) const
 {
-	FAssertMsg( getCombatUnit() != NULL, "You must be fighting somebody!" );
 	int aiDesiredSize[BATTLE_UNIT_COUNT];
 	if ( bRangedRound )
 	{
 		aiDesiredSize[BATTLE_UNIT_ATTACKER] = getUnitInfo().getRangedWaveSize();
-		aiDesiredSize[BATTLE_UNIT_DEFENDER] = getCombatUnit()->getUnitInfo().getRangedWaveSize();
+		aiDesiredSize[BATTLE_UNIT_DEFENDER] = defender.getUnitInfo().getRangedWaveSize();
 	}
 	else
 	{
 		aiDesiredSize[BATTLE_UNIT_ATTACKER] = getUnitInfo().getMeleeWaveSize();
-		aiDesiredSize[BATTLE_UNIT_DEFENDER] = getCombatUnit()->getUnitInfo().getMeleeWaveSize();
+		aiDesiredSize[BATTLE_UNIT_DEFENDER] = defender.getUnitInfo().getMeleeWaveSize();
 	}
 
 	aiDesiredSize[BATTLE_UNIT_DEFENDER] = aiDesiredSize[BATTLE_UNIT_DEFENDER] <= 0 ? iDefenderMax : aiDesiredSize[BATTLE_UNIT_DEFENDER];
@@ -27233,19 +27467,20 @@ int CvUnit::getDropRange() const
 	return (m_pUnitInfo->getDropRange() + getExtraDropRange());
 }
 
-void CvUnit::getDefenderCombatValues(const CvUnit& kDefender, const CvPlot* pPlot, int iOurStrength, int iOurFirepower, int& iTheirOdds, int& iTheirStrength, int& iOurDamage, int& iTheirDamage, CombatDetails* pTheirDetails, const CvUnit* pDefender) const
+void CvUnit::getDefenderCombatValues(const CvUnit& kDefender, const CvPlot* pPlot, int iOurStrength, int iOurFirepower, int& iTheirOdds, int& iTheirStrength, int& iOurDamage, int& iTheirDamage, CombatDetails* pTheirDetails, const CvUnit* pDefender, const WorldTurn::CombatPlan* preview) const
 {
 	//TB Combat Mod begin
 	int iTheirFirepower;
-	iTheirStrength = std::max(1, kDefender.currCombatStrAndFirepower(pPlot, this, iTheirFirepower, pTheirDetails));
+	iTheirStrength = std::max(1, preview ? preview->d.strength(pPlot,this,iTheirFirepower,pTheirDetails)
+		: kDefender.currCombatStrAndFirepower(pPlot,this,iTheirFirepower,pTheirDetails));
 	iTheirFirepower = std::max(1, iTheirFirepower);
 
-	if (kDefender.getCombatPowerShots() > 0)
+	if ((preview ? preview->d.power : kDefender.getCombatPowerShots()) > 0)
 	{
 		iTheirStrength += ((iTheirStrength * kDefender.powerShotCombatModifierTotal())/100);
 		iTheirFirepower += ((iTheirFirepower * kDefender.powerShotCombatModifierTotal())/100);
 	}
-	if (getCombatPowerShots() > 0)
+	if ((preview ? preview->a.power : getCombatPowerShots()) > 0)
 	{
 		iOurStrength += ((iOurStrength * powerShotCombatModifierTotal())/100);
 		iOurFirepower += ((iOurFirepower * powerShotCombatModifierTotal())/100);
@@ -27290,11 +27525,11 @@ void CvUnit::getDefenderCombatValues(const CvUnit& kDefender, const CvPlot* pPlo
 	int iDefendPunctureTotal = kDefender.punctureVSOpponentProbTotal(pAttacker);
 	int iAttackPunctureTotal = punctureVSOpponentProbTotal(pDefender);
 	int iDefendArmorTotal = kDefender.armorVSOpponentProbTotal(pAttacker);
-	if (kDefender.getCombatPowerShots() > 0)
+	if ((preview ? preview->d.power : kDefender.getCombatPowerShots()) > 0)
 	{
 		iDefendPunctureTotal += kDefender.powerShotPunctureModifierTotal();
 	}
-	if (getCombatPowerShots() > 0)
+	if ((preview ? preview->a.power : getCombatPowerShots()) > 0)
 	{
 		iAttackPunctureTotal += powerShotPunctureModifierTotal();
 	}
@@ -35511,7 +35746,7 @@ void CvUnit::changeCombatStuns(int iChange)
 	setCombatStuns(getCombatStuns() + iChange);
 }
 
-void CvUnit::checkForStun(int iDamage, CvUnit* pOpponent)
+void CvUnit::checkForStun(int iDamage, CvUnit* pOpponent, WorldTurn::CombatPlan* plan, bool attackerHit)
 {
 	PROFILE_FUNC();
 
@@ -35524,7 +35759,7 @@ void CvUnit::checkForStun(int iDamage, CvUnit* pOpponent)
 
 	if (iStunChanceModifier > 0) //|| pOpponent->dealsElectricalDamage())
 	{
-		if (pOpponent->getCombatPowerShots() > 0 )
+		if ((plan ? (attackerHit ? plan->d.power : plan->a.power) : pOpponent->getCombatPowerShots()) > 0 )
 		{
 			iStunCriticalModifier += pOpponent->powerShotCriticalModifierTotal();
 		}
@@ -35539,30 +35774,30 @@ void CvUnit::checkForStun(int iDamage, CvUnit* pOpponent)
 	}
 	if (iStunChanceTotal > 0)
 	{
-		if (GC.getGame().getSorenRandNum(10000, "StunRoll") < iStunChanceTotal)
+		if (combatRoll(plan, 10000, "StunRoll") < iStunChanceTotal)
 		{
-			changeCombatStuns(1);
+			if (plan) ++(attackerHit ? plan->a.stuns : plan->d.stuns); else changeCombatStuns(1);
 			iStunVolume += 1;
-			if (GC.getGame().getSorenRandNum(100000, "StunRoll2") <iStunChanceTotal)
+			if (combatRoll(plan, 100000, "StunRoll2") <iStunChanceTotal)
 			{
-				changeCombatStuns(1);
+				if (plan) ++(attackerHit ? plan->a.stuns : plan->d.stuns); else changeCombatStuns(1);
 				iStunVolume += 1;
-				if (GC.getGame().getSorenRandNum(1000000, "StunRoll3") <iStunChanceTotal)
+				if (combatRoll(plan, 1000000, "StunRoll3") <iStunChanceTotal)
 				{
-					changeCombatStuns(1);
+					if (plan) ++(attackerHit ? plan->a.stuns : plan->d.stuns); else changeCombatStuns(1);
 					iStunVolume += 1;
 				}
 			}
 		}
 	}
-	if (iStunVolume > 0)
+	if (iStunVolume > 0) combatEffect(plan,[=]()
 	{
 
 		const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_STUN_SUFFERED", pOpponent->getNameKey(), getNameKey(), iStunVolume);
 		AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_POSITIVE_DINK", MESSAGE_TYPE_INFO, NULL, GC.getCOLOR_RED(), getX(), getY());
 		const CvWString szBuffer2 = worldTurnText("TXT_KEY_MISC_STUN_INFLICTED", pOpponent->getNameKey(), getNameKey(), iStunVolume);
 		AddDLLMessage(pOpponent->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer2, "AS2D_POSITIVE_DINK", MESSAGE_TYPE_INFO, NULL, GC.getCOLOR_GREEN(), getX(), getY());
-	}
+	});
 }
 
 int CvUnit::withdrawVSOpponentProbTotal(const CvUnit* pOpponent, const CvPlot* pPlot) const

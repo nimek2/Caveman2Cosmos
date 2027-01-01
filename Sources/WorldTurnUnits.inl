@@ -200,6 +200,32 @@ static bool previewPath(const CvUnit& unit,int from,int to,int budget,std::vecto
  for(int at=to;at!=from;at=parent[at])path.push_back(at);
  std::reverse(path.begin(),path.end());return true;
 }
+static void markStableBattle(UnitMotionPreview& p,CvUnit& a,CvUnit& d,const CvMessageData* order){
+ if(!p.gpu||!p.path.empty()||!a.isHuman()||!a.plot()->isActiveVisible(false)
+    ||!d.plot()->isActiveVisible(false)||d.isInvisible(a.getTeam(),false))return;
+ if(!early||worldPending||!Multitask::movementSettled(d)
+    ||a.getGroup()->getNumUnits()!=1||a.isFighting()||d.isFighting()||d.isDelayedDeath()
+    ||d.plot()->isCity()||a.plot()!=GC.getMap().plotByIndex(p.position)
+    ||stepDistance(a.getX(),a.getY(),d.getX(),d.getY())!=1
+    ||d.plot()->getNumVisibleEnemyDefenders(&a)!=1)return;
+ for(const auto& entry:active->unitPreview.units)
+  if(&entry.second!=&p && entry.second.combatPlot==p.combatPlot)return;
+ // Only inspect visible neighbours of these two tiles. A nearby unfinished
+ // hostile move can still invalidate either participant.
+ foreach_(const CvPlot* tile,d.plot()->rect(2,2)){
+  if(!tile->isActiveVisible(false)||!tile->isUnit())continue;
+  foreach_(const CvUnit* other,tile->units()){
+   if(other->getOwner()==a.getOwner()||other->getOwner()==d.getOwner()
+      ||other->isInvisible(a.getTeam(),false)||!other->canMove())continue;
+   if((atWar(other->getTeam(),a.getTeam())||atWar(other->getTeam(),d.getTeam()))
+      &&!Multitask::movementSettled(*other))return;
+  }
+ }
+ StableBattle& b=active->unitPreview.battles[a.getID()];
+ b.order=order;b.from=p.position;b.to=p.combatPlot;
+ b.defenderOwner=d.getOwner();b.defender=d.getID();
+ b.attackerDamage=a.getDamage();b.defenderDamage=d.getDamage();
+}
 bool previewUnitMessage(CvMessageData* message){
  if(message->getType()!=GAMEMESSAGE_PUSH_MISSION)return false;
  CvNetPushMission& command=*static_cast<CvNetPushMission*>(message);
@@ -246,7 +272,10 @@ bool previewUnitMessage(CvMessageData* message){
   CvPlot* next=GC.getMap().plotByIndex(path[i]);
   if(next->isVisibleEnemyUnit(unit)){
    CvUnit* defender=next->getBestDefender(NO_PLAYER,unit->getOwner(),unit,true);
-   if(defender){p.combatPlot=path[i];p.defenderOwner=defender->getOwner();p.defenderId=defender->getID();}
+   if(defender){
+    p.combatPlot=path[i];p.defenderOwner=defender->getOwner();p.defenderId=defender->getID();
+    if(!command.planningShift())markStableBattle(p,*unit,*defender,message);
+   }
    break;
   }
   remaining=std::max(0,remaining-next->movementCost(unit,previous));
@@ -274,8 +303,13 @@ void advanceUnitPresentation(){
    if(p.combatPlot>=0&&!p.fighting&&(!p.next||(LONG)(now-p.until)>=0)){
     CvUnit* defender=GET_PLAYER((PlayerTypes)p.defenderOwner).getUnit(p.defenderId);
     CvPlot* target=GC.getMap().plotByIndex(p.combatPlot);
+    auto it=previews.battles.find(p.id);
+    StableBattle* b=it==previews.battles.end()?NULL:&it->second;
+    if(b&&(!early||worldPending||!defender||!unit->atPlot(GC.getMap().plotByIndex(b->from))
+       ||unit->getDamage()!=b->attackerDamage||defender->getDamage()!=b->defenderDamage
+       ||!target||target->getBestDefender(NO_PLAYER,unit->getOwner(),unit,true)!=defender))b=NULL;
     if(defender&&target&&!defender->isDelayedDeath()&&defender->atPlot(target)
-       &&MapUnits::previewBattle(*unit,*defender,p))p.fighting=true;
+       &&MapUnits::previewBattle(*unit,*defender,p,b))p.fighting=true;
     else p.combatPlot=-1;
    }
    continue;

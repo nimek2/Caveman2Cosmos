@@ -13,6 +13,7 @@
 #pragma warning( disable: 4251 )		// needs to have dll-interface to be used by clients of class
 
 class CvArea;
+namespace WorldTurn { struct StableBattle; struct CombatPlan; }
 class CvCity;
 class CvPlot;
 class CvSelectionGroup;
@@ -1561,7 +1562,7 @@ public:
 
 	void setLeaderUnitType(UnitTypes leaderUnitType);
 
-	void setCombatUnit(CvUnit* pUnit, bool bAttacking = false, bool bQuick = true, bool bStealthAttack = false, bool bStealthDefense = false);
+	void setCombatUnit(CvUnit* pUnit, bool bAttacking = false, bool bQuick = true, bool bStealthAttack = false, bool bStealthDefense = false, int plannedStrikes = -1);
 	bool showSeigeTower(const CvUnit* pDefender) const; // K-Mod
 
 	CvUnit* getTransportUnit() const;
@@ -2145,20 +2146,21 @@ protected:
 public:
 	bool canAirStrike(const CvPlot* pPlot) const;
 	bool airStrike(CvPlot* pPlot);
+	bool bufferCombat(CvUnit& defender, CvBattleDefinition& battle, WorldTurn::StableBattle& reservation);
 protected:
 	// ! Dale
 
-	int planBattle( CvBattleDefinition & kBattleDefinition ) const;
+	int planBattle( CvBattleDefinition & kBattleDefinition, WorldTurn::CombatPlan* preview = NULL ) const;
 	int computeUnitsToDie( const CvBattleDefinition & kDefinition, bool bRanged, BattleUnitTypes iUnit ) const;
 	bool verifyRoundsValid( const CvBattleDefinition & battleDefinition ) const;
 	void increaseBattleRounds( CvBattleDefinition & battleDefinition ) const;
-	int computeWaveSize( bool bRangedRound, int iAttackerMax, int iDefenderMax ) const;
+	int computeWaveSize( const CvUnit& defender, bool bRangedRound, int iAttackerMax, int iDefenderMax ) const;
 
 	void getDefenderCombatValues(const CvUnit& kDefender, const CvPlot* pPlot, int iOurStrength, int iOurFirepower, int& iTheirOdds,
-		int& iTheirStrength, int& iOurDamage, int& iTheirDamage, CombatDetails* pTheirDetails, const CvUnit* pDefender) const;
+		int& iTheirStrength, int& iOurDamage, int& iTheirDamage, CombatDetails* pTheirDetails, const CvUnit* pDefender, const WorldTurn::CombatPlan* preview = NULL) const;
 
 	bool isCombatVisible(const CvUnit* pDefender) const;
-	void resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition& kBattle, bool bSamePlot = false);
+	void resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition& kBattle, bool bSamePlot = false, WorldTurn::CombatPlan* plan = NULL);
 	void resolveAirCombat(CvUnit* pInterceptor, CvPlot* pPlot, CvAirMissionDefinition& kBattle);
 
 	// ------ BEGIN InfluenceDrivenWar -------------------------------
@@ -2456,7 +2458,7 @@ public:
 	int getCombatStuns() const;
 	void setCombatStuns(int iNewValue);
 	void changeCombatStuns(int iChange);
-	void checkForStun(int iDamage, CvUnit* pOpponent);
+	void checkForStun(int iDamage, CvUnit* pOpponent, WorldTurn::CombatPlan* plan, bool attackerHit);
 
 	int withdrawVSOpponentProbTotal(const CvUnit* pOpponent, const CvPlot* pPlot) const;
 	int pursuitVSOpponentProbTotal(const CvUnit* pOpponent) const;

@@ -1281,7 +1281,32 @@ namespace MapUnits
         return true;
     }
 
-    bool previewBattle(CvUnit& u,CvUnit& defender,WorldTurn::UnitMotionPreview& p)
+    static bool battleRounds(const CvBattleDefinition& definition,UnitMotion::Duel& plan,std::vector<UnitMotion::Round>& rounds)
+    {
+        if (!definition.getNumBattleRounds()) return false;
+        for (int i=0;i<definition.getNumBattleRounds();++i)
+        {
+            const CvBattleRound& r=definition.getBattleRound(i);
+            UnitMotion::Round round={};
+            // The combat plan, including any first strikes, owns the phase.
+            round.ranged=r.isRangedRound();
+            round.wave=std::max(1,r.getWaveSize());
+            for (int side=0;side<2;++side)
+            {
+                int alive=r.getNumAlive(BattleUnitTypes(side));
+                if (alive<0) return false;
+                round.alive[side]=std::min(unsigned(alive),plan.actors[side].regular);
+                const unsigned previous=i ? rounds.back().alive[side] : plan.actors[side].regular;
+                if (round.alive[side]>previous) return false;
+            }
+            rounds.push_back(round);
+        }
+        plan.rounds=&rounds[0];
+        plan.count=unsigned(rounds.size());
+        return true;
+    }
+
+    bool previewBattle(CvUnit& u,CvUnit& defender,WorldTurn::UnitMotionPreview& p,WorldTurn::StableBattle* stable)
     {
         const CvViewport* view=GC.getCurrentViewport();
         if (!fluidGraphics() || !view || !duel) return false;
@@ -1307,7 +1332,29 @@ namespace MapUnits
             round.alive[i]=actor.regular;
             plan.tiles[i]={plot,plot->getViewportX(),plot->getViewportY(),MapFlags::needsHeight() ? plot->getPoint().z : 0};
         }
-        if (!duel(&plan)) return false;
+        std::vector<UnitMotion::Round> rounds;
+        bool full=false;
+        if (stable)
+        {
+            CvBattleDefinition battle(defender.plot(),&u,&defender);
+            if (u.bufferCombat(defender,battle,*stable) && battleRounds(battle,plan,rounds))
+            {
+                plan.milliseconds=DWORD(battle.getMissionTime()*1000.f+.5f);
+                full=true;
+            }
+        }
+        // The GPU bridge builds projectiles and timed attacks only when
+        // given event storage. Do not dispatch speculative EXE effects.
+        std::vector<UnitMotion::Cue> cues(full && battleEvents ? 256 : 0);
+        const unsigned advance=full && (stable->leaves || stable->defenderEnd>=defender.getMaxHP())
+            ? (stable->leaves ? UnitMotion::AdvanceAfterRetreat : 1) : 0;
+        UnitMotion::Events events={advance,0,unsigned(cues.size()),cues.empty() ? NULL : &cues[0]};
+        if (!(cues.empty() ? duel(&plan) : battleEvents(&plan,&events))) return false;
+        if (full)
+        {
+            stable->finish=GetTickCount()+plan.milliseconds;
+            stable->rounds=plan.count;
+        }
         hideForPreview(u);
         hideForPreview(defender);
         return true;
@@ -1935,6 +1982,7 @@ namespace MapUnits
         // no native model loaded. The native path still requires both.
         const bool detached=fluidReplay() && runAhead();
         CvUnit* units[]={definition.getUnit(BATTLE_UNIT_ATTACKER),definition.getUnit(BATTLE_UNIT_DEFENDER)};
+        if (detached && WorldTurn::previewedBattle(*units[0],*units[1],definition.getNumBattleRounds())) return true;
         const bool single=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
         UnitMotion::Duel plan={};
         plan.width=view->getGridWidth();
@@ -1957,25 +2005,7 @@ namespace MapUnits
         if (stepDistance(units[0]->getX(),units[0]->getY(),units[1]->getX(),units[1]->getY())!=1)
             return false;
         std::vector<UnitMotion::Round> rounds;
-        for (int i=0;i<definition.getNumBattleRounds();++i)
-        {
-            const CvBattleRound& r=definition.getBattleRound(i);
-            UnitMotion::Round round={};
-            // The combat plan, including any first strikes, owns the phase.
-            round.ranged=r.isRangedRound();
-            round.wave=std::max(1,r.getWaveSize());
-            for (int side=0;side<2;++side)
-            {
-                int alive=r.getNumAlive(BattleUnitTypes(side));
-                if (alive<0) return false;
-                round.alive[side]=std::min(unsigned(alive),plan.actors[side].regular);
-                const unsigned previous=i ? rounds.back().alive[side] : plan.actors[side].regular;
-                if (round.alive[side]>previous) return false;
-            }
-            rounds.push_back(round);
-        }
-        plan.rounds=&rounds[0];
-        plan.count=unsigned(rounds.size());
+        if (!battleRounds(definition,plan,rounds)) return false;
         std::vector<UnitMotion::Cue> cues(battleEvents ? 256 : 0);
         const unsigned advance=definition.isAdvanceSquare() ? (defenderLeaves ? UnitMotion::AdvanceAfterRetreat : 1) : 0;
         UnitMotion::Events events={advance,0,unsigned(cues.size()),cues.empty() ? NULL : &cues[0]};

@@ -11,7 +11,73 @@
 #include "UnitEffects.h"
 #include "../../Sources/UnitMotion.h"
 
+#include <cstdlib>
+#include <string>
+
 namespace UnitBuffers {
+    // Optional CPU-side timing for a single motion request. Never perform
+    // file I/O under the device lock or time unrelated draws on other threads.
+    struct MotionLog {
+        struct File {
+            HANDLE handle=INVALID_HANDLE_VALUE;
+            File() {
+                WCHAR path[MAX_PATH];
+                const DWORD n=GetEnvironmentVariableW(L"C2C_UNIT_MOTION_LOG",path,_countof(path));
+                if (n && n<_countof(path))
+                    handle=CreateFileW(path,FILE_APPEND_DATA,FILE_SHARE_READ,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+            }
+            ~File() { if (handle!=INVALID_HANDLE_VALUE) CloseHandle(handle); }
+        };
+        static HANDLE output() {
+            static File file;
+            return file.handle;
+        }
+        LARGE_INTEGER stamps[24];
+        ULONGLONG cycles[24];
+        LONGLONG gaitTicks=0;
+        unsigned gaitReads=0;
+        const char* names[24];
+        unsigned count=0;
+        void mark(const char* phase) {
+            if (count==_countof(stamps)) return;
+            names[count]=phase;
+            if (!QueryThreadCycleTime(GetCurrentThread(),&cycles[count])) cycles[count]=0;
+            QueryPerformanceCounter(&stamps[count++]);
+        }
+        void write(const UnitMotion::Request& request,bool accepted) const {
+            LARGE_INTEGER frequency;
+            QueryPerformanceFrequency(&frequency);
+            std::string line;
+            auto number=[&](LONGLONG value,char separator) {
+                char digits[24];
+                _i64toa_s(value,digits,sizeof(digits),10);
+                line+=digits;
+                line+=separator;
+            };
+            number(stamps[0].QuadPart,'\t');
+            number(frequency.QuadPart,'\t');
+            number(accepted,'\t');
+            number(request.count,'\t');
+            number(request.actor ? request.actor->count : 0,'\t');
+            // Gait file reads are a subset of keys. All stage times are QPC ticks.
+            line+="reads=";
+            number(gaitReads,'\t');
+            line+="gait=";
+            number(gaitTicks,'\t');
+            for (unsigned i=1;i<count;++i) {
+                line+="cpu_";
+                line+=names[i];
+                line+='=';
+                number(cycles[i] && cycles[i-1] ? cycles[i]-cycles[i-1] : 0,'\t');
+                line+=names[i];
+                line+='=';
+                number(stamps[i].QuadPart-stamps[i-1].QuadPart,i+1<count ? '\t' : '\n');
+            }
+            DWORD written;
+            WriteFile(output(),line.data(),DWORD(line.size()),&written,nullptr);
+        }
+    };
+
     static constexpr UINT poseWidth=64*3, posePitch=poseWidth*8;
     static bool uploadPalette(IDirect3DDevice9* d,UINT rows,const BYTE* data,IDirect3DTexture9*& poses) {
         constexpr auto format=D3DFMT_A16B16G16R16F;
@@ -1111,16 +1177,19 @@ struct FormationMesh {
         }
     }
     struct Waypoint { float x,y,z,angle; };
-    bool sendPath(IDirect3DDevice9* d,const Stack& s) {
+    bool sendPath(IDirect3DDevice9* d,const Stack& s,UnitBuffers::MotionLog* log=nullptr) {
         if (!routes && FAILED(d->CreateTexture(routeWidth,routeCount,1,0,D3DFMT_A32B32G32R32F,
                                                D3DPOOL_DEFAULT,&routes,nullptr))) return false;
+        if (log) log->mark("texture");
         IDirect3DSurface9* staging=nullptr;
         if (FAILED(d->CreateOffscreenPlainSurface(UINT(s.path.size()+s.rounds.size()),1,D3DFMT_A32B32G32R32F,
                                                   D3DPOOL_SYSTEMMEM,&staging,nullptr))) return false;
+        if (log) log->mark("staging");
         IDirect3DSurface9* dst=nullptr;
         D3DLOCKED_RECT l;
         bool ok=false;
         if (SUCCEEDED(staging->LockRect(&l,nullptr,0))) {
+            if (log) log->mark("lock");
             Waypoint* row=static_cast<Waypoint*>(l.pBits);
             for (size_t i=0;i<s.path.size();++i) {
                 const auto& a=s.path[i];
@@ -1136,15 +1205,23 @@ struct FormationMesh {
                 alive=round.alive[s.side];
             }
             POINT point={0,s.route};
-            if (SUCCEEDED(staging->UnlockRect()) && SUCCEEDED(routes->GetSurfaceLevel(0,&dst)))
-                ok=SUCCEEDED(d->UpdateSurface(staging,nullptr,dst,&point));
+            if (log) log->mark("fill");
+            if (SUCCEEDED(staging->UnlockRect())) {
+                if (log) log->mark("unlock");
+                if (SUCCEEDED(routes->GetSurfaceLevel(0,&dst))) {
+                    if (log) log->mark("surface");
+                    ok=SUCCEEDED(d->UpdateSurface(staging,nullptr,dst,&point));
+                    if (log) log->mark("upload");
+                }
+            }
         }
         MapModels::release(dst);
         staging->Release();
+        if (log) log->mark("release");
         return ok;
     }
 
-    bool prepare(IDirect3DDevice9* d,const UnitMotion::Request& q,Stack& s) {
+    bool prepare(IDirect3DDevice9* d,const UnitMotion::Request& q,Stack& s,UnitBuffers::MotionLog* log=nullptr) {
         if (!q.actor || !q.actor->key || !q.tiles || q.count<2 || q.count>routeWidth ||
             !q.milliseconds || q.milliseconds>60000 || q.width<=0 || q.height<=0 || !(q.step>0)) return false;
         UINT row=0;
@@ -1152,6 +1229,7 @@ struct FormationMesh {
         if (row==routeCount) return false;
         const auto& a=*q.actor;
         if (!build(d,s,a.key,a.count,a.nif,a.kfm,a.scale,a.params,&a)) return false;
+        if (log) log->mark("model");
         s.route=int(row);
         occupied[row]=true;
         width=q.width; height=q.height; step=q.step; wrap=a.wrap;
@@ -1187,7 +1265,8 @@ struct FormationMesh {
             heading=pose.heading;
             resume=true;
         }
-        if (s.rounds.empty() && !sendPath(d,s)) { drop(s); return false; }
+        if (log) log->mark("path");
+        if (s.rounds.empty() && !sendPath(d,s,log)) { drop(s); return false; }
         s.start=GetTickCount(); s.duration=q.milliseconds;
         for (auto& f:s.figures) {
             Instance& inst=f.data;
@@ -1248,12 +1327,20 @@ struct FormationMesh {
     // Invert the shader clock frac(phase + cycles*t) at submission time.
     // One audio track per formation, but each foot has its own marker.
     void runKeys(UnitMotion::Events* out,const Stack& s,const UnitMotion::Actor& a,
-                   const Figure& f,UINT index,float begin,float duration,float cycles,bool returning=false) {
+                   const Figure& f,UINT index,float begin,float duration,float cycles,bool returning=false,UnitBuffers::MotionLog* log=nullptr) {
         const Model& m=*f.model;
         const int run=m.action(10);
         if (run<0 || !(cycles>0 && cycles<=4096) || !(duration>0)) return;
-        if (!m.steps.path.empty())
+        if (!m.steps.path.empty()) {
+            LARGE_INTEGER beginRead,endRead;
+            if (log) QueryPerformanceCounter(&beginRead);
             f.model->steps.load({path(a.nif[index]),path(a.kfm[index] ? a.kfm[index] : "")});
+            if (log) {
+                QueryPerformanceCounter(&endRead);
+                log->gaitTicks+=endRead.QuadPart-beginRead.QuadPart;
+                ++log->gaitReads;
+            }
+        }
         const auto& v=f.data;
         const auto& clip=m.clips[run];
         const bool route=s.rounds.empty();
@@ -1775,7 +1862,7 @@ struct FormationMesh {
     }
 
     bool move(IDirect3DDevice9* d,const void* key,const UnitMotion::Request* q,
-              UnitMotion::Events* events,unsigned* start) {
+              UnitMotion::Events* events,unsigned* start,UnitBuffers::MotionLog* log) {
         if (!q) {
             const auto it=active.find(key);
             if (it!=active.end()) rememberExit(it->second);
@@ -1783,18 +1870,21 @@ struct FormationMesh {
             return true;
         }
         Stack next;
-        if (!prepare(d,*q,next)) return false;
+        if (!prepare(d,*q,next,log)) return false;
+        if (log) log->mark("pose");
         if (start) *start=next.start;
         const bool run=!next.flyby.action && !next.sequence.count;
         if (run && fx.open(d,requests.root))
             for (auto& f:next.figures) if (f.tread) f.trail=nullptr;
+        if (log) log->mark("effects");
         install(next);
+        if (log) log->mark("install");
         if (run) {
             const auto& stack=active.at(q->actor->key);
             for (UINT i=0;i<stack.figures.size() && i<q->actor->count;++i) {
                 const auto& f=stack.figures[i];
                 if (f.role) continue;
-                runKeys(i ? nullptr : events,stack,*q->actor,f,i,0,float(stack.duration),-f.data.frame);
+                runKeys(i ? nullptr : events,stack,*q->actor,f,i,0,float(stack.duration),-f.data.frame,false,log);
                 if (!f.tread || !fx.atlas) continue;
                 const auto& v=f.data;
                 const float scale=sqrtf(v.c*v.c+v.s*v.s);
@@ -1817,6 +1907,7 @@ struct FormationMesh {
                 }
             }
         }
+        if (log) log->mark("keys");
         return true;
     }
 

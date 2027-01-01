@@ -280,9 +280,21 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapMotion2(const void* key,cons
                                                          UnitMotion::Events* events,unsigned* start) {
     Device* d=surfaceDevice;
     if (!d || !unitRenderer) return false;
-    Guard guard(d->cs);
-    if (q && (d->terrain.lost || d->terrain.disabled)) return false;
-    return d->units.move(d->actual,key,q,events,start);
+    UnitBuffers::MotionLog trace;
+    auto* log=q && UnitBuffers::MotionLog::output()!=INVALID_HANDLE_VALUE ? &trace : nullptr;
+    if (log) log->mark("start");
+    bool accepted;
+    {
+        Guard guard(d->cs);
+        if (log) log->mark("device");
+        if (q && (d->terrain.lost || d->terrain.disabled)) return false;
+        accepted=d->units.move(d->actual,key,q,events,start,log);
+    }
+    if (log) {
+        log->mark("return");
+        log->write(*q,accepted);
+    }
+    return accepted;
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapMotion1(const void* key,const UnitMotion::Request* q) {

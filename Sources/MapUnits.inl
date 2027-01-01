@@ -167,9 +167,25 @@ namespace MapUnits
         ~FinishMoves() { if (active()) finishing=previous; }
     };
 
+    // An AI attack can displace the player before any player order is
+    // published. Share the fast sight path only for this real move. Do
+    // not mark the retreat as previewed or skip its animation.
+    static __declspec(thread) bool retreatSight;
+    static void moveDefender(CvUnit& defender,CvPlot* destination)
+    {
+        struct Restore {
+            bool previous;
+            Restore() : previous(retreatSight) {}
+            ~Restore() { retreatSight=previous; }
+        } restore;
+        retreatSight=defender.getTeam()==GC.getGame().getActiveTeam()
+            && (fluidGraphics() || retainsPlots());
+        defender.move(destination,true);
+    }
+
     bool publishingMovement()
     {
-        return (WorldTurn::publishingMission() || (active() && finishing)) && fluidGraphics();
+        return retreatSight || ((WorldTurn::publishingMission() || (active() && finishing)) && fluidGraphics());
     }
 
     static bool fluidMove(const CvUnit& unit)

@@ -4752,7 +4752,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				FAssertMsg(m_combatResult.pPlot != pDefender->plot(), "Can't escape back to own plot");
 
 				//defender escapes to a safe plot
-				pDefender->move(m_combatResult.pPlot, true);
+				MapUnits::moveDefender(*pDefender, m_combatResult.pPlot);
 				// Withdrawal is a direct unit move and has no groupMove
 				// to flush a pending visible path. Use the resolved destination.
 				MapUnits::execute(*pDefender, GC.getMissionInfo(MISSION_MOVE_TO).getTime()*gDLL->getSecsPerTurn(),false);
@@ -5109,7 +5109,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				FAssertMsg(m_combatResult.pPlot != pDefender->plot(), "Can't get knocked back to own plot");
 
 				//defender escapes to a safe plot
-				pDefender->move(m_combatResult.pPlot, true);
+				MapUnits::moveDefender(*pDefender, m_combatResult.pPlot);
 				MapUnits::execute(*pDefender, GC.getMissionInfo(MISSION_MOVE_TO).getTime()*gDLL->getSecsPerTurn(),false);
 				pDefender->getGroup()->clearMissionQueue();
 			}

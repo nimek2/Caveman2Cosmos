@@ -680,7 +680,12 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow, bool nativeTileArtRead
 		// Sector paging can suppress tree art until FEATURE becomes visible.
 		const bool alreadyBuilt = (rolledModels & ECvPlotGraphics::FEATURE)
 			&& (getFeatureType() == NO_FEATURE || !isCameraPagedPlot(*this));
-		updateFeatureSymbol(false, nativeTileArtReady || alreadyBuilt);
+		// Showing a newly visible layer during a Fluid move does not change
+		// terrain. There is no native tile art to build on a bare GPU tile.
+		const bool bareSurface = getFeatureType() == NO_FEATURE && MapUnits::publishingMovement()
+			&& !GC.viewportsEnabled() && !GC.isGraphicalPaging()
+			&& LandscapeOverlays::previewFogReady() && LandscapeOverlays::ownsModels(*this);
+		updateFeatureSymbol(false, nativeTileArtReady || alreadyBuilt || bareSurface);
 	}
 	if (toShow & ECvPlotGraphics::RIVER)
 	{

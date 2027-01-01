@@ -29,6 +29,7 @@ struct ObjectArt {
         grove.lost();
         active=false;
         for (UINT i=0;i<3;++i) { release(vb[i]); release(decl[i]); release(vertex[i]); }
+        release(wildlife); animals.clear();
         release(pixel); release(ib); release(poses); release(cuts); release(network);
         for (auto& t:textures) release(t);
         visible.clear();
@@ -51,6 +52,45 @@ struct ObjectArt {
         staging->Release();
         return ok;
     }
+    // Separate animation data lets existing OBJ2 meshes keep their
+    // packed bind pose, bone indices and textures.
+    struct Animal {
+        float bind[4],base,rate[3];
+    };
+    std::vector<Animal> animals;
+    IDirect3DTexture9* wildlife=nullptr;
+    UINT wildlifeRows=0;
+
+    bool loadWildlife(IDirect3DDevice9* d) {
+        File file;
+        struct { char magic[4]; UINT count,height; } h;
+        if (!file.open(L"C2CMapWildlife.bin") || !file.read(&h,sizeof(h)) ||
+            memcmp(h.magic,"WLD1",4) || !h.count || h.count>bonuses || !h.height || h.height>4096) return false;
+        std::vector<Animal> data(bonuses);
+        for (UINT i=0;i<h.count;++i) {
+            struct { char tag[96]; UINT stream,first,count; Animal art; } item;
+            if (!file.read(&item,sizeof(item)) || item.tag[95] || !item.count ||
+                !(item.art.bind[3]>0) || !std::isfinite(item.art.base)) return false;
+            for (float value:item.art.bind) if (!std::isfinite(value)) return false;
+            for (float rate:item.art.rate)
+                if (!std::isfinite(rate) || (item.stream==2 ? rate<=0 : rate!=0)) return false;
+            const UINT id=lookup(item.tag,-1);
+            if (!id || data[id-1].bind[3]) return false;
+            const UINT firstModel=15*groups+3*(id-1);
+            bool found=false;
+            for (const Draw& part:draws) if (part.model>=firstModel && part.model<firstModel+3) {
+                if (item.stream!=part.stream || item.first!=part.first || item.count!=part.count) return false;
+                found=true;
+            }
+            if (!found) return false;
+            data[id-1]=item.art;
+        }
+        if (!palette(d,file,h.height,wildlife)) return false;
+        wildlifeRows=h.height;
+        animals.swap(data);
+        return true;
+    }
+
     bool open(IDirect3DDevice9* d) {
         File file;
         struct Header {
@@ -72,7 +112,8 @@ struct ObjectArt {
             if (directory[i].variety==-2 && !strcmp(directory[i].tag,"ART_DEF_FEATURE_ICE") && i+8<=groups)
                 ice=i+1;
         for (const auto& part:draws) {
-            if (part.model>=15*groups+3*bonuses || part.stream>=3 || part.texture>=h.images ||
+            if (part.model>=15*groups+3*bonuses || part.stream>=3 ||
+                (part.stream!=0)!=(part.model>=15*groups) || part.texture>=h.images ||
                 part.first>=h.points[part.stream] || part.count>h.points[part.stream]-part.first ||
                 part.start>=h.indices || part.faces>(h.indices-part.start)/3) return false;
         }
@@ -116,6 +157,7 @@ struct ObjectArt {
             !file.upload(ib,h.indices*2)) return false;
         for (auto& t:textures) if (!file.texture(d,&t)) return false;
         if (!palette(d,file,rows,poses)) return false;
+        if (!loadWildlife(d)) release(wildlife);
         const UINT height=64*((networkModels+16)/16);
         if (FAILED(d->CreateTexture(64,height,1,D3DUSAGE_DYNAMIC,D3DFMT_R32F,D3DPOOL_DEFAULT,&cuts,nullptr))) return false;
         D3DLOCKED_RECT bits;
@@ -241,15 +283,37 @@ struct ObjectArt {
                 FAILED(d->SetIndices(ib)) || !MapPass::bind(d,D3DVERTEXTEXTURESAMPLER2,grove.input,wrap)) return false;
         }
         UINT stream=~0u,tex=~0u,material=~0u;
+        const float clock=(GetTickCount()%4096000)*.001f;
+        bool configured=false,previous=false;
         for (UINT i:visible) {
             const Draw& part=draws[i];
             const Bucket& b=buckets[offset+part.model];
             if (stream!=part.stream) {
                 stream=part.stream;
+                configured=false;
                 const float style[]={stream ? 1.f : 0.f,0,0,0};
                 d->SetPixelShaderConstantF(0,style,1);
                 if (FAILED(d->SetVertexDeclaration(decl[stream])) || FAILED(d->SetVertexShader(vertex[stream])) ||
                     FAILED(d->SetStreamSource(0,vb[stream],0,stride[stream]))) return false;
+            }
+            if (part.stream) {
+                const UINT model=part.model-15*groups;
+                const Animal* animal=!animals.empty() && animals[model/3].bind[3]>0 ? &animals[model/3] : nullptr;
+                // OBJ2 has separate draw ranges for wild, improved idle
+                // and worked. Use that same state for the animation.
+                const UINT state=model%3;
+                if (animal || !configured || previous) {
+                    const float identity[]={0,0,0,1};
+                    if (FAILED(d->SetVertexShaderConstantF(11,animal ? animal->bind : identity,1))) return false;
+                    if (part.stream==2) {
+                        const float clip[]={animal ? animal->base+state+.5f : 0,animal ? 1.f/wildlifeRows : 0,
+                                            animal ? animal->rate[state] : 0,clock};
+                        if (FAILED(d->SetVertexShaderConstantF(12,clip,1)) ||
+                            FAILED(d->SetTexture(sampler,animal ? wildlife : poses))) return false;
+                    }
+                    previous=animal!=nullptr;
+                    configured=true;
+                }
             }
             if (material!=part.material && !setMaterial(d,material=part.material)) return false;
             if (tex!=part.texture) d->SetTexture(1,textures[tex=part.texture]);

@@ -207,7 +207,7 @@ class Catalogue:
             return i, effect
         return None
 
-    def mesh(self, name, scale, variants):
+    def geometry(self, name, scale, variants):
         nif = N.Data()
         nif.read(io.BytesIO(self.assets.read(name)))
         vertices, indices, skins, ranges = [], [], [], []
@@ -290,6 +290,11 @@ class Catalogue:
             normal = min((z for shown,_,_,_,_,z in ranges if any(b is variants[0] for b in shown)), default=base)
             if normal>base:
                 base = 0.
+        return nif, vertices, indices, skins, ranges, (cx, cy, base), factor
+
+    def mesh(self, name, scale, variants):
+        nif, vertices, indices, skins, ranges, origin, factor = self.geometry(name, scale, variants)
+        cx, cy, base = origin
         if skins:
             self.wildlife.add(name,scale,vertices,skins,(cx,cy,base),factor)
         for shown,start,faces,stage,ref,_ in ranges:
@@ -311,7 +316,7 @@ class Catalogue:
         cuts = [c for r in nif.roots if isinstance(r,N.NiAVObject) for c in tree_cuts(r,factor,cx,cy)]
         return slot, first, len(vertices), offset, cuts
 
-    def bonuses(self, mod):
+    def bonus_art(self, mod):
         for item in ET.parse(mod/'XML/Art/CIV4ArtDefines_Bonus.xml').getroot()[0]:
             tag = item.findtext('{*}Type')
             path = key(item.findtext('{*}SHADERNIF') or '')
@@ -319,9 +324,13 @@ class Catalogue:
                 path = key(item.findtext('{*}NIF') or '')
             if not path.endswith('.nif'):
                 continue
+            yield tag, path, float(item.findtext('{*}fScale') or 1)
+
+    def bonuses(self, mod):
+        for tag, path, scale in self.bonus_art(mod):
             variants = [[],[],[]]
             try:
-                slot, first, count, offset, cuts = self.mesh(path,float(item.findtext('{*}fScale') or 1),variants)
+                slot, first, count, offset, cuts = self.mesh(path,scale,variants)
             except (ValueError, OSError, TypeError, struct.error) as e:
                 print('Keeping native bonus',tag,e)
                 continue

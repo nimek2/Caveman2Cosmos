@@ -30,7 +30,15 @@ AMR builds placement buffers on demand in 16 by 16 plot regions covering visible
 
 On devices with full-float RGBA vertex texture fetch the bridge groups network meshes by material, scrolling rates, pass and size class. Each instance selects its own triangle range. Hardware clipping discards padding and short gaps between submitted ranges of the same model. Other devices use the original indexed meshes.
 
-The second cache needs the matching road and river catalogue. It contains tree groups, resource meshes, three resource states, material settings, animation poses and road and river footprints. AMR passes a second 32-bit value per plot with the revealed art and state. The vertex shader applies wind and tests each trunk against the rotated footprints and a small opening for improvements, cities and resources. Footprints are rasterized at 64 samples per plot edge with a two-sample margin. Resource animation uses compatible idle and worked clips. Missing or incompatible clips leave a static pose.
+The second cache needs the matching road and river catalogue. It contains tree groups, resource meshes, three resource states, material settings, animation poses and road and river footprints. AMR passes a second 32-bit value per plot with the revealed art and state. The vertex shader applies wind and tests each trunk against the rotated footprints and a small opening for improvements, cities and resources. Footprints are rasterized at 64 samples per plot edge with a two-sample margin. The object pack contains idle and worked clips for compatible resources. Missing or incompatible clips leave a static pose.
+
+For land animals, put `C2CMapWildlife.bin` next to `d3d9.dll`. The renderer uses the original plot scale and KFM events 1 (wild), 2 (improved, idle) and 3 (worked), preserving each herd's position relative to the improvement. Without this file the renderer uses the poses in `C2CMapObjects.bin`.
+
+A full art build produces both files. To update only the animation data for an existing OBJ2 pack, run the following command from this directory. Use the same installed art and global defines as the game. Add `--mod "<path to Caveman2Cosmos/Assets>"` for a separate installation.
+
+```
+python MapWildlife.py --bts "<path to Beyond the Sword>" --objects "<path to C2CMapObjects.bin>" --output "<path to C2CMapWildlife.bin>"
+```
 
 Rebuild `C2CMapObjects.bin` and `C2CMapImprovements.bin` for NIF tree clearance. Older packs still use the XML and default clearings. The optional `TCUT` section stores local circles from TreeCut and CutTree helpers. Bare locators use the default 43-unit radius. AMR projects these circles onto the four corner groups and allows 23 units for tree crowns. Only the marker contribution is capped at half a plot. An explicit `bCutTrees=0` still keeps the trees.
 

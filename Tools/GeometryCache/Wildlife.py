@@ -14,9 +14,9 @@ from pyffi.formats.nif import NifFormat as N
 
 FRAMES = 64
 # Resource art only. Other NIFs can also be skinned, including improvements.
-ANIMALS = set("""CAMEL COW DONKEY HORSE LLAMA PIG SHEEP BEAVERS BISON DEER ELEPHANTS
-GUINEA_PIGS KANGAROO MAMMOTH PARROTS POULTRY RABBIT SEA_LION_AND_SEAL WALRUS
-CLAM CRAB FISH LOBSTER MUREX PEARLS SHRIMP WHALE""".split())
+LAND_ANIMALS = set("""CAMEL COW DONKEY HORSE LLAMA PIG SHEEP BEAVERS BISON DEER ELEPHANTS
+GUINEA_PIGS KANGAROO MAMMOTH PARROTS POULTRY RABBIT SEA_LION_AND_SEAL WALRUS""".split())
+ANIMALS = LAND_ANIMALS | set("""CLAM CRAB FISH LOBSTER MUREX PEARLS SHRIMP WHALE""".split())
 
 
 def animations(raw):
@@ -162,6 +162,16 @@ def local(node, channel, times, quadratic=False):
     m[:,:3,:3] = r*np.asarray(s).reshape(-1,1,1)
     m[:,:3,3] = t
     return m
+
+
+def skin_bones(skin, root, inverse):
+    for bone, group in zip(skin.bones,skin.data.bone_list):
+        if not group.vertex_weights:
+            continue
+        chain = root.find_chain(bone)
+        if not chain or any(not isinstance(n,N.NiAVObject) for n in chain):
+            raise ValueError('Missing skeleton path')
+        yield group, (chain[1:], np.array(group.get_transform().as_list()).T @ inverse)
 
 
 def palette(clip, bones, basis):
@@ -327,14 +337,9 @@ class Wildlife:
                         for i in range(len(shape.data.vertices)):
                             weights[first+i].append((1.,index))
                     continue
-                for bone, group in zip(skin.bones,skin.data.bone_list):
-                    if not group.vertex_weights:
-                        continue
-                    chain = root.find_chain(bone)
-                    if not chain or any(not isinstance(n,N.NiAVObject) for n in chain):
-                        raise ValueError('Missing skeleton path')
+                for group, bone in skin_bones(skin, root, inverse):
                     index = len(self.rows)//2 + len(bones)
-                    bones.append((chain[1:], np.array(group.get_transform().as_list()).T @ inverse))
+                    bones.append(bone)
                     for w in group.vertex_weights:
                         if w.weight > 0:
                             weights[first+w.index].append((w.weight,index))

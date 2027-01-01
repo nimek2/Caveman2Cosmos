@@ -53,6 +53,7 @@ def main():
     if a.bts:
         from MapModels import compile_models
         from MapObjects import compile_objects
+        from MapWildlife import compile_wildlife
         from MapImprovements import compile_improvements
         from MapGround import compile_ground
         from MapBorders import compile_borders
@@ -62,6 +63,7 @@ def main():
         from MapFlags import compile_flags
         network=compile_models(a.bts, mod, out/'C2CMapModels.bin')
         compile_objects(a.bts, mod, out/'C2CMapObjects.bin', network)
+        compile_wildlife(a.bts, mod, out/'C2CMapObjects.bin', out/'C2CMapWildlife.bin')
         compile_improvements(a.bts, mod, out/'C2CMapImprovements.bin')
         compile_ground(a.bts, mod, out/'C2CMapGround.bin')
         compile_borders(a.bts, mod, out/'C2CMapBorders.bin')

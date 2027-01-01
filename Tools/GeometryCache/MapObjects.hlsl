@@ -2,6 +2,8 @@
 #include "MapHeight.hlsl"
 #include "MapPatch.hlsl"
 float4 poseTime : register(c10);
+float4 bindSpace : register(c11); // OBJ2 coordinates to authored plot space
+float4 animalClip : register(c12); // first row, reciprocal height, rate, seconds
 sampler2D poses : register(s1);
 sampler2D footprints : register(s2);
 sampler2D network : register(s3);
@@ -150,6 +152,7 @@ Varying resourceVS(float4 v : POSITION,float2 uv : TEXCOORD0,float4 placement : 
     [branch] if (!patchVisible(patchId)) { Varying skip=(Varying)0; skip.position=float4(0,0,-1,1); return skip; }
     float worked;
     if (placement.z<0) bonusPlacement(placement,worked);
+    v.xyz=v.xyz*bindSpace.w+bindSpace.xyz;
     return resource(v,uv,placement,false);
 }
 
@@ -160,20 +163,22 @@ Varying animalVS(float4 v : POSITION,float2 uv : TEXCOORD0,float4 placement : TE
                  float4 weights : TEXCOORD4,float4 rates : TEXCOORD5,float patchId:TEXCOORD6) {
     [branch] if (!patchVisible(patchId)) { Varying skip=(Varying)0; skip.position=float4(0,0,-1,1); return skip; }
     if (placement.z<0) bonusPlacement(placement,worked);
-    float frame=frac(poseTime.y*lerp(rates.x,rates.y,worked)/64+placement.w)*64;
+    float cycle=animalClip.y>0 ? animalClip.z*animalClip.w : poseTime.y*lerp(rates.x,rates.y,worked)/64;
+    float frame=frac(cycle+placement.w)*64;
     float next=floor(frame)==63 ? 0 : floor(frame)+1;
     if (weights.x>0) {
         float3 sum=0;
         [loop] for (int i=0;i<4;++i) {
             if (weights.x==0) break;
-            float row=(2*bones.x+worked+.5)*poseTime.x;
+            float row=animalClip.y>0 ? (3*bones.x+animalClip.x)*animalClip.y
+                                     : (2*bones.x+worked+.5)*poseTime.x;
             float4 point4=float4(v.xyz,1);
             sum+=weights.x*lerp(posed(point4,floor(frame),row),posed(point4,next,row),frac(frame));
             weights=weights.yzwx;
             bones=bones.yzwx;
         }
         v.xyz=sum;
-    }
+    } else v.xyz=v.xyz*bindSpace.w+bindSpace.xyz;
     if (rates.w>0) v.w-=sign(v.w)*2048*fmod(floor(abs(v.w)/2048),8);
     Varying o=resource(v,uv,placement,true);
     if (rates.w>0) {

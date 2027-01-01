@@ -351,6 +351,15 @@ void CvUnit::reloadEntity(bool bForceLoad, bool bKeepReadyEntity)
 		}
 	}
 
+	// Keep a live selection handle when the GPU owns the model. Paging
+	// transitions to and from a dummy must still go through the code below.
+	if (bNeedsRealEntity && bGraphicsSetup && isRealEntity(getEntity()) && plot()
+		&& MapUnits::converting != this && MapUnits::unitGraphics("unitReload"))
+	{
+		MapUnits::mark(plot());
+		return;
+	}
+
 	// A group head change does not change the unit's model. Keep a ready
 	// entity if it already matches the plot's visibility requirements.
 	if (bKeepReadyEntity && bNeedsRealEntity && getEntity()

@@ -1026,6 +1026,13 @@ namespace MapUnits
         }
         cancel(&unit);
         remove(unit);
+        // Selection still needs the entity handle. Reconcile the formation
+        // on the next renderer update instead of creating a second model.
+        if (unitGraphics("unitWake"))
+        {
+            mark(unit.plot());
+            return;
+        }
         if (CvUnit::isRealEntity(unit.getEntity()) && unit.plot() && unit.isInViewport()
             && unit.getGroup() && !unit.isDead() && !unit.isDelayedDeath() && !CvPlotPaging::landmarksOnly())
         {
@@ -1377,7 +1384,7 @@ namespace MapUnits
         {
             // setVisible(false) alone does not stop BtS submitting the formation.
             // Keep an entity for indicators but skip setup of its native scene.
-            if (u->IsSelected()) u->removeEntity();
+            if (u->IsSelected() || ownsScene()) u->removeEntity();
             else
             {
                 converting=u;
@@ -2602,6 +2609,13 @@ namespace MapUnits
                 const UnitMotion::Request q={0,0,0,0,0,NULL,&a};
                 special(UnitMotion::Warm,&q,NULL,NULL,NULL);
             }
+        }
+        // Preserve asset warm-up above. Formation selection must run after
+        // movement and group changes settle, including for stacked units.
+        if (unitGraphics("unitSetup"))
+        {
+            mark(&p);
+            return true;
         }
         if (p.getCenterUnit(false)!=&u || !eligible(u,p))
         {

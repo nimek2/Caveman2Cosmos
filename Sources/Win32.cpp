@@ -5,6 +5,7 @@
 #include "Win32.h"
 #include "MapUnits.h"
 #include "MapFlags.h"
+#include "MapMarkers.h"
 #include "RenderWindowReadiness.h"
 #include "WorldTurnRpc.h"
 #include "FrozenWorldView.h"
@@ -258,6 +259,8 @@ void Win32::pythonPublish()
 {
 	using namespace boost::python;
 	class_<Win32>("Win32")
+		.def("usesTerrainMarkers", &MapMarkers::enabled)
+		.staticmethod("usesTerrainMarkers")
 		.def("setHudFlag", &MapFlags::hud)
 		.staticmethod("setHudFlag")
 		.def("setUnitPreview", &MapUnits::preview)

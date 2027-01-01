@@ -82,6 +82,7 @@ def main():
         from MapCities import compile_cities
         from MapEffects import compile_effects
         from MapFlags import compile_flags
+        from MapMarkers import compile_markers
         network=compile_models(a.bts, mod, out/'C2CMapModels.bin')
         compile_objects(a.bts, mod, out/'C2CMapObjects.bin', network)
         compile_wildlife(a.bts, mod, out/'C2CMapObjects.bin', out/'C2CMapWildlife.bin')
@@ -92,6 +93,7 @@ def main():
         compile_cities(a.bts, mod, out/'C2CMapCities.bin')
         compile_effects(a.bts, mod, out/'C2CMapEffects.bin')
         compile_flags(a.bts, mod, out/'C2CMapFlags.bin')
+        compile_markers(a.bts, mod, out/'C2CMapMarkers.bin')
     for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('vs_3_0','spansVS'),('ps_3_0','modelsPS'),('ps_3_0','networkPS'),('ps_3_0','grovePS'),
                         ('ps_3_0','farmShorePS'),('ps_3_0','fieldsPS'),
                         ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS'),

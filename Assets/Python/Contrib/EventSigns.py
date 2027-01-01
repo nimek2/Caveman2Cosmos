@@ -34,7 +34,7 @@ gCurrentSigns = None
 g_bShowSigns = False
 g_bForceUpdate = False
 
-# Camera paging affects the native signs only. Keep the complete set in BugData.
+# Both renderers use the same camera area. Keep the complete set in BugData.
 gCameraArea = None
 
 def inCameraArea(area, key):
@@ -52,6 +52,8 @@ def updateCameraSigns(area, reset):
 	global gCameraArea
 	old = gCameraArea
 	gCameraArea = area
+	if hasattr(Win32, "usesTerrainMarkers") and Win32.usesTerrainMarkers():
+		return
 	if not gSavedSigns or not g_bShowSigns:
 		return
 	entering = []
@@ -329,6 +331,10 @@ class MapSigns:
 		""" Displays stored sign for given player at given plot based on revealed status.
 		If there's a pre-existing sign, engine.addSign will silently fail, leaving the plot unchanged.
 		"""
+		# The terrain overlay consumes saved captions directly.
+		# Keep manual signs editable.
+		if hasattr(Win32, "usesTerrainMarkers") and Win32.usesTerrainMarkers():
+			return g_bShowSigns
 		if not g_bShowSigns:
 			print "MapSigns.displaySign() called but EventSigns is disabled."
 			return False

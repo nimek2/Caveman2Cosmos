@@ -16,6 +16,7 @@
 #include "CvUnit.h"
 #include "CvViewport.h"
 #include "FInputDevice.h"
+#include "MapMarkers.h"
 
 //
 // static, singleton accessor
@@ -37,6 +38,8 @@ void CvEventReporter::resetStatistics()
 //
 bool CvEventReporter::mouseEvent(int evt, int iCursorX, int iCursorY, bool bInterfaceConsumed)
 {
+	if (!bInterfaceConsumed && (evt == EVT_LBUTTONDOWN || evt == EVT_LBUTTONDBLCLICK)
+		&& MapMarkers::click(iCursorX, iCursorY, evt == EVT_LBUTTONDBLCLICK)) return true;
 	return m_kPythonEventMgr.reportMouseEvent(evt, iCursorX, iCursorY, bInterfaceConsumed);
 }
 

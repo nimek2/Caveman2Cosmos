@@ -1308,6 +1308,9 @@ namespace RollingCameraScroll
 }
 
 #include "MapFlags.inl"
+#include "CvGameTextMgr.h"
+#include "MapMarkers.h"
+#include "MapMarkers.inl"
 
 namespace LandscapeOverlays
 {
@@ -1775,6 +1778,7 @@ namespace LandscapeOverlays
 		surfaceDebug = debug;
 		if (rebuild)
 		{
+			MapMarkers::reset();
 			improvementPlacements.clear();
 			cityRows.assign(enabled() && ready && MapCityArt::persistent() ? map.getGridHeight() : 0, std::vector<int>());
 			prepareRoutes();
@@ -1807,6 +1811,8 @@ namespace LandscapeOverlays
 					continue;
 				}
 				const CvPlot& plot = *map.plotByIndex(i);
+				if (!rebuild && (plot.isCity() || (artReady && (objects[i] & (1u<<18)))))
+					MapMarkers::dirty(plot.getX(), plot.getY());
 				const DWORD oldCell = cells[i];
 				cells[i] = surfaceCell(plot, team);
 				if (oldCell != cells[i])
@@ -1916,6 +1922,7 @@ namespace LandscapeOverlays
 	{
 		if (view && view != current) return;
 		MapFlags::reset();
+		MapMarkers::reset();
 		MapUnits::reset();
 		clearSavedModels();
 		MapCityArt::reset();
@@ -2178,7 +2185,11 @@ namespace LandscapeOverlays
 			borderImage = image;
 			resolveBorderReader();
 		}
-		if (upload && RollingTerrainMaterials::ground) MapCityArt::configure();
+		if (upload && RollingTerrainMaterials::ground)
+		{
+			MapCityArt::configure();
+			MapMarkers::configure(GetModuleHandleA("d3d9.dll"));
+		}
 		if (adaptive && upload && RollingTerrainMaterials::ground)
 			terrainView = reinterpret_cast<ViewBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapView1"));
 		if (upload && RollingTerrainMaterials::ground)
@@ -2258,6 +2269,8 @@ namespace LandscapeOverlays
 		const bool all = gDLL->GetWorldBuilderMode()
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
+		MapMarkers::update(map, view->getGridWidth() == map.getGridWidth()
+			&& view->getGridHeight() == map.getGridHeight() && view->getTransformType() == VIEWPORT_TRANSFORM_TYPE_WINDOW);
 		updateBorders(!all && !globe);
 		if (unitRenderer) MapUnits::update(map, !all, globe);
 		if (unitRenderer) MapFlags::sync(map, !all, !globe && !CvPlotPaging::landmarksOnly()
@@ -2289,7 +2302,7 @@ namespace LandscapeOverlays
 		{
 			distant = true;
 			MapCityArt::display(false);
-			updateGlobeCities(GC.getGame().getActiveTeam());
+			if (!MapMarkers::enabled()) updateGlobeCities(GC.getGame().getActiveTeam());
 			return;
 		}
 		// Reconcile cities even when the camera returns to the same plot.
@@ -2403,8 +2416,8 @@ namespace LandscapeOverlays
 		}
 		const bool refreshOverlays = all || !bounds.empty();
 		if (refreshOverlays && borderReader && !gpuBorders) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
-		// The billboard belongs to the native city entity. Keep CvCity and
-		// its simulation data alive, recreating the entity only on entry.
+		// Keep CvCity and its simulation data alive, recreating the native
+		// entity only on entry. The Fast Terrain overlay is independent.
 		if (localCities)
 		{
 			updateCityRows(map, previousArea, true);

@@ -106,7 +106,13 @@ Build and install `C2CMapCities.bin` alongside the other packs. Regenerate it wi
 
 The game DLL publishes building selections for revealed cities at handover and on changes, independently of native billboard residency. Layout depends on city coordinates, era, style, selection and nearby water. It uses no simulation RNG. The bridge keeps the lot descriptions and packs instances in model order into a shared GPU buffer after edits. A full replacement uses D3DLOCK_DISCARD to avoid waiting for the preceding draw. Moving the camera only selects draw ranges. The vertex shaders apply terrain heights, pose tracks and wrap translations. A separate pass draws particles with depth testing and no depth writes.
 
-World Builder, special wall overrides and unhandled buildings retain native support. A missing worker texture can use the NIF diffuse material. High walls replace the ordinary ring on the same lots. The engine keeps labels, globe markers, interactions, units and their own shaders. Older bridges receive selections through the original per-entity callback.
+World Builder, special wall overrides and unhandled buildings retain native support. A missing worker texture can use the NIF diffuse material. High walls replace the ordinary ring on the same lots. City bars and map signs use the separate overlay described below. Older bridges receive selections through the original per-entity callback.
+
+### City bars and map signs
+
+Fast Terrain uses `C2CMapMarkers.bin` beside `d3d9.dll`, the matching game DLL and the Python sign handlers. The `--bts` build generates this local atlas from the installed CityBar art, GameFont and production buttons. To refresh only the marker pack, call `MapMarkers.compile_markers(bts, mod, output)` with paths to Beyond the Sword, the mod Assets directory and the destination file.
+
+The game DLL supplies revealed city data and captions. AMR limits saved event signs to the same area as the original display. The overlay uses the current camera matrices, the globe surface and the live `CITYBILLBOARD_SCALE` and `CITYBILLBOARD_ANGLE_SCALE` faders. It also uses the projected bars for mouse selection. The native globe and its controls stay in place. If the bridge, atlas or required engine signatures are missing, native marker creation stays active.
 
 ## FastGPU Unit Renderer
 

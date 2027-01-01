@@ -4650,7 +4650,7 @@ CvUnit* CvPlot::getBestDefender(EDefenderScore::flags flags, PlayerTypes eOwner,
 	);
 }
 
-CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker, bool bTestAtWar, bool bTestPotentialEnemy, bool bTestCanMove, bool bAssassinate, bool bClearCache) const
+CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker, bool bTestAtWar, bool bTestPotentialEnemy, bool bTestCanMove, bool bAssassinate, bool bClearCache, bool bFirstMatch) const
 {
 	PROFILE_FUNC();
 
@@ -4692,6 +4692,8 @@ CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer
 			|| (iValue == iBestValue && pBestUnit && isBeforeUnitCycle(unitX, pBestUnit)))
 			&& unitX->getOwner() != eAttackingPlayer)
 		{
+			// Existence queries use the same scoring and assassination sentinel.
+			if (bFirstMatch) return unitX;
 			pBestUnit = unitX;
 			iBestValue = iValue;
 		}

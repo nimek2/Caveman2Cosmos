@@ -40441,7 +40441,7 @@ bool CvUnit::canAmbush(const CvPlot* pPlot, bool bAssassinate) const
 
 	if (isBlitz() || !isMadeAttack())
 	{
-		const CvUnit* pDefender = pPlot->getBestDefender(NO_PLAYER, getOwner(), this, true, true, false, bAssassinate);
+		const CvUnit* pDefender = pPlot->getBestDefender(NO_PLAYER, getOwner(), this, true, true, false, bAssassinate, false, true);
 		if (pDefender != NULL)
 		{
 			if (!pDefender->isInvisible(getTeam(), false))

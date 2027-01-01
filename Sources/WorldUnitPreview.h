@@ -43,6 +43,8 @@ struct MoveFrame {
 struct ActionPreview {
  ActivityTypes activity;
  MissionTypes sleep;
+ BuildTypes build;
+ bool temporary;
 };
 const ActionPreview* plannedAction(int owner,int unit);
 struct UnitPreviews {

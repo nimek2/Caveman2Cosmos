@@ -1312,6 +1312,7 @@ namespace MapUnits
         Resident preview=i->second;
         preview.state.activity=unit.getGroup()->getActivityType();
         preview.state.sleep=unit.getSleepType();
+        preview.build=unit.getBuildType();
         preview.fort=preview.state.activity==ACTIVITY_HEAL || preview.state.activity==ACTIVITY_SENTRY
             || preview.state.activity==ACTIVITY_SLEEP;
         preview.layoutEvent=formationEvent(unit,preview);
@@ -1403,6 +1404,30 @@ namespace MapUnits
         r.state.damage=damage<0 ? u.getDamage() : damage;
         r.state.facing=4; // The bridge rotates the bind pose at each waypoint.
         return describe(u,r,actor);
+    }
+
+    // A worker in a stack need not have an idle GPU formation. Give the
+    // job its own key so cancellation never removes the stack's real actor.
+    bool previewWorker(CvUnit& unit,const void* key)
+    {
+        if (!fluidGraphics() || !unit.plot() || !unit.isInViewport() || !unit.plot()->isActiveVisible(false)
+            || instances.count(&unit) || unit.isCargo() || unit.isDelayedDeath()) return false;
+        const CvPlot& plot=*unit.plot();
+        const CvViewport* view=owner->getCurrentViewport();
+        UnitMotion::Actor actor={};
+        if (!view || !describeAction(unit,gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(unit),actor)) return false;
+        actor.key=key;
+        actor.params[0]=(4-unit.getFacingDirection(false))*.785398163f;
+        const BuildTypes build=unit.getBuildType();
+        if (build==NO_BUILD) return false;
+        readSequence(animationPath(EntityEventTypes(GC.getBuildInfo(build).getEntityEvent())),actor.sequence);
+        const void* cookie=completed ? reinterpret_cast<const void*>(owner->plotIndexIfOwned(&plot)+1) : &plot;
+        return formation(cookie,&actor,plot.getViewportX(),plot.getViewportY(),view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE());
+    }
+
+    void clearWorker(const void* key)
+    {
+        if (active() && formation) formation(key,NULL,0,0,0,0,0);
     }
 
     // The bridge owns the animation clock. Use stable keys in the preview

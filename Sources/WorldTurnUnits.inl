@@ -174,6 +174,7 @@ void clearUnitPresentation(){
  }
  LandscapeOverlays::previewSight(previews.sight,true);
  previews.sight.clear();
+ for(const auto& job:previews.actions)if(job.second.temporary)MapUnits::clearWorker(&job.second);
  previews.actions.clear();
  previews.units.clear();previews.cycle.clear();previews.enabled=false;
 }
@@ -256,8 +257,13 @@ static void previewAction(const CvNetPushMission& command,CvUnit& unit){
  if(!group || !unit.plot() || unit.isDelayedDeath() || !unit.canMove()
     || (command.planningShift() && group->getLengthMissionQueue()))return;
  const MissionTypes mission=command.planningMission();
- ActionPreview action={ACTIVITY_HOLD,NO_MISSION};
+ ActionPreview action={ACTIVITY_HOLD,NO_MISSION,NO_BUILD,false};
  switch(mission){
+ case MISSION_BUILD:
+  if(command.planningX()<0 || command.planningX()>=GC.getNumBuildInfos())return;
+  action.activity=ACTIVITY_MISSION;
+  action.build=BuildTypes(command.planningX());
+  break;
  case MISSION_SKIP:break;
  case MISSION_FORTIFY:case MISSION_SLEEP:case MISSION_ESPIONAGE_SLEEP:
   action.activity=ACTIVITY_SLEEP;action.sleep=mission==MISSION_FORTIFY?MISSION_FORTIFY:MISSION_SLEEP;break;
@@ -273,9 +279,16 @@ static void previewAction(const CvNetPushMission& command,CvUnit& unit){
   if(previews.units.count(std::make_pair(active->owner,member->getID())))return;
  }
  if(!group->canStartMission(mission,command.planningX(),command.planningY(),unit.plot()))return;
+ bool workerShown=false;
  foreach_(CvUnit* member,group->units()){
-  previews.actions[member->getID()]=action;
-  MapUnits::previewActivity(*member);
+  ActionPreview& display=previews.actions[member->getID()];
+  display=action;
+  if(mission==MISSION_BUILD && !member->canBuild(unit.plot(),action.build))display.build=NO_BUILD;
+  if(display.build!=NO_BUILD && !workerShown){
+   display.temporary=MapUnits::previewWorker(*member,&display);
+   workerShown=display.temporary || MapUnits::retained(*member);
+  }
+  if(!display.temporary)MapUnits::previewActivity(*member);
  }
 }
 

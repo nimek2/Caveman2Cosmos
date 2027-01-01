@@ -13114,6 +13114,13 @@ bool CvUnit::canBuildRoute() const
 
 BuildTypes CvUnit::getBuildType() const
 {
+	// The preview names the job. Progress, costs and plot effects are
+	// exclusively applied by the actual build after world publication.
+	if (WorldTurn::pending())
+	{
+		if (const WorldTurn::ActionPreview* action = WorldTurn::plannedAction(getOwner(), getID()))
+			return action->build;
+	}
 	BuildTypes eBuild;
 
 	if (getGroup()->headMissionQueueNode() != NULL)

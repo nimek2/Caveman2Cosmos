@@ -175,7 +175,7 @@ namespace MapUnits
         return true;
     }
 
-    bool turnTileArt(int x,int y)
+    bool redirectTileArt(int x,int y)
     {
         if (!LandscapeOverlays::ownsTerrain()) return false;
         CvPlot* plot=GC.getMap().plot(x,y);

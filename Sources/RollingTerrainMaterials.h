@@ -469,7 +469,7 @@ namespace RollingTerrainMaterials
         // Match the final texture variation in the native corner pass.
         srand((map.isWrapX() ? 0u : w * 7297u) + (map.isWrapY() ? 0u : h * 2909u));
         rand();
-        engine->RebuildPlot(x, y, heights, false);
+        if (heights || !LandscapeOverlays::ownsTerrain()) engine->RebuildPlot(x, y, heights, false);
         return true;
     }
 

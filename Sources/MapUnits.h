@@ -26,7 +26,7 @@ namespace MapUnits
     bool fluidGraphics();
     bool unitGraphics(const char* operation);
     bool terrainGraphics(const char* operation);
-    bool turnTileArt(int x,int y);
+    bool redirectTileArt(int x,int y);
     void nativeGraphics(const char* operation);
     void reportGraphics(int turn);
     bool publishingMovement();

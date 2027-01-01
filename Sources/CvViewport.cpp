@@ -1985,15 +1985,34 @@ namespace LandscapeOverlays
 		}
 	}
 
+	// Redraw requests after visibility or modifier changes don't replace
+	// the map. Re-evaluate the surface masks and models on the next upload.
+	// Map generation, viewport switches and debug mode rebuild explicitly.
+	void refreshTerrain()
+	{
+		if (ownsTerrain())
+		{
+			InterlockedExchange(&bridgePolicyDirty, 1);
+			return;
+		}
+		gDLL->getEngineIFace()->RebuildAllPlots();
+	}
+
 	void rebuildTerrain(const CvPlot& plot, bool heights, bool textures)
 	{
-		CvDLLEngineIFaceBase* engine = gDLL->getEngineIFace();
+		if (!heights && !textures) return;
 		const int x = plot.getViewportX(), y = plot.getViewportY();
 		if (heights) invalidateSurface(plot, true);
+		// Drawing is deferred to the owner thread. Coalesce changes on the
+		// worker before asking for an EXE interface or composing materials.
+		if (WorldTurn::inSimulation() && CvPlotPaging::deferWorldTerrain(x, y, heights, textures)) return;
+		CvDLLEngineIFaceBase* engine = gDLL->getEngineIFace();
 		if (textures && RollingTerrainMaterials::ground && !WorldTurn::inSimulation()
 			&& !CvMap::isSwitchInProgress() && !GC.viewportsEnabled() && GC.getMap().plot(x, y) == &plot
 			&& RollingTerrainMaterials::ground(NULL, x, y))
 		{
+			// A real plot-type change still updates the EXE height field for
+			// mouse picking and river carving. Ground textures are already done.
 			if (heights) engine->RebuildPlot(x, y, true, false);
 			return;
 		}

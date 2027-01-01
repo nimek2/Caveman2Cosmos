@@ -504,7 +504,7 @@ public:
   dispatch(call,"CvDLLEngineIFaceBase::RebuildRiverPlotTile");
  }
  void RebuildTileArt(int plotX, int plotY)  {
-  if(MapUnits::turnTileArt(plotX,plotY))return;
+  if(MapUnits::redirectTileArt(plotX,plotY))return;
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef int Arg0;Arg0* p0;
    typedef int Arg1;Arg1* p1;

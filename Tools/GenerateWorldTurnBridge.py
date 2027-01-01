@@ -90,7 +90,7 @@ for cls,(header,methods) in sorted(classes.items()):
   if cls=='CvDLLEntityIFaceBase' and name in unitVisuals:
    out+=['  if(MapUnits::unitGraphics("'+name+'"))return;']
   if cls=='CvDLLEngineIFaceBase' and name=='RebuildTileArt':
-   out+=['  if(MapUnits::turnTileArt(plotX,plotY))return;']
+   out+=['  if(MapUnits::redirectTileArt(plotX,plotY))return;']
   if cls=='CvDLLEngineIFaceBase' and name=='TriggerEffect':
    out+=['  if(MapUnits::deferEffect('+','.join(n for t,n in pars)+'))return;']
   if cls=='CvDLLInterfaceIFaceBase' and name=='playGeneralSound':

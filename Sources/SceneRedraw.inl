@@ -50,7 +50,7 @@ namespace SceneRedraw
 
 		if (work & LANDSCAPE)
 		{
-			gDLL->getEngineIFace()->RebuildAllPlots();
+			LandscapeOverlays::refreshTerrain();
 			gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
 		}
 		if (work & FLAGS) GC.getMap().updateFlagSymbols();

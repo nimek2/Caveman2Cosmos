@@ -48,6 +48,7 @@ namespace LandscapeOverlays
 	void clearSavedModels();
 	void invalidateSurface(const CvPlot& plot, bool heights = false);
 	bool ownsTerrain();
+	void refreshTerrain();
 	bool previewFogReady();
 	void previewSight(const std::map<int,int>& counts, bool restore);
 	void invalidateBridges();

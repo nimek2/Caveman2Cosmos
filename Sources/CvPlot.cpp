@@ -736,6 +736,14 @@ void CvPlot::releasePlotBuilder()
 	m_bPlotLayoutDirty = false;
 }
 
+// The WorldTurn proxy is absent during a synchronous turn. Make the
+// ownership decision here too, before crossing the DLL boundary.
+static void refreshTileArt(const CvPlot& plot)
+{
+	const int x = plot.getViewportX(), y = plot.getViewportY();
+	if (!MapUnits::redirectTileArt(x, y)) gDLL->getEngineIFace()->RebuildTileArt(x, y);
+}
+
 void CvPlot::setLandscapeModels(bool visible, bool retain)
 {
 	const ECvPlotGraphics::type lines = ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER;
@@ -804,7 +812,7 @@ void CvPlot::setLandscapeModels(bool visible, bool retain)
 		releasePlotBuilder();
 		setRequireGraphicsVisible(layers, false, false);
 		hideGraphics(layers, false);
-		if (trees && !LandscapeOverlays::surfaceTileArt(*this)) gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+		if (trees && !LandscapeOverlays::surfaceTileArt(*this)) refreshTileArt(*this);
 	}
 }
 
@@ -860,7 +868,7 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 		}
 		if (removeTreeArt)
 		{
-			gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+			refreshTileArt(*this);
 		}
 	}
 	if (m_graphics && m_graphics->river && (toHide & ECvPlotGraphics::RIVER))
@@ -11406,7 +11414,7 @@ void CvPlot::updateFeatureSymbol(bool bForce, bool nativeTileArtReady)
 	{
 		setRequireGraphicsVisible(ECvPlotGraphics::FEATURE, false, false);
 		hideGraphics(ECvPlotGraphics::FEATURE, false);
-		gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+		refreshTileArt(*this);
 		return;
 	}
 
@@ -11420,7 +11428,7 @@ void CvPlot::updateFeatureSymbol(bool bForce, bool nativeTileArtReady)
 
 	if (!nativeTileArtReady || bForce)
 	{
-		gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+		refreshTileArt(*this);
 	}
 
 	if ( eFeature == NO_FEATURE ||
@@ -14090,7 +14098,7 @@ void CvPlot::refreshSurfaceArt()
 	if ((m_visibleGraphics & ECvPlotGraphics::FEATURE) && getFeatureType()!=NO_FEATURE
 		&& (LandscapeOverlays::treeArt(*this) ||
 			GC.getFeatureInfo(getFeatureType()).getArtInfo()->getTileArtType()==TILE_ART_TYPE_HALF_TILING))
-		gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+		refreshTileArt(*this);
 	if (!LandscapeOverlays::outsideModels(*this)
 		&& (getBonusType() != NO_BONUS || getImprovementType() != NO_IMPROVEMENT || isBeingWorked() || (m_graphics && m_graphics->builder)))
 	{

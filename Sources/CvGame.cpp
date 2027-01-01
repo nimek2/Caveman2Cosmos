@@ -7,6 +7,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "MapUnits.h"
+#include "CvViewport.h"
 #include "Multitask.h"
 #include "SmartPython.h"
 #include "PersistentAIPlans.h"
@@ -2467,7 +2468,7 @@ void CvGame::update()
 			m_lastGraphicUpdateRequestTickCount = 0;
 			if (!SceneRedraw::state.defer(SceneRedraw::LANDSCAPE))
 			{
-				gDLL->getEngineIFace()->RebuildAllPlots();
+				LandscapeOverlays::refreshTerrain();
 				gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
 			}
 		}
@@ -12521,7 +12522,7 @@ void CvGame::recalculateModifiers()
 
 	GC.getMap().updateSight(true, false);
 
-	gDLL->getEngineIFace()->RebuildAllPlots();
+	LandscapeOverlays::refreshTerrain();
 
 	GC.getMap().setupGraphical();
 	GC.getMap().updateVisibility();

@@ -39044,6 +39044,11 @@ bool CvUnit::hasHealSupportRemaining() const
 
 MissionTypes CvUnit::getSleepType() const
 {
+	if (WorldTurn::pending())
+	{
+		if (const WorldTurn::ActionPreview* action = WorldTurn::plannedAction(getOwner(), getID()))
+			return action->sleep;
+	}
 	return m_eSleepType;
 }
 

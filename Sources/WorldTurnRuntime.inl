@@ -242,10 +242,16 @@ int64_t upgradeBudget(int owner){
 int upgradeCount(int owner){
  return unitInput(owner) ? (int)active->upgrades.size() : -1;
 }
+const ActionPreview* plannedAction(int owner,int unit){
+ if(!unitInput(owner))return NULL;
+ const auto& actions=active->unitPreview.actions;
+ auto i=actions.find(unit);
+ return i==actions.end()?NULL:&i->second;
+}
 int previewUnitMoves(int owner,int unit,bool* attacked){
  if(attacked)*attacked=false;
  if(!unitInput(owner))return -1;
- if(active->upgrades.count(unit))return 0;
+ if(active->upgrades.count(unit)||active->unitPreview.actions.count(unit))return 0;
  const UnitPreviews::Units& units=active->unitPreview.units;
  UnitPreviews::Units::const_iterator i=units.find(std::make_pair(owner,unit));
  if(i==units.end())return -1;

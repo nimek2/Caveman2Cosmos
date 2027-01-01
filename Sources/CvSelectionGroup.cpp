@@ -9,6 +9,7 @@
 #include "SmartPython.h"
 #include "Multitask.h"
 #include "WorldTurnRpc.h"
+#include "WorldUnitPreview.h"
 #include "ConnectionRequests.h"
 #include "UnitTravelConnectivity.h"
 #include "TransportRequests.h"
@@ -4813,8 +4814,16 @@ void CvSelectionGroup::setForceUpdate(bool bNewValue)
 ActivityTypes CvSelectionGroup::getActivityType() const
 {
 	// doTurn wakes a skipped group, unless it has a queued mission.
-	if (m_eActivityType == ACTIVITY_HOLD && WorldTurn::pending() && WorldTurn::unitInput(getOwner())
-		&& !headMissionQueueNode()) return ACTIVITY_AWAKE;
+	if (WorldTurn::pending() && WorldTurn::unitInput(getOwner()))
+	{
+		const CvUnit* head = getHeadUnit();
+		if (head)
+		{
+			if (const WorldTurn::ActionPreview* action = WorldTurn::plannedAction(getOwner(), head->getID()))
+				return action->activity;
+		}
+		if (m_eActivityType == ACTIVITY_HOLD && !headMissionQueueNode()) return ACTIVITY_AWAKE;
+	}
 	return m_eActivityType;
 }
 

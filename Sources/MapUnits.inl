@@ -1302,6 +1302,26 @@ namespace MapUnits
         return formation(cookie,&actor,r.x,r.y,view.getGridWidth(),view.getGridHeight(),GC.getPLOT_SIZE());
     }
 
+    void previewActivity(CvUnit& unit)
+    {
+        if (!fluidGraphics() || !unit.plot()) return;
+        auto i=instances.find(&unit);
+        if (i==instances.end() || !i->second.gpu || i->second.plot!=unit.plot()) return;
+        // Change the renderer's copy only. Reconcile from the actual unit
+        // after a successful order, cancellation, or failed validation.
+        Resident preview=i->second;
+        preview.state.activity=unit.getGroup()->getActivityType();
+        preview.state.sleep=unit.getSleepType();
+        preview.fort=preview.state.activity==ACTIVITY_HEAL || preview.state.activity==ACTIVITY_SENTRY
+            || preview.state.activity==ACTIVITY_SLEEP;
+        preview.layoutEvent=formationEvent(unit,preview);
+        if (supply(unit,*unit.plot(),*owner->getCurrentViewport(),preview))
+        {
+            i->second.state.invalid=true;
+            mark(unit.plot());
+        }
+    }
+
     static bool adopt(CvUnit* u,const CvPlot* p,const CvViewport& view,bool single,bool initial,int index,int planes)
     {
         const int n=single ? 1 : figures(*u);

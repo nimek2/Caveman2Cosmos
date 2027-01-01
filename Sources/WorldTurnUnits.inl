@@ -123,7 +123,7 @@ bool cycleUnitInput(bool forward,bool workers,bool camera){
   CvSelectionGroup* group=player.getSelectionGroup(order[at]);
   CvUnit* unit=readyHead(group);
   if(!unit || (workers && !group->hasWorker()) ||
-     previews.units.count(std::make_pair(active->owner,unit->getID())))continue;
+     previews.actions.count(unit->getID()) || previews.units.count(std::make_pair(active->owner,unit->getID())))continue;
   CvPlot* plot=unit->plot();
   // A resident plot can still have paged-out unit models. Make the
   // selected model the visible member of its stack before returning to EXE.
@@ -174,6 +174,7 @@ void clearUnitPresentation(){
  }
  LandscapeOverlays::previewSight(previews.sight,true);
  previews.sight.clear();
+ previews.actions.clear();
  previews.units.clear();previews.cycle.clear();previews.enabled=false;
 }
 static bool routeVisible(const CvPlot& plot){
@@ -250,11 +251,43 @@ static void markStableBattle(UnitMotionPreview& p,CvUnit& a,CvUnit& d,const CvMe
  b.defenderOwner=d.getOwner();b.defender=d.getID();
  b.attackerDamage=a.getDamage();b.defenderDamage=d.getDamage();
 }
+static void previewAction(const CvNetPushMission& command,CvUnit& unit){
+ CvSelectionGroup* group=unit.getGroup();
+ if(!group || !unit.plot() || unit.isDelayedDeath() || !unit.canMove()
+    || (command.planningShift() && group->getLengthMissionQueue()))return;
+ const MissionTypes mission=command.planningMission();
+ ActionPreview action={ACTIVITY_HOLD,NO_MISSION};
+ switch(mission){
+ case MISSION_SKIP:break;
+ case MISSION_FORTIFY:case MISSION_SLEEP:case MISSION_ESPIONAGE_SLEEP:
+  action.activity=ACTIVITY_SLEEP;action.sleep=mission==MISSION_FORTIFY?MISSION_FORTIFY:MISSION_SLEEP;break;
+ case MISSION_HEAL:action.activity=ACTIVITY_HEAL;action.sleep=MISSION_SLEEP;break;
+ case MISSION_SENTRY:action.activity=ACTIVITY_SENTRY;break;
+ case MISSION_AIRPATROL:action.activity=ACTIVITY_INTERCEPT;break;
+ case MISSION_SEAPATROL:action.activity=ACTIVITY_PATROL;break;
+ default:return;
+ }
+ // A shifted order after a route belongs to the FIFO, not the current tile.
+ UnitPreviews& previews=active->unitPreview;
+ foreach_(CvUnit* member,group->units()){
+  if(previews.units.count(std::make_pair(active->owner,member->getID())))return;
+ }
+ if(!group->canStartMission(mission,command.planningX(),command.planningY(),unit.plot()))return;
+ foreach_(CvUnit* member,group->units()){
+  previews.actions[member->getID()]=action;
+  MapUnits::previewActivity(*member);
+ }
+}
+
 bool previewUnitMessage(CvMessageData* message){
  if(message->getType()!=GAMEMESSAGE_PUSH_MISSION)return false;
  CvNetPushMission& command=*static_cast<CvNetPushMission*>(message);
- if(command.planningMission()!=MISSION_MOVE_TO||command.planningPlayer()!=active->owner)return true;
+ if(command.planningPlayer()!=active->owner)return true;
  CvUnit* unit=GET_PLAYER(command.planningPlayer()).getUnit(command.planningUnit());
+ if(command.planningMission()!=MISSION_MOVE_TO){
+  if(unit)previewAction(command,*unit);
+  return true;
+ }
  CvPlot* target=GC.getMap().plot(command.planningX(),command.planningY());
  if(!unit||!target||!unit->plot()||!unit->getGroup()||unit->isCargo()||unit->isDelayedDeath()
     ||unit->getDomainType()==DOMAIN_AIR||!unit->isInViewport()||!target->isInViewport()

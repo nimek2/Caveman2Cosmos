@@ -39,7 +39,14 @@ struct MoveFrame {
  DWORD arrival;
  bool applied;
 };
+// Copied UI values, never pointers into the command FIFO or live groups.
+struct ActionPreview {
+ ActivityTypes activity;
+ MissionTypes sleep;
+};
+const ActionPreview* plannedAction(int owner,int unit);
 struct UnitPreviews {
+ std::map<int,ActionPreview> actions;
  typedef std::map<std::pair<int,int>,UnitMotionPreview> Units;
  Units units;
  std::map<int,StableBattle> battles;

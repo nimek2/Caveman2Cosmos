@@ -29,6 +29,7 @@ namespace MapUnits
     void nativeGraphics(const char* operation);
     void reportGraphics(int turn);
     bool publishingMovement();
+    void previewActivity(CvUnit& unit);
     bool previewLeg(CvUnit& unit,const void* key,int from,int to,unsigned milliseconds);
     bool previewRoute(CvUnit& unit,WorldTurn::UnitMotionPreview& preview,unsigned milliseconds);
     bool previewBattle(CvUnit& unit,CvUnit& defender,WorldTurn::UnitMotionPreview& preview,WorldTurn::StableBattle* stable);

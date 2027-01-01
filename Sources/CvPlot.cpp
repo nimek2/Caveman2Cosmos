@@ -680,11 +680,10 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow, bool nativeTileArtRead
 		// Sector paging can suppress tree art until FEATURE becomes visible.
 		const bool alreadyBuilt = (rolledModels & ECvPlotGraphics::FEATURE)
 			&& (getFeatureType() == NO_FEATURE || !isCameraPagedPlot(*this));
-		// Showing a newly visible layer during a Fluid move does not change
-		// terrain. There is no native tile art to build on a bare GPU tile.
-		const bool bareSurface = getFeatureType() == NO_FEATURE && MapUnits::publishingMovement()
-			&& !GC.viewportsEnabled() && !GC.isGraphicalPaging()
-			&& LandscapeOverlays::previewFogReady() && LandscapeOverlays::ownsModels(*this);
+		// A page-in still updates the layer mask, but a bare GPU tile has
+		// no EXE feature art to build.
+		const bool bareSurface = getFeatureType() == NO_FEATURE && LandscapeOverlays::ownsTerrain()
+			&& LandscapeOverlays::ownsModels(*this);
 		updateFeatureSymbol(false, nativeTileArtReady || alreadyBuilt || bareSurface);
 	}
 	if (toShow & ECvPlotGraphics::RIVER)
@@ -1583,8 +1582,7 @@ void CvPlot::updateFog(const bool bApplyDecay)
 
 	// Real sight changes already invalidate the fast terrain mask. Preserve
 	// the normal path for decay, unsupported devices and special views.
-	if (LandscapeOverlays::previewFogReady()
-		&& (MapUnits::publishingMovement() || MapUnits::turnGraphics("plotFog")))
+	if (LandscapeOverlays::previewFogReady() && MapUnits::terrainGraphics("plotFog"))
 	{
 		LandscapeOverlays::invalidateSurface(*this);
 		return;
@@ -10828,14 +10826,15 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 
 		// On the fast map an empty new tile needs only the surface mask
 		// invalidation above. Do not tear down and rebuild EXE plot art.
-		if (eTeam == GC.getGame().getActiveTeam() && bNewValue && MapUnits::publishingMovement()
-			&& LandscapeOverlays::previewFogReady() && !GC.viewportsEnabled() && !GC.isGraphicalPaging()
+		if (eTeam == GC.getGame().getActiveTeam() && bNewValue && LandscapeOverlays::ownsTerrain()
+			&& LandscapeOverlays::previewFogReady()
 			&& !isCity() && !isUnit() && LandscapeOverlays::ownsModels(*this)
 			&& (getFeatureType()==NO_FEATURE || LandscapeOverlays::surfaceTileArt(*this))
 			&& (getRouteType()==NO_ROUTE || LandscapeOverlays::surfaceRoute(getRouteType()))
 			&& (getBonusType(eTeam)==NO_BONUS || LandscapeOverlays::surfaceBonus(getBonusType(eTeam)))
 			&& getImprovementType()==NO_IMPROVEMENT)
 		{
+			if (GC.isGraphicalPaging()) showRequiredGraphics(true);
 			gDLL->getInterfaceIFace()->setDirty(MinimapSection_DIRTY_BIT, true);
 			gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
 		}

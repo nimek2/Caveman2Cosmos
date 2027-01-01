@@ -111,31 +111,22 @@ namespace MapUnits
     }
     Order::~Order() { if (group) order=parent; }
 
+    // Motion and formations use the native ground height when terrain is
+    // off. Paging changes resident plots, not the owner of the unit layer.
     static bool fastScene()
     {
-        // The flag bridge reports whether the live device uses native ground.
-        // Local graphics choices must never change a multiplayer simulation.
-        return motion && (owner || CvPlotPaging::landmarksOnly()) && DynamicViewportOptions::get().fastTerrainRedraw
-            && MapFlags::active() && !MapFlags::needsHeight() && !GC.getGame().isGameMultiPlayer();
+        return motion && (owner || CvPlotPaging::landmarksOnly()) && !GC.getGame().isGameMultiPlayer();
+    }
+
+    static bool ownsUnitScene()
+    {
+        return owner && !hidden && fastScene() && !GC.viewportsEnabled()
+            && !CvPlotPaging::landmarksOnly() && !CvMap::isSwitchInProgress();
     }
 
     bool fluidGraphics()
     {
-        return active() && motion && owner && !hidden && !CvPlotPaging::landmarksOnly();
-    }
-
-    // The renderer must own both layers. A suspended, paged, or native
-    // scene still needs the ordinary engine updates. Never skip simulation,
-    // selection handles, or destruction of an existing entity.
-    static bool ownsScene()
-    {
-        return owner && !hidden && fastScene() && !GC.viewportsEnabled() && !GC.isGraphicalPaging()
-            && !CvPlotPaging::landmarksOnly() && !CvMap::isSwitchInProgress();
-    }
-
-    static bool ownsTurnScene()
-    {
-        return (WorldTurn::engineRpcActive() || WorldTurn::pending()) && ownsScene();
+        return active() && ownsUnitScene();
     }
 
     // Calls are serialized by WorldTurn's handoff. Report once on publication,
@@ -172,21 +163,21 @@ namespace MapUnits
     // WorldTurn's EXE proxy. Check scene ownership at the source as well.
     bool unitGraphics(const char* operation)
     {
-        if (!ownsScene()) return false;
+        if (!ownsUnitScene()) return false;
         if (graphicsLog()) ++redirected[operation];
         return true;
     }
 
-    bool turnGraphics(const char* operation)
+    bool terrainGraphics(const char* operation)
     {
-        if (!ownsTurnScene()) return false;
+        if (!LandscapeOverlays::ownsTerrain()) return false;
         if (graphicsLog()) ++redirected[operation];
         return true;
     }
 
     bool turnTileArt(int x,int y)
     {
-        if (!ownsTurnScene()) return false;
+        if (!LandscapeOverlays::ownsTerrain()) return false;
         CvPlot* plot=GC.getMap().plot(x,y);
         if (!plot || (!LandscapeOverlays::ownsModels(*plot) && !LandscapeOverlays::surfaceTileArt(*plot))) return false;
         LandscapeOverlays::invalidateSurface(*plot);
@@ -790,7 +781,7 @@ namespace MapUnits
             || stepDistance(from->getX(),from->getY(),to->getX(),to->getY())!=1
             || (it!=paths.end() && !it->second.empty() && it->second.back()!=from))
         {
-            if (it!=paths.end() && !fluidReplay() && !ownsScene()) replay(u,it->second);
+            if (it!=paths.end() && !fluidReplay() && !ownsUnitScene()) replay(u,it->second);
             paths[&u].clear();
             paths[&u].rejected=true;
             return false;
@@ -1384,7 +1375,7 @@ namespace MapUnits
         {
             // setVisible(false) alone does not stop BtS submitting the formation.
             // Keep an entity for indicators but skip setup of its native scene.
-            if (u->IsSelected() || ownsScene()) u->removeEntity();
+            if (u->IsSelected() || ownsUnitScene()) u->removeEntity();
             else
             {
                 converting=u;
@@ -2564,7 +2555,7 @@ namespace MapUnits
     static bool setup(CvUnit& u)
     {
         if (!u.plot()) return false;
-        if (!restoring && turnGraphics("unitSetup"))
+        if (!restoring && (WorldTurn::engineRpcActive() || WorldTurn::pending()) && unitGraphics("unitSetup"))
         {
             mark(u.plot());
             return true;

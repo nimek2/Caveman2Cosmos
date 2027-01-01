@@ -88,7 +88,7 @@ for cls,(header,methods) in sorted(classes.items()):
                'AddMission','RemoveUnitFromBattle','showPromotionGlow','updateEnemyGlow','updatePromotionLayers','SetSiegeTower')
   fog=('LightenVisibility','DarkenVisibility','BlackenVisibility')
   if cls=='CvDLLEntityIFaceBase' and name in unitVisuals:
-   out+=['  if(MapUnits::turnGraphics("'+name+'"))return;']
+   out+=['  if(MapUnits::unitGraphics("'+name+'"))return;']
   if cls=='CvDLLEngineIFaceBase' and name=='RebuildTileArt':
    out+=['  if(MapUnits::turnTileArt(plotX,plotY))return;']
   if cls=='CvDLLEngineIFaceBase' and name=='TriggerEffect':

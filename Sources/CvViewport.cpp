@@ -1408,6 +1408,7 @@ namespace LandscapeOverlays
 #endif
 	typedef void (__cdecl *FogBridge)(bool);
 	static FogBridge plotFog = NULL;
+	static bool terrainActive = false;
 	static bool usingPlotFog = false;
 	typedef bool (__cdecl *ViewBridge)(int, int, float*);
 	static ViewBridge terrainView = NULL;
@@ -1791,6 +1792,15 @@ namespace LandscapeOverlays
 			| (style && crossingArt ? crossings(p, style) : 0);
 	}
 
+	// A successful surface upload belongs to the terrain renderer even
+	// when the unit renderer (and thus its flag bridge) is disabled.
+	bool ownsTerrain()
+	{
+		return terrainActive && layers && surfaceTeam != NO_TEAM && surfaceTeam == GC.getGame().getActiveTeam()
+			&& !GC.viewportsEnabled() && !CvMap::isSwitchInProgress()
+			&& !CvPlotPaging::landmarksOnly() && !GC.getGame().isGameMultiPlayer();
+	}
+
 	bool previewFogReady()
 	{
 		return usingPlotFog && borders && plotFog && layers && !surfaceDebug && surfaceTeam != NO_TEAM
@@ -2005,6 +2015,7 @@ namespace LandscapeOverlays
 		MapUnits::reset();
 		clearSavedModels();
 		MapCityArt::reset();
+		terrainActive = false;
 		usingPlotFog = false;
 		if (plotFog) plotFog(false);
 		MapCityArt::display(false);
@@ -2372,6 +2383,7 @@ namespace LandscapeOverlays
 		if (all) MapCityArt::display(false);
 		// Special views, fading exploration and the city screen can deliberately
 		// shade a visible plot differently from the active team visibility.
+		terrainActive = layers && RollingTerrainMaterials::ground && !all && !globe && !surfaceDebug;
 		usingPlotFog = plotFog && layers && !all && !globe && !surfaceDebug
 			&& !gDLL->getInterfaceIFace()->isCityScreenUp() && !gDLL->getInterfaceIFace()->isBareMapMode()
 			&& !GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY);

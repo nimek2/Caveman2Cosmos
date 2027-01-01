@@ -13803,7 +13803,7 @@ void CvCity::setRevealed(TeamTypes eIndex, bool bNewValue)
 
 	// Another team's sight cannot change the active viewer's billboard.
 	// updateVisibility sets up a missing billboard on a real viewer change.
-	const bool fast = MapUnits::turnGraphics("cityReveal");
+	const bool fast = MapUnits::terrainGraphics("cityReveal");
 	if (!fast) setupGraphical();
 
 	if (isRevealed(eIndex, false) != bNewValue)

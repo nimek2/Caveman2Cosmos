@@ -3280,10 +3280,12 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 	PROFILE_EXTRA_FUNC();
 	const bool bHideSeek = GC.getGame().isOption(GAMEOPTION_COMBAT_HIDE_SEEK);
 
-	// Active-team detection invokes updateCenterUnit for each type. Keep
-	// those notifications and unusual sight ranges on the original path.
+	// Publish the active team's center after all detector types on a tile.
+	// Its normal visibility changes still run without overlap retention.
+	const bool activeSight = eTeam == GC.getGame().getActiveTeam();
 	const bool batch = bHideSeek && pUnit && Multitask::atLeast(9)
-		&& eTeam != GC.getGame().getActiveTeam() && pUnit->getDomainType() != DOMAIN_AIR
+		&& (!activeSight || !overlap || overlap->empty())
+		&& pUnit->getDomainType() != DOMAIN_AIR
 		&& iRange >= 0 && iRange <= MarchSight::Range && GC.getNumInvisibleInfos() <= MarchSight::Types;
 #ifdef C2C_PERFORMANCE_PORT_TEST
 	MarchSight::Sample timing(batch);
@@ -3293,6 +3295,7 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 	if (batch)
 #endif
 	{
+		if (activeSight) overlap = NULL;
 		const int types = GC.getNumInvisibleInfos();
 		const int unit = pUnit->getID();
 		MarchSight::Intensity levels[MarchSight::Types];
@@ -3315,6 +3318,7 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 			if (!tile || !geometry.visible(dx,dy,water,[this,tile,eTeam](){return canSeePlot(tile,eTeam);})) continue;
 			MarchSight::merge(*tile,tile->m_aPlotTeamVisibilityIntensity,eTeam,unit,
 				std::max(abs(dx),abs(dy)),levels,types,bIncrement);
+			if (activeSight && types > 0) tile->updateCenterUnit();
 		}
 		// Reveals can invoke callbacks which change geometry or water sight.
 		// Recheck the shared cache on each tile of the ordinary sight pass.

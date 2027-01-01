@@ -150,6 +150,8 @@ In the main view, the water shader projects terrain patches onto the sea plane a
 
 The overhead globe atlas and early frames before the team mask arrives use the ground shader with native fog and the same water parameters.
 
+Fast Terrain shades the globe using the existing overview texture. Roads, bridges, rivers and borders come from the usual terrain passes. BtS still drives the wheel and globe button, the transition between cameras, the curved mesh, the layer order and the animated texture coordinates. The bridge uses that frame's inputs for the sky, surface, polar caps and cloud cover. It leaves unrelated materials and extra globe layers alone. The two globe pixel shaders use Shader Model 2 to receive the fixed-function vertex colours and texture coordinates. Building the bridge requires no new map pack.
+
 ## Geometry buffer and I/O on the fallback path
 
 The cache accepts unshared, write-only managed buffers matching the terrain grid format. It keeps the original bytes in a temporary file that Windows deletes when the file closes. Stream zero uses up to four independent 1 MiB dynamic vertex buffers in `D3DPOOL_DEFAULT` per device. The bridge creates each buffer on first use. On a miss it reads at most 16 grids (36,288 bytes) into reusable scratch space and uploads them directly to the active buffer. Appends use `D3DLOCK_NOOVERWRITE`. A hit binds the existing buffer and offset without copying the data.

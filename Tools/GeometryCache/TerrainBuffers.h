@@ -5,6 +5,7 @@
 #include "MapUnits.h"
 #include "UnitRings.h"
 #include "MapGround.h"
+#include "MapGlobe.h"
 using VB = IDirect3DVertexBuffer9;
 struct Device;
 static Device* surfaceDevice=nullptr;
@@ -15,6 +16,7 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     TerrainStore terrain;
     MapSurface surface;
     MapGround ground;
+    MapGlobe globe;
     MapFlags flags;
     FormationMesh units;
     bool unitsHidden=false;
@@ -319,6 +321,15 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type,INT base,UINT first,U
             && count*28==terrain.bound->bytes && primitives==count/81*128)
             surface.collect(actual,*terrain.bound,count,start,nullptr);
         else if (surface.pending()) surface.draw(actual,terrain);
+    }
+    if (GlobePass::passing && enabled && LandscapeCache::Grid::active && ground.active &&
+        !terrain.lost && !terrain.disabled && globe.layered) {
+        IDirect3DPixelShader9* shader=globe.material(actual);
+        if (shader && SUCCEEDED(actual->SetPixelShader(shader))) {
+            const HRESULT hr=actual->DrawIndexedPrimitive(type,base,first,count,start,primitives);
+            actual->SetPixelShader(nullptr);
+            return hr;
+        }
     }
     return actual->DrawIndexedPrimitive(type,base,first,count,start,primitives);
 }

@@ -190,6 +190,7 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapGround1(MapGround::Compose c
     Guard guard(d->cs);
     if (compose) {
         if (!LandscapeCache::installGround()) return false;
+        if (MapMarkers::installGlobePass()) d->globe.open(d->actual);
         d->ground.compose=compose;
         return true;
     }

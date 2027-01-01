@@ -96,6 +96,8 @@ def main():
         compile_markers(a.bts, mod, out/'C2CMapMarkers.bin')
     for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('vs_3_0','spansVS'),('ps_3_0','modelsPS'),('ps_3_0','networkPS'),('ps_3_0','grovePS'),
                         ('ps_3_0','farmShorePS'),('ps_3_0','fieldsPS'),
+                        # Globe streams use the fixed-function vertex pipeline (t0/t1, v0).
+                        ('ps_2_0','globePS'),('ps_2_0','globeSinglePS'),
                         ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS'),
                         ('vs_3_0','flagsVS'),('ps_3_0','flagsPS'),
                         ('vs_3_0','flagsHudVS'),('ps_3_0','flagsHudPS'),
@@ -108,6 +110,9 @@ def main():
         if name=='farmShorePS':
             shader='MapFields.hlsl'
             defines+=['/D','CHECK_SHORE=1']
+        if name=='globeSinglePS':
+            shader='MapGlobe.hlsl'
+            defines+=['/D','SINGLE_LAYER=1']
         if name=='spansVS':
             shader='MapModels.hlsl'
             defines+=['/D','SPANS=1']

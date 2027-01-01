@@ -430,15 +430,39 @@ namespace MapMarkers {
             ret 4
         }
     }
+    using GlobePass::passing;
     __declspec(naked) static void globePass() {
         __asm {
             push eax
+            mov byte ptr [passing],1
             mov ecx,0x467550
             call ecx
+            mov byte ptr [passing],0
             pop edx
             mov ecx,esi
             jmp render
         }
+    }
+    // The globe draw is shared with the terrain bridge. Its installation
+    // must not depend on whether the optional marker atlas was loaded.
+    static bool installGlobePass() {
+        using namespace LandscapeCache;
+        static const bool installed=[]() {
+            const BYTE* image=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+            const Site hooks[]={
+                {0x45cbb8,0x467550,"\x8b\x86\x98\x00\x00\x00","\x80\xbe\x0c\x01\x00\x00\x00",UINT(globePass)},
+            };
+            constexpr UINT pages[]={0x45c000};
+            return UINT(image)==0x400000 &&
+                imageRange(image,reinterpret_cast<const void*>(0xc8733c),sizeof(void*),dataRead) &&
+                matchesCode(image,0x45cb78,"\xe8\x43\xae\xfe\xff\x8b\x00\x83\xf8\x08\x77\x39\x0f\xb6\x88\x64\xcc\x45\x00\xff\x24\x8d\x54\xcc\x45\x00") &&
+                matchesCode(image,0x45cb9a,"\x56\xe8\xd0\x00\x00\x00\x8b\x0d\xf0\xa6\xbc\x00\x6a\x00\xba\x06\x00\x00\x00\xe8\xae\x1b\x00\x00\x8b\x86\x98\x00\x00\x00") &&
+                matchesCode(image,0x45cc54,"\x92\xcb\x45\x00\x9a\xcb\x45\x00\xb2\xcb\x45\x00\xbd\xcb\x45\x00\x00\x00\x00\x03\x01\x03\x03\x03\x02") &&
+                matchesCode(image,0x467550,"\x53\x8b\xd8\xa1\x3c\x73\xc8\x00\x55\x56\xc6\x83\xf4\x00\x00\x00\x01") &&
+                matchesCode(image,0x4677d0,"\x5f\x5e\x5d\xc6\x83\xf4\x00\x00\x00\x00\x5b\xc3") &&
+                redirectSites(image,hooks,pages);
+        }();
+        return installed;
     }
     // The stock globe collects city entities and dereferences the
     // billboard slot unconditionally. Take its end-of-city-list path
@@ -479,7 +503,6 @@ namespace MapMarkers {
             {0x469b0c,0x4c5c90,"\x00\x00\x00\x8b\x6e\x04","\x8b\x88\xcc\x00\x00\x00\x80",UINT(globeCities)},
             {0x469c15,0x608d80,"\x8d\x44\x24\x1c\x50\x56","\x33\xed\x89\x6c\x24\x40\x8b",UINT(globeSigns)},
             {0x45cb93,0x45cc70,"\x8d\x54\xcc\x45\x00\x56","\xeb\x23\x56\xe8\xd0\x00\x00",UINT(flatPass)},
-            {0x45cbb8,0x467550,"\x8b\x86\x98\x00\x00\x00","\x80\xbe\x0c\x01\x00\x00\x00",UINT(globePass)},
             {0x5fa6c3,0x8f4320,"\x78\x68\x28\x01\x00\x00","\x83\xc4\x04\x89\x44\x24\x10",UINT(cityChild)},
             {0x6083ea,0x4fa270,"\x15\x1c\x1a\xbc\x00\x50","\x84\xc0\x0f\x85\x89\x04\x00",UINT(signArt)},
             {0x434ff4,0x5fe1a0,"\x00\x00\x00\x57\x8b\xce","\x5f\x5e\xc2\x04\x00\xcc\xcc",UINT(submit)},
@@ -490,13 +513,8 @@ namespace MapMarkers {
             imageRange(image,reinterpret_cast<const BYTE*>(0xc8717c),60,PAGE_READWRITE) &&
             imageRange(image,reinterpret_cast<const BYTE*>(0xc8733c),4,PAGE_READWRITE) &&
             // World dispatch, camera list and NiCamera transform.
-            matchesCode(image,0x45cb78,"\xe8\x43\xae\xfe\xff\x8b\x00\x83\xf8\x08\x77\x39\x0f\xb6\x88\x64\xcc\x45\x00\xff\x24\x8d\x54\xcc\x45\x00") &&
-            matchesCode(image,0x45cb9a,"\x56\xe8\xd0\x00\x00\x00\x8b\x0d\xf0\xa6\xbc\x00\x6a\x00\xba\x06\x00\x00\x00\xe8\xae\x1b\x00\x00\x8b\x86\x98\x00\x00\x00") &&
-            matchesCode(image,0x45cc54,"\x92\xcb\x45\x00\x9a\xcb\x45\x00\xb2\xcb\x45\x00\xbd\xcb\x45\x00\x00\x00\x00\x03\x01\x03\x03\x03\x02") &&
             matchesCode(image,0x45cc70,"\x55\x8b\xec\x83\xe4\xf8\x6a\xff\x68\x59\xb2\xa2\x00") &&
             matchesCode(image,0x45d41d,"\xc2\x04\x00") &&
-            matchesCode(image,0x467550,"\x53\x8b\xd8\xa1\x3c\x73\xc8\x00\x55\x56\xc6\x83\xf4\x00\x00\x00\x01") &&
-            matchesCode(image,0x4677d0,"\x5f\x5e\x5d\xc6\x83\xf4\x00\x00\x00\x00\x5b\xc3") &&
             matchesCode(image,0x467651,"\x8b\x0d\x3c\x73\xc8\x00\x8b\x51\x10\x85\xd2\x75\x04\x33\xc0\xeb\x08\x8b\x41\x14\x2b\xc2\xc1\xf8\x02\x3b\xf0") &&
             matchesCode(image,0x45b10c,"\x8d\x75\x30\x8d\x7b\x30\xb9\x09\x00\x00\x00\xf3\xa5\x8d\x8d\xec\x00\x00\x00\x51\x8b\xcb") &&
             matchesCode(image,0x8fad30,"\x83\xec\x18\x8b\x41\x64\x8b\x51\x70\x89\x04\x24\x8b\x41\x7c\x89\x54\x24\x04") &&
@@ -555,7 +573,7 @@ namespace MapMarkers {
             matchesCode(image,0x5fe1a0,"\x57\x8b\xf9\x8b\x07\xff\x90\x9c\x00\x00\x00\x84\xc0\x74\x78") &&
             matchesCode(image,0x5fe227,"\x5f\xc2\x04\x00") &&
             faders.bind(*reinterpret_cast<const BYTE* const*>(0xc871b4)) &&
-            redirectSites(image,hooks,pages);
+            installGlobePass() && redirectSites(image,hooks,pages);
     }
 }
 

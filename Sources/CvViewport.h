@@ -33,6 +33,7 @@ namespace MapCityArt
 namespace LandscapeOverlays
 {
 	extern const void* borderReader;
+	extern const void* globeUnitBarReader;
 	extern bool gpuBorders;
 	void invalidatePalette();
 	bool enabled();

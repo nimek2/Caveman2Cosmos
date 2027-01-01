@@ -1317,6 +1317,7 @@ namespace LandscapeOverlays
 	// Hide ownership only at the EXE's culture mesh lookup. The minimap,
 	// Python and game logic must always see the real revealed owner.
 	const void* borderReader = NULL;
+	const void* globeUnitBarReader = NULL;
 	static bool requested = false;
 	static bool unitRenderer = false;
 	static const CvViewport* current = NULL;
@@ -1357,6 +1358,41 @@ namespace LandscapeOverlays
 	static BorderBridge borders = NULL;
 	static bool allViewBorders = false;
 #if defined(_WIN32) && defined(_M_IX86)
+	// The UI walks every player's units even when the globe hides their bars.
+	// Identify the entire loop, including its empty-list exit, UnitInfo dirty
+	// bit and the four delay imports. Never redirect an unrecognised caller.
+	static const void* resolveUnitBarReader()
+	{
+		const BYTE* image = reinterpret_cast<const BYTE*>(GetModuleHandleA(NULL));
+		HMODULE core = GetModuleHandleA("CvGameCoreDLL.dll");
+		if (!GC.isENABLE_NATIVE_EXE_PATCHES() || size_t(image) != 0x400000 || !core || UnitInfo_DIRTY_BIT != 21)
+			return NULL;
+		static const char loop[] =
+			"\x6a\x00\x8d\x54\x24\x10\x52\x8b\xcb\xff\x15\x58\x26\xbc\x00"
+			"\x8b\xf0\x85\xf6\x74\x6f\x8b\x2d\x5c\x26\xbc\x00\x8b\x1d\x64\x26\xbc\x00"
+			"\x8b\x46\x04\xf6\x40\x1c\x01\x74\x47\x8b\xce\xff\x15\x60\x26\xbc\x00"
+			"\x84\xc0\x75\x2d\x8b\x8f\x28\x02\x00\x00\x33\xc0\xb8\x15\x00\x00\x00"
+			"\x8b\xd0\xc1\xea\x05\x8d\x14\x91\x83\xe0\x1f\xb9\x01\x00\x00\x00"
+			"\x89\x4c\x24\x10\x8b\xc8\x8b\x44\x24\x10\xd3\xe0\x85\x02\x74\x0e"
+			"\x8b\x4e\x04\x8b\x01\xff\x50\x28\x6a\x00\x8b\xce\xff\xd3"
+			"\x6a\x00\x8d\x4c\x24\x10\x51\x8b\x4c\x24\x1c\xff\xd5\x8b\xf0\x85\xf6\x75\x9d\x5e";
+		const FARPROC imports[] = {
+			GetProcAddress(core, "?firstUnit@CvPlayer@@QBEPAVCvUnit@@PAH_N@Z"),
+			GetProcAddress(core, "?nextUnit@CvPlayer@@QBEPAVCvUnit@@PAH_N@Z"),
+			GetProcAddress(core, "?isInfoBarDirty@CvUnit@@QBE_NXZ"),
+			GetProcAddress(core, "?setInfoBarDirty@CvUnit@@QAEX_N@Z")
+		};
+		using namespace RollingTerrainMaterials;
+		for (FARPROC fn : imports)
+			if (!fn || !imageRange(reinterpret_cast<const BYTE*>(core), reinterpret_cast<const void*>(fn), 1, codeAccess))
+				return NULL;
+		if (!imageRange(image, image + 0x1047A6, sizeof(loop)-1, codeAccess)
+			|| !imageRange(image, image + 0x7C2658, sizeof(imports), dataAccess)
+			|| memcmp(image + 0x1047A6, loop, sizeof(loop)-1)
+			|| memcmp(image + 0x7C2658, imports, sizeof(imports))) return NULL;
+		return image + 0x1047B5;
+	}
+
 	// The EXE delay-loads the owner getter. Do not hide owners until its
 	// import actually points to the export used by this DLL.
 	static const BYTE* borderImage = NULL;
@@ -1921,6 +1957,7 @@ namespace LandscapeOverlays
 	void reset(const CvViewport* view)
 	{
 		if (view && view != current) return;
+		globeUnitBarReader = NULL;
 		MapFlags::reset();
 		MapMarkers::reset();
 		MapUnits::reset();
@@ -2269,6 +2306,20 @@ namespace LandscapeOverlays
 		const bool all = gDLL->GetWorldBuilderMode()
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
+#if defined(_WIN32) && defined(_M_IX86)
+		if (globe && layers && RollingTerrainMaterials::ground)
+		{
+			static const void* const reader = resolveUnitBarReader();
+			globeUnitBarReader = reader;
+		}
+		else if (globeUnitBarReader)
+		{
+			// The EXE can clear the global dirty bit while bars are hidden.
+			// Replay it once for the landing view, even after a camera jump.
+			globeUnitBarReader = NULL;
+			gDLL->getInterfaceIFace()->setDirty(UnitInfo_DIRTY_BIT, true);
+		}
+#endif
 		MapMarkers::update(map, view->getGridWidth() == map.getGridWidth()
 			&& view->getGridHeight() == map.getGridHeight() && view->getTransformType() == VIEWPORT_TRANSFORM_TYPE_WINDOW);
 		updateBorders(!all && !globe);

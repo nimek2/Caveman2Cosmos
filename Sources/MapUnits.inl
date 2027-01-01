@@ -34,10 +34,12 @@ namespace MapUnits
         bool fort, gpu;
         BuildTypes build;
         EntityEventTypes layoutEvent;
-        int patrol;
     };
     typedef std::map<const CvUnit*, Resident> Instances;
     static Instances instances;
+    // Only a few formations have a live patrol loop. Suspending the map
+    // should not visit every resident just to find those sounds.
+    static std::map<const CvUnit*,int> patrolSounds;
     // Size Matters can change group rank after initial scene setup. The
     // engine caps the displayed survivors at the original formation size.
     static std::map<const CvUnit*,int> capacities;
@@ -787,8 +789,10 @@ namespace MapUnits
 
     static void stopPatrol(const CvUnit* u)
     {
-        Instances::iterator it=instances.find(u);
-        if (it!=instances.end()) patrolAudio(it->second.patrol,NULL);
+        const auto it=patrolSounds.find(u);
+        if (it==patrolSounds.end()) return;
+        patrolAudio(it->second,NULL);
+        patrolSounds.erase(it);
     }
 
     static void dropFormation(const CvUnit* key)
@@ -834,7 +838,8 @@ namespace MapUnits
         formation(NULL,NULL,0,0,0,0,0);
         if (hidden && visibility) visibility(true);
         hidden=false;
-        for (auto& pair:instances) patrolAudio(pair.second.patrol,NULL);
+        for (const auto& sound:patrolSounds) patrolAudio(sound.second,NULL);
+        patrolSounds.clear();
         instances.clear();
         capacities.clear();
         finishActions();
@@ -1182,7 +1187,6 @@ namespace MapUnits
         if (r.layoutEvent>=0 && !GC.getEntityEventInfo(r.layoutEvent).getUpdateFormation())
             r.layoutEvent=it!=instances.end() && it->second.plot==p ? it->second.layoutEvent :
                 EntityEventTypes(GC.getInfoTypeForString("ENTITY_EVENT_IDLE"));
-        r.patrol=-1;
         const bool wasGPU=it!=instances.end() && it->second.gpu;
         if (wasGPU && (it->second.plot!=p || (!planes && (it->second.index!=0)!=(index!=0)))) remove(*u);
         r.gpu=supply(*u,*p,view,r);
@@ -1210,7 +1214,11 @@ namespace MapUnits
             if (planes && activity==ACTIVITY_INTERCEPT)
             {
                 const CvArtInfoUnit* art=u->getArtInfo(0,EraTypes(r.state.era));
-                if (art && !art->getActAsLand()) r.patrol=patrolAudio(art->getPatrolSoundTag(),p);
+                if (art && !art->getActAsLand())
+                {
+                    const int sound=patrolAudio(art->getPatrolSoundTag(),p);
+                    if (sound>=0) patrolSounds[u]=sound;
+                }
             }
             instances[u]=r;
         }
@@ -2297,6 +2305,17 @@ namespace MapUnits
                 reset();
                 return;
             }
+            // Queue the restart before sleeping. A globe-only pause is not
+            // a simulation edit and must not trigger worker reconciliation.
+            for (const auto& sound:patrolSounds)
+            {
+                patrolAudio(sound.second,NULL);
+                const auto it=instances.find(sound.first);
+                if (it==instances.end()) continue;
+                it->second.state.invalid=true;
+                mark(it->second.plot);
+            }
+            patrolSounds.clear();
             sleepingMap=owner;
             sleepingView=map.getCurrentViewport();
             sleepingTurn=GC.getGame().getGameTurn();
@@ -2308,15 +2327,6 @@ namespace MapUnits
                 // same batch as changes published while the scene sleeps.
                 for (int index:changes) mark(map.plotByIndex(index));
                 changes.clear();
-            }
-            for (auto& entry:instances)
-            {
-                Resident& r=entry.second;
-                if (r.patrol<0) continue;
-                patrolAudio(r.patrol,NULL);
-                r.patrol=-1;
-                r.state.invalid=true;
-                mark(r.plot);
             }
             if (showRings) showRings(NULL);
             ringsDirty=true;

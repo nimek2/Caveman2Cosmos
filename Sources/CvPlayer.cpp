@@ -64,6 +64,10 @@
 #include "CvUnit.h"
 #include "MapUnits.h"
 #include "CvViewport.h"
+#if defined(_WIN32) && defined(_M_IX86)
+extern "C" void* _ReturnAddress(void);
+#pragma intrinsic(_ReturnAddress)
+#endif
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLEntityIFaceBase.h"
 #include "CvDLLFAStarIFaceBase.h"
@@ -15826,6 +15830,12 @@ CvUnit* CvPlayer::nextUnit(int *pIterIdx, bool bRev) const
 
 CvUnit* CvPlayer::firstUnitExternal(int *pIterIdx, bool bRev) const
 {
+#if defined(_WIN32) && defined(_M_IX86)
+	// Only the hidden info-bar pass sees an empty list. Globe layers, the
+	// selection and all other callers still enumerate the actual units.
+	if (LandscapeOverlays::globeUnitBarReader && _ReturnAddress() == LandscapeOverlays::globeUnitBarReader)
+		return NULL;
+#endif
 	CvUnit*	pResult = firstUnit(pIterIdx, bRev);
 
 	if(pResult && (!pResult->isInViewport()

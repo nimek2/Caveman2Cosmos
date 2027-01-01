@@ -707,6 +707,7 @@ void rebuildBarrier(bool begin)
  if (onWorker()) InterlockedExchange(&rebuildingSight,begin?1:0);
 }
 void presentDecision();
+static CvCity* productionPrompt(State& s);
 inline bool presentInput(CvCity* choice=NULL){
  if (InterlockedCompareExchange(&rebuildingSight,0,0)) return false;
  State& s=*active;bool fixture=false;
@@ -717,6 +718,8 @@ inline bool presentInput(CvCity* choice=NULL){
  if(!continuous()||s.cancel)return false;
  const bool interactive=choice||fixture||s.refreshDecisions||s.view.hasPreviewInput()||(s.unitPreview.enabled&&!s.inputFrames);
  if(!interactive&&!unitFrameDue())return false;
+ if(interactive && !early && s.view.choosingProduction && s.finishedTurn!=s.turn)
+  choice=productionPrompt(s);
  s.refreshDecisions=false;
  // The EXE presents its frame only after CvGame::update returns. Keep the
  // worker blocked, the GIL on main and the preview active across that frame.
@@ -862,6 +865,19 @@ static CvCity* pendingProduction(State& s){
  return NULL;
 }
 
+// Both movement slices and the parked world worker use the same HUD queues.
+static CvCity* productionPrompt(State& s){
+ CvCity* next=pendingProduction(s);
+ if(!next || s.view.blockedMessage==WM_CLOSE || s.view.blockedMessage==WM_SYSCOMMAND){
+  s.view.choosingProduction=false;
+  return NULL;
+ }
+ CvDLLInterfaceIFaceBase* ui=originalDll()->getInterfaceIFace();
+ if(!s.inputFrames || (!ui->getHeadSelectedCity() && !ui->isCityScreenUp() && !blockingPopup()))
+  return next;
+ return NULL;
+}
+
 // Open one input stream at the first safe update after End Turn.
 // Never dispatch into an active unit update.
 bool offerPlanning(int owner)
@@ -893,24 +909,10 @@ bool offerPlanning(int owner)
   active->cityTransition=false;
   active->refreshDecisions=true;
  }
- // Moves can finish before the player supplies the last order.
- // Keep the same interactive EXE frame until all required queues are covered.
- bool waitForCity=false;
- if(active->view.choosingProduction){
-  CvCity* next=pendingProduction(*active);
-  CvDLLInterfaceIFaceBase* ui=originalDll()->getInterfaceIFace();
-  if(!next || active->view.blockedMessage==WM_CLOSE || active->view.blockedMessage==WM_SYSCOMMAND){
-   active->view.choosingProduction=false;
-  }else{
-   waitForCity=GC.getGame().getNumGameTurnActive()==0;
-   if(!active->inputFrames || (!ui->getHeadSelectedCity() && !ui->isCityScreenUp() && !blockingPopup()))
-    choice=next;
-  }
- }
- if(!choice && !active->view.hasPreviewInput() && !unitFrameDue()){
-  if(waitForCity)presentPlanningSlice();
-  return waitForCity;
- }
+ if(active->view.choosingProduction)choice=productionPrompt(*active);
+ // Global work does not consume the queued orders. Start it as soon as
+ // movement ends, even if the player still has an empty queue selected.
+ if(!choice && !active->view.hasPreviewInput() && !unitFrameDue())return false;
  earlyFrame=true;
  try{if(presentInput(choice))return true;}
  catch(...){earlyFrame=false;throw;}
@@ -982,12 +984,7 @@ static void settleDecisions(State& s)
   ui->setDirty(GameData_DIRTY_BIT,true);
  }
 }
-bool resumePlanning()
-{
- if(!earlyFrame)return true;
- // Keep the input frame and ownership of the world while the native
- // trade screen can inspect or change either side of the deal.
- if(rpcDepth || (LONG)(GetTickCount()-active->renderUntil)<0 || negotiating())return false;
+static void finishCityInput(){
  // Selection is still being enumerated while the HUD sends its command.
  // Advance only after that callback has fully unwound.
  if(active->view.choosingProduction && active->advanceProduction>=0){
@@ -998,6 +995,14 @@ bool resumePlanning()
   active->advanceProduction=-1;
  }
  if(cityChoiceClosed())active->refreshDecisions=true;
+}
+bool resumePlanning()
+{
+ if(!earlyFrame)return true;
+ // Keep the input frame and ownership of the world while the native
+ // trade screen can inspect or change either side of the deal.
+ if(rpcDepth || (LONG)(GetTickCount()-active->renderUntil)<0 || negotiating())return false;
+ finishCityInput();
  active->view.previewEnd();
  // Schedule from resume, not dispatch. Even a slow EXE frame must leave
  // simulation time before the next animation-only interruption.
@@ -1061,13 +1066,35 @@ struct PublishProduction : Call {
   s.governors.clear();
  }
 };
+// Keep both simulation clocks on the old turn while the HUD previews the
+// next one. Only the owner thread handles input while the worker is parked.
+void finishProductionPlanning(int turn){
+ if(!onWorker() || active->turn!=turn || !active->view.choosingProduction)return;
+ active->finishedTurn=turn;
+ InterlockedExchange(&active->pause,1);
+ checkpoint();
+}
 void noteTurnFinished(int turn){
  if(!active)return;
- if(inSimulation())active->finishedTurn=turn;
  if(active->turn==turn && !active->productionCities.empty()){
   PublishProduction call;
   dispatch(call,"Fluid production orders");
  }
+}
+static bool waitForProduction(State& s){
+ if(s.finishedTurn!=s.turn || !s.view.choosingProduction || s.cancel || !ownerValid())return false;
+ s.view.collect();
+ CvCity* choice=productionPrompt(s);
+ // Complete the final HUD refresh before the production RPC.
+ if(!s.view.choosingProduction)return presentInput();
+ // Keep ordinary EXE input live between clicks without waking the worker
+ // or rebuilding the HUD on every idle frame.
+ if(!presentInput(choice)){
+  s.view.previewBegin();
+  s.inputFrame=s.renderPending=true;
+  s.renderUntil=GetTickCount();
+ }
+ return true;
 }
 bool pump(){
  if(!pending())return true;if(rpcDepth)return false;State& s=*active;LARGE_INTEGER hz;QueryPerformanceFrequency(&hz);
@@ -1075,9 +1102,18 @@ bool pump(){
   // Main owns the live world until the EXE has had its render opportunity.
   // Cancellation must not wait for a private screenshot-fixture hold.
   if(!s.cancel&&((LONG)(GetTickCount()-s.renderUntil)<0 || (s.view.hover && negotiating())))return false;
-  if(!s.cancel && cityChoiceClosed())s.refreshDecisions=true;
+  if(!s.cancel && s.cityTransition){
+   ++rpcDepth;
+   GC.getCurrentViewport()->processActionState();
+   --rpcDepth;
+   if(GC.getCurrentViewport()->hasPendingAction())return false;
+   s.cityTransition=false;
+   s.refreshDecisions=true;
+  }
+  if(!s.cancel)finishCityInput();
   s.view.previewEnd();s.inputFrame=s.renderPending=false;
   s.unitPreview.nextFrame=GetTickCount()+40;
+  if(s.status==PARKED && waitForProduction(s))return false;
   if(s.status==RPC)s.call=NULL;
   InterlockedExchange(&s.pause,0);mainRelease();InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);
  }
@@ -1101,7 +1137,7 @@ bool pump(){
    record();
    if(s.endRequested&&s.awaiting!=State::WAR&&s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isTurnActive())GET_PLAYER((PlayerTypes)s.owner).setEndTurn(true);
    return true;
-  }else if(status==PARKED){mainAcquire();if(continuous()){if(presentInput()){++s.yields;return false;}InterlockedExchange(&s.pause,0);mainRelease();InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);}else{++s.yields;return false;}}
+  }else if(status==PARKED){mainAcquire();if(continuous()){if(waitForProduction(s) || presentInput()){++s.yields;return false;}InterlockedExchange(&s.pause,0);mainRelease();InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);}else{++s.yields;return false;}}
   if(continuous()){const DWORD now=GetTickCount();if((LONG)(now-nextInput)>=0){
 #ifdef C2C_PERFORMANCE_PORT_TEST
    probeInput();
@@ -1115,7 +1151,7 @@ bool deferEndTurn(int owner,bool end){
  if(active&&!inSimulation()&&(!rpcDepth||inputPresentation())&&owner==active->owner&&(!active->popups.empty()||active->waiting())){
   active->endRequested=end;return true;
  }
- if(early && active && active->view.choosingProduction && planningView(owner))return true;
+ if(active && active->view.choosingProduction && planningView(owner))return true;
  if(!active||!planningView(owner))return false;if(!end){active->endRequested=false;return pending();}
  if(pending()){active->endRequested=true;return true;}return false;
 }
@@ -1125,7 +1161,7 @@ void executeOrders(int owner){
 }
 bool reserveUpgrade(CvNetDoCommand& command);
 static bool bufferProduction(State& s,CvMessageData* message){
- if(!early || !s.view.choosingProduction || !inputPresentation())return false;
+ if(!s.view.choosingProduction || !inputPresentation())return false;
  const GameMessageTypes type=message->getType();
  int id;
  bool advance=false;

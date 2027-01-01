@@ -287,7 +287,8 @@ void prepareInputPresentation(CvCity* choice){
    // SET_LOOKAT selects a remote city once the viewport is ready.
    if(!active->unitPreview.enabled || choice->isInViewport())ui->addSelectedCity(choice,false);
    GC.getCurrentViewport()->bringIntoView(choice->getX(),choice->getY(),NULL,false,false,true,true);
-   active->cityTransition=early && active->unitPreview.enabled && GC.getCurrentViewport()->isSelectionInhibitted();
+   active->cityTransition=active->unitPreview.enabled && (early ? GC.getCurrentViewport()->isSelectionInhibitted()
+       : active->view.choosingProduction && GC.getCurrentViewport()->hasPendingAction());
   }
   ui->setDirty(MiscButtons_DIRTY_BIT,true);
   ui->setDirty(CityScreen_DIRTY_BIT,true);

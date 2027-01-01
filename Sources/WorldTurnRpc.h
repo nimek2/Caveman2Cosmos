@@ -17,6 +17,7 @@ void initialize();void poll();void autoplayBoundary(int owner);bool deferEndTurn
 void acceptedEndTurn(int owner, bool autoplay=false);
 bool canPlanProduction(int owner);
 bool beginProductionPlanning(int owner);
+void finishProductionPlanning(int turn);
 bool deferMessage(::CvMessageData* message);void noteTurnFinished(int turn);
 bool continuous();void noteCached(const char*);bool batchDirty(int domain,int bit,bool value);bool pendingDirty(int domain,int bit,bool& value);
 bool deferCompletion(Call*,const char*);int replayModifier(int key);

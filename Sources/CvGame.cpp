@@ -6389,6 +6389,7 @@ void CvGame::doTurn()
 	}
 	AI_PERF_FLUSH(getGameTurn());
 	Multitask::report(getGameTurn());
+	WorldTurn::finishProductionPlanning(getGameTurn());
 	incrementGameTurn();
  WorldTurn::noteTurnFinished(getGameTurn()-1);
 	incrementElapsedGameTurns();

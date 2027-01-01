@@ -11,6 +11,7 @@
 #include "CvCity.h"
 #include "CvDLLButtonPopup.h"
 #include "WorldTurnPopup.h"
+#include "WorldTurnRpc.h"
 #include "CvGameAI.h"
 #include "CvGameTextMgr.h"
 #include "CvGlobals.h"
@@ -89,6 +90,24 @@ static CvSelectionGroup* selectedMissionGroup(const CvPopupInfo& info)
 		if (!CvUnit::isValidCommandUnit(actor) || actor->getGroup() != head->getGroup()) return NULL;
 	}
 	return head->getGroup();
+}
+
+// Only Fluid espionage prompts carry the issuer in data2/data3.
+static CvUnit* espionageIssuer(const CvPopupInfo& info)
+{
+	if (!info.getOption1()) return gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+	const PlayerTypes player = GC.getGame().getActivePlayer();
+	if (player == NO_PLAYER || player != info.getData3()) return NULL;
+	CvUnit* unit = GET_PLAYER(player).getUnit(info.getData2());
+	return unit && !unit->isDelayedDeath() && unit->plot() ? unit : NULL;
+}
+
+static void chooseSpyAction(const CvPopupInfo& info, int mission, int data)
+{
+	if (!info.getOption1())
+		GC.getGame().selectionListGameNetMessage(GAMEMESSAGE_PUSH_MISSION, MISSION_ESPIONAGE, mission, data);
+	else if (CvUnit* unit = espionageIssuer(info))
+		CvMessageControl::getInstance().sendPushMission(unit->getID(), MISSION_ESPIONAGE, mission, data, 0, false);
 }
 
 void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, CvPopupInfo &info)
@@ -329,7 +348,7 @@ void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, C
 		{
 			if (pPopupReturn->getButtonClicked() != NO_ESPIONAGEMISSION)
 			{
-				GC.getGame().selectionListGameNetMessage(GAMEMESSAGE_PUSH_MISSION, MISSION_ESPIONAGE, (EspionageMissionTypes) pPopupReturn->getButtonClicked());
+				chooseSpyAction(info, pPopupReturn->getButtonClicked(), -1);
 			}
 			break;
 		}
@@ -337,7 +356,7 @@ void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, C
 		{
 			if (pPopupReturn->getButtonClicked() != -1)
 			{
-				GC.getGame().selectionListGameNetMessage(GAMEMESSAGE_PUSH_MISSION, MISSION_ESPIONAGE, (EspionageMissionTypes)info.getData1(), pPopupReturn->getButtonClicked());
+				chooseSpyAction(info, info.getData1(), pPopupReturn->getButtonClicked());
 			}
 			break;
 		}
@@ -1968,7 +1987,7 @@ bool CvDLLButtonPopup::launchLeadUnitPopup(CvPopup* pPopup, CvPopupInfo &info)
 bool CvDLLButtonPopup::launchDoEspionagePopup(CvPopup* pPopup, CvPopupInfo &info)
 {
 	PROFILE_EXTRA_FUNC();
-	CvUnit* pUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+	CvUnit* pUnit = espionageIssuer(info);
 	if (NULL == pUnit)
 	{
 		return (false);
@@ -2008,7 +2027,7 @@ bool CvDLLButtonPopup::launchDoEspionagePopup(CvPopup* pPopup, CvPopupInfo &info
 
 	gDLL->getInterfaceIFace()->popupAddGenericButton(pPopup, worldTurnText("TXT_KEY_NEVER_MIND"), ARTFILEMGR.getInterfaceArtInfo("INTERFACE_BUTTONS_CANCEL")->getPath(), NO_ESPIONAGEMISSION, WIDGET_GENERAL);
 
-	gDLL->getInterfaceIFace()->popupLaunch(pPopup, false, POPUPSTATE_IMMEDIATE);
+	(info.getOption1() ? WorldTurn::originalDll() : gDLL)->getInterfaceIFace()->popupLaunch(pPopup, false, POPUPSTATE_IMMEDIATE);
 
 	return true;
 }
@@ -2016,7 +2035,7 @@ bool CvDLLButtonPopup::launchDoEspionagePopup(CvPopup* pPopup, CvPopupInfo &info
 bool CvDLLButtonPopup::launchDoEspionageTargetPopup(CvPopup* pPopup, CvPopupInfo &info)
 {
 	PROFILE_EXTRA_FUNC();
-	CvUnit* pUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+	CvUnit* pUnit = espionageIssuer(info);
 	if (NULL == pUnit)
 	{
 		return false;
@@ -2173,7 +2192,7 @@ bool CvDLLButtonPopup::launchDoEspionageTargetPopup(CvPopup* pPopup, CvPopupInfo
 /************************************************************************************************/
 	gDLL->getInterfaceIFace()->popupAddGenericButton(pPopup, worldTurnText("TXT_KEY_NEVER_MIND"), ARTFILEMGR.getInterfaceArtInfo("INTERFACE_BUTTONS_CANCEL")->getPath(), NO_ESPIONAGEMISSION, WIDGET_GENERAL);
 
-	gDLL->getInterfaceIFace()->popupLaunch(pPopup, false, POPUPSTATE_IMMEDIATE);
+	(info.getOption1() ? WorldTurn::originalDll() : gDLL)->getInterfaceIFace()->popupLaunch(pPopup, false, POPUPSTATE_IMMEDIATE);
 
 	return true;
 }

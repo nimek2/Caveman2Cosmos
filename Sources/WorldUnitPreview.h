@@ -47,6 +47,7 @@ struct ActionPreview {
  bool temporary;
 };
 const ActionPreview* plannedAction(int owner,int unit);
+int reservedEspionage(int team,int target);
 struct UnitPreviews {
  std::map<int,ActionPreview> actions;
  typedef std::map<std::pair<int,int>,UnitMotionPreview> Units;

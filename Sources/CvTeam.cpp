@@ -4,6 +4,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "WorldUnitPreview.h"
+#include "WorldTurnRpc.h"
 #include "TerritoryScanProfile.h"
 #include "TradeDecisionCache.h"
 #include "TrainableUnitIndex.h"
@@ -6603,7 +6605,8 @@ bool CvTeam::isFriendlyTerritory(TeamTypes eTeam) const
 int CvTeam::getEspionagePointsAgainstTeam(TeamTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
-	return m_aiEspionagePointsAgainstTeam[eIndex];
+	const int points = m_aiEspionagePointsAgainstTeam[eIndex];
+	return WorldTurn::pending() ? std::max(0, points - WorldTurn::reservedEspionage(getID(), eIndex)) : points;
 }
 
 void CvTeam::setEspionagePointsAgainstTeam(TeamTypes eIndex, int iValue)

@@ -14,6 +14,9 @@
 #include "CvPopupInfo.h"
 #include "CvCity.h"
 #include "CvUnit.h"
+#include "CvInfos.h"
+#include "CvTeamAI.h"
+#include "CvPlot.h"
 #include "CvSelectionGroup.h"
 #ifdef C2C_PERFORMANCE_PORT_TEST
 #include "CvMessageControl.h"
@@ -85,6 +88,9 @@ struct State {
  std::set<int> productionCities,governors;
  int advanceProduction;
  UnitPreviews unitPreview;
+ struct SpyTarget { int plot,owner,city; };
+ std::map<const CvMessageData*,SpyTarget> spyTargets;
+ std::map<int,int> spyCosts;
  std::map<CvMessageData*,int> specialistTargets;
  // Upgrading replaces the native unit. Reserve the cost in the HUD only
  // and keep the real command in the same FIFO as promotions and movement.
@@ -472,7 +478,55 @@ static void recordOrders(State& s)
 // City AI may have reassigned citizens between preview and publication.
 // A manual choice means the count the player saw, subject to current
 // capacity. Automated cities retain the native forced-specialist deltas.
-static void executePlanned(CvMessageData* message,const std::map<CvMessageData*,int>& targets){
+int reservedEspionage(int team,int target){
+ if(!inputPresentation() || !active->unitPreview.enabled || active->owner<0
+    || GET_PLAYER((PlayerTypes)active->owner).getTeam()!=team)return 0;
+ auto i=active->spyCosts.find(target);
+ return i==active->spyCosts.end()?0:i->second;
+}
+
+// The first one or two messages only request a chooser. They must never
+// enter the FIFO or trigger interception rolls. Bind the chooser to the
+// issuing spy, even if the player selects another stack while it is open.
+static bool chooseEspionage(CvNetPushMission& order){
+ if(order.planningMission()!=MISSION_ESPIONAGE || order.planningPlayer()!=active->owner)return false;
+ CvPlayer& player=GET_PLAYER(order.planningPlayer());
+ CvUnit* unit=player.getUnit(order.planningUnit());
+ if(!unit || !unit->plot() || !unit->canMove() || !unit->canEspionage(unit->plot()))return true;
+ CvPlot* plot=unit->plot();
+ const int id=order.planningX(),data=order.planningY();
+ if(id<NO_ESPIONAGEMISSION || id>=GC.getNumEspionageMissionInfos())return true;
+ const EspionageMissionTypes type=EspionageMissionTypes(id);
+ if(type==NO_ESPIONAGEMISSION || (data==-1 && GC.getEspionageMissionInfo(type).isTwoPhases())){
+  const ButtonPopupTypes kind=type==NO_ESPIONAGEMISSION?BUTTONPOPUP_DOESPIONAGE:BUTTONPOPUP_DOESPIONAGE_TARGET;
+  CvPopupInfo* popup=new CvPopupInfo(kind,id,unit->getID(),active->owner,0,true);
+  originalDll()->getInterfaceIFace()->addPopup(popup,order.planningPlayer(),true);
+  return true;
+ }
+ const PlayerTypes target=plot->getOwner();
+ if(!player.canDoEspionageMission(type,target,plot,data,unit))return true;
+ const int cost=player.getEspionageMissionCost(type,target,plot,data,unit);
+ active->spyCosts[GET_PLAYER(target).getTeam()]+=cost;
+ const State::SpyTarget value={GC.getMap().plotIndexIfOwned(plot),target,plot->getPlotCity()?plot->getPlotCity()->getID():-1};
+ active->spyTargets[&order]=value;
+ return false;
+}
+
+static void executePlanned(CvMessageData* message,const std::map<CvMessageData*,int>& targets,
+                           const std::map<const CvMessageData*,State::SpyTarget>& spies){
+ auto spy=spies.find(message);
+ if(spy!=spies.end()){
+  const CvNetPushMission& order=*static_cast<CvNetPushMission*>(message);
+  CvPlayer& player=GET_PLAYER(order.planningPlayer());
+  CvUnit* unit=player.getUnit(order.planningUnit());
+  CvPlot* plot=unit?unit->plot():NULL;
+  const State::SpyTarget& target=spy->second;
+  // Validate before CvUnit::espionage can roll for a captured spy.
+  if(!plot || GC.getMap().plotIndexIfOwned(plot)!=target.plot || plot->getOwner()!=target.owner
+     || (plot->getPlotCity()?plot->getPlotCity()->getID():-1)!=target.city
+     || !unit->canMove() || !unit->canEspionage(plot)
+     || !player.canDoEspionageMission(EspionageMissionTypes(order.planningX()),plot->getOwner(),plot,order.planningY(),unit))return;
+ }
  if(message->getType()==GAMEMESSAGE_DO_TASK){
   std::map<CvMessageData*,int>::const_iterator i=targets.find(message);
   if(i!=targets.end()){
@@ -540,6 +594,9 @@ bool bufferedStep(const CvSelectionGroup& group,const CvPlot& to,int& travelCost
 }
 inline void publishMessages(){
  State& s=*active;
+ s.spyCosts.clear();
+ std::map<const CvMessageData*,State::SpyTarget> spies;
+ spies.swap(s.spyTargets);
  s.clearUpgrades();
  std::map<CvMessageData*,int> targets;
  targets.swap(s.specialistTargets);
@@ -555,7 +612,7 @@ inline void publishMessages(){
    const int64_t before=player.getGold();
 #endif
    try{publishingPlayerMission=m->getType()==GAMEMESSAGE_PUSH_MISSION ? m : NULL;
-    executePlanned(m,targets);publishingPlayerMission=NULL;
+    executePlanned(m,targets,spies);publishingPlayerMission=NULL;
    }catch(...){publishingPlayerMission=NULL;delete m;throw;}
 #ifdef C2C_PERFORMANCE_PORT_TEST
    if(upgrade && upgrade->planningCommand()==COMMAND_UPGRADE){
@@ -1107,6 +1164,11 @@ bool deferMessage(CvMessageData* message){
   delete message;return true;
  }
  if(bufferProduction(s,message))return true;
+ if(type==GAMEMESSAGE_PUSH_MISSION && unitInput(s.owner)
+    && chooseEspionage(*static_cast<CvNetPushMission*>(message))){
+  delete message;
+  return true;
+ }
  if(s.unitPreview.enabled && inputPresentation() && type==GAMEMESSAGE_DO_COMMAND
     && reserveUpgrade(*static_cast<CvNetDoCommand*>(message))){
   delete message;

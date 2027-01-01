@@ -259,6 +259,10 @@ static void previewAction(const CvNetPushMission& command,CvUnit& unit){
  const MissionTypes mission=command.planningMission();
  ActionPreview action={ACTIVITY_HOLD,NO_MISSION,NO_BUILD,false};
  switch(mission){
+ case MISSION_ESPIONAGE:
+  if(!active->spyTargets.count(&command))return;
+  action.activity=ACTIVITY_MISSION;
+  break;
  case MISSION_BUILD:
   if(command.planningX()<0 || command.planningX()>=GC.getNumBuildInfos())return;
   action.activity=ACTIVITY_MISSION;

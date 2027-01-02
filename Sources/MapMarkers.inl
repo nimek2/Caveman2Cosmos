@@ -14,9 +14,9 @@ namespace MapMarkers
 
 	bool enabled() { return send != NULL; }
 
-	void indicators(bool resources)
+	void indicators(bool enabled)
 	{
-		if (send) send(Indicators, NULL, resources, 0);
+		if (send) send(Indicators, NULL, enabled, 0);
 	}
 
 	static void configure(HMODULE bridge)

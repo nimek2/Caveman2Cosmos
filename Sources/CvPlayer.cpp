@@ -26480,7 +26480,7 @@ int CvPlayer::getMusicScriptId(PlayerTypes eForPlayer) const
 
 void CvPlayer::getGlobeLayerColors(GlobeLayerTypes eGlobeLayerType, int iOption, std::vector<NiColorA>& aColors, std::vector<CvPlotIndicatorData>& aIndicators) const
 {
-	MapMarkers::indicators(eGlobeLayerType == GLOBE_LAYER_RESOURCE);
+	MapMarkers::indicators(eGlobeLayerType == GLOBE_LAYER_RESOURCE || eGlobeLayerType == GLOBE_LAYER_UNIT);
 	switch (eGlobeLayerType)
 	{
 	case GLOBE_LAYER_TRADE:

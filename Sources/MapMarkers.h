@@ -7,7 +7,7 @@ class CvPlot;
 namespace MapMarkers
 {
 	enum Command { Reset, Begin, City, Signs, Sign, Frame, Pick, Prepare, Indicators };
-	void indicators(bool resources);
+	void indicators(bool enabled);
 	enum Flags { Capital = 1, Production = 2, Landmark = 4 };
 	struct Bar { float fraction[3]; unsigned color[3]; };
 	struct Item

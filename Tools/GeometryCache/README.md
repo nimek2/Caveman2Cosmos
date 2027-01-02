@@ -126,7 +126,7 @@ With both DLLs updated, cities and signs use `C2CMapMarkerHeight1` to read the c
 
 Rebuild `C2CMapMarkers.bin` to include plot yields. The optional YLD1 trailer stores the layouts from `Symbols_1.nif` through `Symbols_3.nif` and the installed `Vertical_Symbols.dds` strip. The game DLL keeps the normal reveal, city workability, amount and worked-plot rules. With Fast Terrain active it submits changes through `C2CMapYields1`. The bridge samples the offset terrain triangle from Landscape Cache and batches the five-unit and remainder icons. A vertex shader faces each stack toward the active camera, including wrapped copies. An old pack or bridge leaves the native yield symbols in use.
 
-The resource filter uses Landscape Cache at plot centres. FastGPU draws the pointer and masked button with the original atlas coordinates and tint. BtS retains indicator placement, overlap handling, mouse input and tooltips. Missing terrain samples fall back to the original height query. Incompatible code or shader state leaves the original draw in place.
+The resource and unit filters use Landscape Cache at plot centres. FastGPU draws the pointer and masked button with the original atlas coordinates and tint. BtS retains indicator placement, overlap handling, mouse input and tooltips. Missing terrain samples fall back to the original height query. Incompatible code or shader state leaves the original draw in place.
 
 ## FastGPU Unit Renderer
 

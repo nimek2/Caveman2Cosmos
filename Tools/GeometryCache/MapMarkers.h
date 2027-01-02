@@ -577,6 +577,23 @@ namespace MapMarkers {
     }
 }
 
+// Both marker types use the plot centre. The small city offset is only
+// for projection and must not shift the terrain sample.
+extern "C" __declspec(dllexport) bool __cdecl C2CMapMarkerHeight1(int x,int y,float* z) {
+    // Marker rendering can be active without the plot highlight hooks.
+    // Verify the scene's sea-level offset independently in GetHeightmapZ.
+    static const bool layout=LandscapeCache::matchesCode(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)),
+        0x476fba,"\x8b\x15\x3c\x73\xc8\x00\x8b\x92\x8c\x00\x00\x00\x8b\x52\x2c");
+    Device* d=surfaceDevice;
+    if (!layout || !d || !z) return false;
+    Guard guard(d->cs);
+    LandscapeCache::CachedTerrain field;
+    if (!field.data || !MapMarkers::overlay || field.w!=UINT(MapMarkers::overlay->w) ||
+        field.h!=UINT(MapMarkers::overlay->h) || UINT(x)>=field.w || UINT(y)>=field.h) return false;
+    *z=field.at(16*(x+1),16*(field.h-y));
+    return true;
+}
+
 extern "C" __declspec(dllexport) int __cdecl C2CMapMarkers1(MapMarkers::Command command,
     const MapMarkers::Item* value,int a,int b) {
     using namespace MapMarkers;

@@ -3,6 +3,8 @@
 namespace MapMarkers
 {
 	static Bridge send = NULL;
+	typedef bool (__cdecl *MarkerHeight)(int, int, float*);
+	static MarkerHeight cachedHeight = NULL;
 	static std::vector<LONG> pending;
 	static volatile LONG changed = 0;
 	static int width = 0, height = 0;
@@ -14,6 +16,14 @@ namespace MapMarkers
 	{
 		send = reinterpret_cast<Bridge>(GetProcAddress(bridge, "C2CMapMarkers1"));
 		if (send && !send(Prepare, NULL, 0, 0)) send = NULL;
+		cachedHeight = send ? reinterpret_cast<MarkerHeight>(GetProcAddress(bridge, "C2CMapMarkerHeight1")) : NULL;
+	}
+
+	static float markerHeight(const CvPlot& plot)
+	{
+		float z;
+		if (cachedHeight && cachedHeight(plot.getX(), plot.getY(), &z)) return z;
+		return plot.getPoint().z;
 	}
 
 	static std::vector<int> previousSigns;
@@ -83,7 +93,7 @@ namespace MapMarkers
 			send(City, &item, 0, 0);
 			return;
 		}
-		item.height = plot.getPoint().z;
+		item.height = markerHeight(plot);
 		if (c->isCapital()) item.flags |= Capital;
 		NiColorA dot, ink;
 		c->getCityBillboardSizeIconColors(dot, ink);
@@ -139,7 +149,7 @@ namespace MapMarkers
 			if (count && plot && plot->isRevealed(team, true))
 			{
 				const std::wstring text(values.begin()+i, values.begin()+i+count);
-				item.height = plot->getPoint().z;
+				item.height = markerHeight(*plot);
 				item.title = text.c_str();
 				send(Sign, &item, 0, 0);
 			}

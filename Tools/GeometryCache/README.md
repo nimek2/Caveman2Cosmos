@@ -120,6 +120,8 @@ Fast Terrain uses `C2CMapMarkers.bin` beside `d3d9.dll`, the matching game DLL a
 
 The game DLL supplies revealed city data and captions. AMR limits saved event signs to the same area as the original display. The overlay uses the current camera matrices, the globe surface and the live `CITYBILLBOARD_SCALE` and `CITYBILLBOARD_ANGLE_SCALE` faders. It also uses the projected bars for mouse selection. The native globe and its controls stay in place. If the bridge, atlas or required engine signatures are missing, native marker creation stays active.
 
+With both DLLs updated, cities and signs use `C2CMapMarkerHeight1` to read the centre of the plot from Landscape Cache, clamped to sea level. Older bridges and unavailable terrain data use the game's height query.
+
 ## FastGPU Unit Renderer
 
 Unit meshes, poses, motion paths and resolved battle rounds use persistent GPU buffers. The renderer can read an existing local `d3d9.units` (UNT1 or UNT2). The optional 64-bit helper can supply individual missing models and action tracks from loose files or FPK archives without rebuilding this catalogue.

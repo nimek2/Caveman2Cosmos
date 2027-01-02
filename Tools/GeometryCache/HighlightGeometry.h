@@ -5,37 +5,13 @@
 // so CPU-side scene packets need neither interpolation nor GPU readback.
 struct Point { float x,y,z; };
 struct UV { float u,v; };
-struct CachedTerrain {
-    const BYTE* data=nullptr;
-    UINT w,h,stride;
-    float sea;
-    CachedTerrain() {
-        using namespace LandscapeCache;
-        AcquireSRWLockShared(&lock);
-        const auto d=surfaceDevice;
-        const auto& field=surfaces[LandscapeCache::Heights];
-        w=width;
-        h=height;
-        stride=(w+1)*16+1;
-        if (enabled && d && d->highlights.vs && d->highlights.ps && !d->terrain.lost && !d->terrain.disabled &&
-            Grid::active && Grid::scene && d->ground.active && d->ground.w==w && d->ground.h==h &&
-            field.data && field.bytes==UINT64(stride)*((h+1)*16+1)) {
-            data=field.data;
-            sea=*reinterpret_cast<const float*>(Grid::scene+0x2c);
-        }
-    }
-    ~CachedTerrain() { ReleaseSRWLockShared(&LandscapeCache::lock); }
-    float at(UINT col,UINT row) const {
-        return (std::max)(sea,float(data[row*stride+col]));
-    }
-};
 
 // The position pool already contains the shared XY layout. Refresh a
 // 5x5 height grid once per dirty patch, including its outer edges.
 static bool __fastcall fitSymbols(UINT* patch,const int* rect) {
     using namespace LandscapeCache;
     CachedTerrain field;
-    if (!field.data || !patch) return false;
+    if (!field.data || !surfaceDevice->highlights.vs || !surfaceDevice->highlights.ps || !patch) return false;
     const UINT x=patch[32],y=patch[33],nx=patch[34],ny=patch[35];
     if (patch[30]!=4 || patch[31]!=3 || nx!=Mesh::patchSide || ny!=Mesh::patchSide ||
         x+nx>field.w || y+ny>field.h) return false;
@@ -90,7 +66,7 @@ __declspec(naked) static void someSymbols() {
 // Area quads straddle four plot centres. The list is already ordered
 // by layer. Preserve the original half-texel inset and corner winding.
 static bool __fastcall fillMesh(UINT* shape,const List<Corner>* list) {
-    CachedTerrain field;
+    LandscapeCache::CachedTerrain field;
     if (!field.data || !shape || !list || !shape[30] || !shape[31] || !shape[32]) return false;
     auto mesh=reinterpret_cast<UINT**>(shape[30])[45];
     const UINT n=list->count();

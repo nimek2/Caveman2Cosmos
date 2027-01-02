@@ -105,6 +105,36 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     HRESULT STDMETHODCALLTYPE ProcessVertices(UINT,UINT,UINT,VB*,IDirect3DVertexDeclaration9*,DWORD) override;
 };
 
+// Read the terrain samples used by MapHeights without GPU readback.
+// Hold the landscape lock until the last read from the current scene.
+namespace LandscapeCache {
+    struct CachedTerrain {
+        const BYTE* data=nullptr;
+        UINT w,h,stride;
+        float sea;
+        CachedTerrain() {
+            AcquireSRWLockShared(&lock);
+            const auto d=surfaceDevice;
+            const auto& field=surfaces[Heights];
+            w=width;
+            h=height;
+            stride=(w+1)*16+1;
+            if (enabled && d && !d->terrain.lost && !d->terrain.disabled &&
+                Grid::active && Grid::scene && d->ground.active && d->ground.w==w && d->ground.h==h &&
+                field.data && field.bytes==UINT64(stride)*((h+1)*16+1)) {
+                data=field.data;
+                sea=*reinterpret_cast<const float*>(Grid::scene+0x2c);
+            }
+        }
+        CachedTerrain(const CachedTerrain&)=delete;
+        CachedTerrain& operator=(const CachedTerrain&)=delete;
+        ~CachedTerrain() { ReleaseSRWLockShared(&LandscapeCache::lock); }
+        float at(UINT col,UINT row) const {
+            return (std::max)(sea,float(data[row*stride+col]));
+        }
+    };
+}
+
 #include "HighlightLayers.h"
 
 struct TerrainBuffer final : Object<VB,TerrainBuffer> {

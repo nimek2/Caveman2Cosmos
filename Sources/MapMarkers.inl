@@ -247,7 +247,8 @@ namespace MapMarkers
 		}
 		const CvCity* selected = ui->getHeadSelectedCity();
 		const int index = selected ? selected->getX() + selected->getY()*width : -1;
-		const int mode = ui->isCityScreenUp() ? (sendYields ? 2 : 0) : (ui->isBareMapMode() ? 0 : 1);
+		// Bare map hides bars and signs but respects the plot yield toggle.
+		const int mode = (ui->isCityScreenUp() || ui->isBareMapMode()) ? (sendYields ? 2 : 0) : 1;
 		send(Frame, NULL, mode, index);
 	}
 }

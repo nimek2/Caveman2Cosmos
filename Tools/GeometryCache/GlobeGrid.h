@@ -1,7 +1,6 @@
 #pragma once
 #include "globeVS.h"
 #include "globeGridPS.h"
-#include "globeOverlayPS.h"
 
 namespace GlobePass {
     static const BYTE* current=nullptr;

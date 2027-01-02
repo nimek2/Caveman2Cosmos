@@ -122,6 +122,7 @@ bool LandscapeCache::prepareGround(BYTE* scene) {
     d->surface.field.dirty=true;
     d->globe.invalidate();
     const bool ready=d->ground.build(d->actual,d->surface.field,scene);
+    if (ready) d->highlights.mapReady(d->ground.w,d->ground.h);
     MapCoast& coast=d->surface.borders.coast;
     coast.active=ready && waterEnabled() && coast.open(d->actual);
     coast.groundOnly=false;
@@ -200,6 +201,7 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapGround1(MapGround::Compose c
     Guard guard(d->cs);
     if (compose) {
         if (!LandscapeCache::installGround()) return false;
+        if (HighlightLayers::install()) d->highlights.open(d->actual);
         if (MapMarkers::installGlobePass()) d->globe.open(d->actual);
         d->ground.compose=compose;
         return true;

@@ -6,6 +6,7 @@
 #include "UnitRings.h"
 #include "MapGround.h"
 #include "MapGlobe.h"
+#include "MapHighlights.h"
 using VB = IDirect3DVertexBuffer9;
 struct Device;
 static Device* surfaceDevice=nullptr;
@@ -17,6 +18,7 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     MapSurface surface;
     MapGround ground;
     MapGlobe globe;
+    MapHighlights highlights;
     MapFlags flags;
     FormationMesh units;
     bool unitsHidden=false;
@@ -102,6 +104,8 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     HRESULT STDMETHODCALLTYPE GetStreamSource(UINT,VB**,UINT*,UINT*) override;
     HRESULT STDMETHODCALLTYPE ProcessVertices(UINT,UINT,UINT,VB*,IDirect3DVertexDeclaration9*,DWORD) override;
 };
+
+#include "HighlightLayers.h"
 
 struct TerrainBuffer final : Object<VB,TerrainBuffer> {
     Device* owner;
@@ -322,6 +326,9 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type,INT base,UINT first,U
             surface.collect(actual,*terrain.bound,count,start,nullptr);
         else if (surface.pending()) surface.draw(actual,terrain);
     }
+    if (type==D3DPT_TRIANGLELIST && !base && !first && !start && !GlobePass::current &&
+        enabled && LandscapeCache::Grid::active && ground.active && !terrain.lost && !terrain.disabled &&
+        highlights.draw(actual,count,primitives)) return S_OK;
     if (GlobePass::current && enabled && LandscapeCache::Grid::active && ground.active &&
         !terrain.lost && !terrain.disabled && globe.layered) {
         IDirect3DPixelShader9* shader=globe.material(actual);

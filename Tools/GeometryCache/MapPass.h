@@ -1,8 +1,55 @@
 #pragma once
+#include "globeOverlayPS.h"
 
 // A point-sampled SM3 pass. No GPU readback or second D3D device. The
 // caller owns the textures. State blocks don't restore RTs or depth surfaces.
 struct MapPass {
+    // Fixed-function inputs shared by the globe and plot overlays.
+    static UINT fixedLayers(IDirect3DDevice9* d) {
+        IDirect3DVertexShader9* vertex=nullptr;
+        if (FAILED(d->GetVertexShader(&vertex))) return 0;
+        if (vertex) { vertex->Release(); return 0; }
+        IDirect3DPixelShader9* shader=nullptr;
+        if (FAILED(d->GetPixelShader(&shader))) return 0;
+        if (shader) { shader->Release(); return 0; }
+        auto state=[&](UINT stage,D3DTEXTURESTAGESTATETYPE key,DWORD expected) {
+            DWORD value;
+            return SUCCEEDED(d->GetTextureStageState(stage,key,&value)) && value==expected;
+        };
+        auto modulate=[&](UINT stage,DWORD source,DWORD alpha) {
+            return state(stage,D3DTSS_COLOROP,D3DTOP_MODULATE) &&
+                state(stage,D3DTSS_COLORARG1,D3DTA_TEXTURE) && state(stage,D3DTSS_COLORARG2,source) &&
+                state(stage,D3DTSS_ALPHAOP,alpha) && state(stage,D3DTSS_ALPHAARG1,D3DTA_TEXTURE) &&
+                state(stage,D3DTSS_ALPHAARG2,source);
+        };
+        if (state(1,D3DTSS_COLOROP,D3DTOP_DISABLE))
+            return modulate(0,D3DTA_DIFFUSE,D3DTOP_MODULATE) ? 1 : 0;
+        return state(2,D3DTSS_COLOROP,D3DTOP_DISABLE) &&
+            modulate(0,D3DTA_DIFFUSE,D3DTOP_SELECTARG2) && modulate(1,D3DTA_CURRENT,D3DTOP_MODULATE)
+            ? 2 : 0;
+    }
+    static bool lighting(IDirect3DDevice9* d,const D3DMATERIAL9& m,const D3DMATRIX& world,float* out) {
+        DWORD ambient=0,lit=0;
+        BOOL on=FALSE;
+        D3DLIGHT9 light;
+        if (FAILED(d->GetRenderState(D3DRS_LIGHTING,&lit)) || !lit ||
+            FAILED(d->GetRenderState(D3DRS_AMBIENT,&ambient)) ||
+            FAILED(d->GetLightEnable(0,&on)) || !on || FAILED(d->GetLight(0,&light)) ||
+            light.Type!=D3DLIGHT_DIRECTIONAL) return false;
+        for (UINT i=1;i<8;++i)
+            if (SUCCEEDED(d->GetLightEnable(i,&on)) && on) return false;
+        const auto& l=light.Direction;
+        const float length=sqrtf(l.x*l.x+l.y*l.y+l.z*l.z);
+        if (!(length>0)) return false;
+        for (UINT i=0;i<3;++i) {
+            const float global=((ambient>>(16-i*8))&255)/255.f;
+            out[i]=(&m.Emissive.r)[i]+(&m.Ambient.r)[i]*(global+(&light.Ambient.r)[i]);
+            out[4+i]=-(l.x*world.m[i][0]+l.y*world.m[i][1]+l.z*world.m[i][2])/length;
+            out[8+i]=(&m.Diffuse.r)[i]*(&light.Diffuse.r)[i];
+        }
+        return true;
+    }
+
     struct Texel { float x,y,z,w; };
     static constexpr D3DFORMAT format=D3DFMT_A32B32G32R32F;
     template<class F>

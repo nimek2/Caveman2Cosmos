@@ -52,27 +52,6 @@ struct MapGlobe {
             matchesCode(image,0x4515c0,"\xe8\xfb\x0b\x00\x00") &&
             matchesCode(image,0x4521c0,"\xd9\x05\xd8\x71\xc8\x00\xd8\x25\xd4\x71\xc8\x00\xd9\x05\xd0\x71\xc8\x00\xd8\x25\xcc\x71\xc8\x00\xde\xf9");
     }
-    static bool lighting(IDirect3DDevice9* d,const D3DMATERIAL9& m,const D3DMATRIX& world,float* out) {
-        DWORD ambient=0,lit=0;
-        BOOL on=FALSE;
-        D3DLIGHT9 light;
-        if (FAILED(d->GetRenderState(D3DRS_LIGHTING,&lit)) || !lit ||
-            FAILED(d->GetRenderState(D3DRS_AMBIENT,&ambient)) ||
-            FAILED(d->GetLightEnable(0,&on)) || !on || FAILED(d->GetLight(0,&light)) ||
-            light.Type!=D3DLIGHT_DIRECTIONAL) return false;
-        for (UINT i=1;i<8;++i)
-            if (SUCCEEDED(d->GetLightEnable(i,&on)) && on) return false;
-        const auto& l=light.Direction;
-        const float length=sqrtf(l.x*l.x+l.y*l.y+l.z*l.z);
-        if (!(length>0)) return false;
-        for (UINT i=0;i<3;++i) {
-            const float global=((ambient>>(16-i*8))&255)/255.f;
-            out[i]=(&m.Emissive.r)[i]+(&m.Ambient.r)[i]*(global+(&light.Ambient.r)[i]);
-            out[4+i]=-(l.x*world.m[i][0]+l.y*world.m[i][1]+l.z*world.m[i][2])/length;
-            out[8+i]=(&m.Diffuse.r)[i]*(&light.Diffuse.r)[i];
-        }
-        return true;
-    }
     GlobePass::Grid surface,clouds;
     IDirect3DVertexShader9 *vertexShader=nullptr,*skyShader=nullptr,*capShader=nullptr;
     IDirect3DPixelShader9 *gridShader=nullptr,*overlayShader=nullptr;
@@ -185,7 +164,7 @@ struct MapGlobe {
             FAILED(d->GetTransform(D3DTS_PROJECTION,matrices+2)) ||
             FAILED(d->GetMaterial(&mat)) || !coordinates(d,0,uv,params[0]) ||
             (shader==layered && !coordinates(d,1,uv,params[2])) ||
-            !lighting(d,mat,matrices[0],params[6])) return false;
+            !MapPass::lighting(d,mat,matrices[0],params[6])) return false;
         params[5][1]=mat.Diffuse.a;
         IDirect3DStateBlock9* state=nullptr;
         if (FAILED(d->CreateStateBlock(D3DSBT_ALL,&state))) return false;
@@ -235,26 +214,7 @@ struct MapGlobe {
         constexpr DWORD mesh=D3DFVF_XYZ|D3DFVF_NORMAL;
         if (FAILED(d->GetFVF(&fvf)) || (fvf!=(mesh|D3DFVF_TEX1) &&
             fvf!=(mesh|D3DFVF_DIFFUSE|D3DFVF_TEX2))) return nullptr;
-        IDirect3DVertexShader9* vertex=nullptr;
-        if (FAILED(d->GetVertexShader(&vertex))) return nullptr;
-        if (vertex) { vertex->Release(); return nullptr; }
-        IDirect3DPixelShader9* shader=nullptr;
-        if (FAILED(d->GetPixelShader(&shader))) return nullptr;
-        if (shader) { shader->Release(); return nullptr; }
-        auto state=[&](UINT stage,D3DTEXTURESTAGESTATETYPE key,DWORD expected) {
-            DWORD value;
-            return SUCCEEDED(d->GetTextureStageState(stage,key,&value)) && value==expected;
-        };
-        auto modulate=[&](UINT stage,DWORD source,DWORD alpha) {
-            return state(stage,D3DTSS_COLOROP,D3DTOP_MODULATE) &&
-                state(stage,D3DTSS_COLORARG1,D3DTA_TEXTURE) && state(stage,D3DTSS_COLORARG2,source) &&
-                state(stage,D3DTSS_ALPHAOP,alpha) && state(stage,D3DTSS_ALPHAARG1,D3DTA_TEXTURE) &&
-                state(stage,D3DTSS_ALPHAARG2,source);
-        };
-        if (state(1,D3DTSS_COLOROP,D3DTOP_DISABLE))
-            return modulate(0,D3DTA_DIFFUSE,D3DTOP_MODULATE) ? single : nullptr;
-        return state(2,D3DTSS_COLOROP,D3DTOP_DISABLE) &&
-            modulate(0,D3DTA_DIFFUSE,D3DTOP_SELECTARG2) && modulate(1,D3DTA_CURRENT,D3DTOP_MODULATE)
-            ? layered : nullptr;
+        const UINT layers=MapPass::fixedLayers(d);
+        return layers==2 ? layered : layers==1 ? single : nullptr;
     }
 };

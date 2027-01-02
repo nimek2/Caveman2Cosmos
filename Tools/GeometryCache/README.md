@@ -96,6 +96,12 @@ The same build with `--bts` produces `C2CMapBorders.bin`. Place it beside the ex
 
 AMR uses the active team's revealed owner and visibility in the existing surface mask. The shader reads the four neighbouring owners, chooses the mask for the displayed river variant and places it on the shared terrain grids before native units. Camera movement only submits patch offsets. Fog and ownership changes can update the mask without regenerating model placements. With both DLLs updated, `C2CMapBorders2` keeps the same palette and ownership mask in WorldBuilder and renders borders into the globe texture. Older DLLs retain native borders in those views. Without the required caches the game uses native borders. Minimap ownership still comes from the game.
 
+## Plot highlights
+
+With Fast Terrain active the bridge handles adding and clearing plot symbols and area borders from the game DLL, Python and the executable. These include recommended city sites and worker improvements, artillery targets, airlift destinations, city radii, command fields and blockade ranges. The game decides which tiles to mark and supplies coordinates, colours, styles and layers.
+
+The bridge keeps symbols in layer order and joins adjacent corners by position and layer, including wrapped edges. A shared corner retains its first colour. The renderer reads the same Landscape Cache heights as the terrain grid. A 4×4 symbol patch needs 25 height samples shared across its three layers. Area quads use plot centres with the original height cap, corner masks and atlas inset. The bridge writes the scene buffers on updates so the engine can still schedule visible shapes. FastGPU projects and lights the vertices and blends the original textures. All call sites are verified together before redirection. Inactive terrain and unsupported draws keep the original path.
+
 ## World effects
 
 The `--bts` build produces `C2CMapEffects.bin` from the local XML, NIF and texture files. Install it with the matching bridge. Regenerate it after changing effect art or controller data. With both renderers enabled the game submits supported world effects by XML type. The shader uses the effect clock and particle birth times. FX02 packs include local point and ambient light data. A light only shades meshes in its own NIF. Triggering a light alone on the map emits no geometry, and religion movies retain their own lighting. The bridge also reads FX01 packs. Projectile animation still uses the unit renderer. An unavailable bridge, missing pack or unrecognized effect keeps the original engine call.

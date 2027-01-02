@@ -5,6 +5,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "MapMarkers.h"
 #include "Multitask.h"
 #include "SmartPython.h"
 #include "SmartFinder.h"
@@ -26479,6 +26480,7 @@ int CvPlayer::getMusicScriptId(PlayerTypes eForPlayer) const
 
 void CvPlayer::getGlobeLayerColors(GlobeLayerTypes eGlobeLayerType, int iOption, std::vector<NiColorA>& aColors, std::vector<CvPlotIndicatorData>& aIndicators) const
 {
+	MapMarkers::indicators(eGlobeLayerType == GLOBE_LAYER_RESOURCE);
 	switch (eGlobeLayerType)
 	{
 	case GLOBE_LAYER_TRADE:

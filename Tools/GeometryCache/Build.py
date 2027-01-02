@@ -99,6 +99,7 @@ def main():
                         ('vs_3_0','globeVS'),('vs_3_0','globeSkyVS'),('vs_3_0','globeCapVS'),
                         ('ps_3_0','globeGridPS'),('ps_3_0','globeOverlayPS'),
                         ('vs_3_0','highlightsVS'),('vs_3_0','yieldsVS'),
+                        ('vs_3_0','indicatorsVS'),('ps_3_0','indicatorsPS'),
                         # Keep the fixed-function input path for unsupported layers.
                         ('ps_2_0','globePS'),('ps_2_0','globeSinglePS'),
                         ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS'),

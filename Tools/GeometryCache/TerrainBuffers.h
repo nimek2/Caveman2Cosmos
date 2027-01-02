@@ -7,6 +7,7 @@
 #include "MapGround.h"
 #include "MapGlobe.h"
 #include "MapHighlights.h"
+#include "MapIndicators.h"
 using VB = IDirect3DVertexBuffer9;
 struct Device;
 static Device* surfaceDevice=nullptr;
@@ -19,6 +20,7 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     MapGround ground;
     MapGlobe globe;
     MapHighlights highlights;
+    MapIndicators indicators;
     MapFlags flags;
     FormationMesh units;
     bool unitsHidden=false;
@@ -133,6 +135,20 @@ namespace LandscapeCache {
             return (std::max)(sea,float(data[row*stride+col]));
         }
     };
+}
+
+static bool __fastcall sampleIndicator(const float* point,const void* land,float* z) {
+    using namespace LandscapeCache;
+    Device* d=surfaceDevice;
+    if (!d || !d->indicators.active || !d->indicators.vs) return false;
+    CachedTerrain field;
+    if (!field.data || *reinterpret_cast<const void* const*>(Grid::scene+4)!=land) return false;
+    const float x=point[0]/plotSize+field.w*.5f-.5f,y=point[1]/plotSize+field.h*.5f-.5f;
+    const float col=roundf(x),row=roundf(y);
+    if (!(col>=0 && col<field.w && row>=0 && row<field.h && fabsf(x-col)<.0001f && fabsf(y-row)<.0001f))
+        return false;
+    *z=field.at(16*(UINT(col)+1),16*(field.h-UINT(row)));
+    return true;
 }
 
 #include "HighlightLayers.h"
@@ -359,6 +375,9 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type,INT base,UINT first,U
     if (type==D3DPT_TRIANGLELIST && !base && !first && !start && !GlobePass::current &&
         enabled && LandscapeCache::Grid::active && ground.active && !terrain.lost && !terrain.disabled &&
         highlights.draw(actual,count,primitives)) return S_OK;
+    if (type==D3DPT_TRIANGLELIST && !base && !first && !start && enabled &&
+        LandscapeCache::Grid::active && ground.active && !terrain.lost && !terrain.disabled &&
+        indicators.draw(actual,count,primitives)) return S_OK;
     if (GlobePass::current && enabled && LandscapeCache::Grid::active && ground.active &&
         !terrain.lost && !terrain.disabled && globe.layered) {
         IDirect3DPixelShader9* shader=globe.material(actual);

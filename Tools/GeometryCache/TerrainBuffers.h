@@ -140,7 +140,7 @@ namespace LandscapeCache {
 static bool __fastcall sampleIndicator(const float* point,const void* land,float* z) {
     using namespace LandscapeCache;
     Device* d=surfaceDevice;
-    if (!d || !d->indicators.active || !d->indicators.vs) return false;
+    if (!d || !d->indicators.vs) return false;
     CachedTerrain field;
     if (!field.data || *reinterpret_cast<const void* const*>(Grid::scene+4)!=land) return false;
     const float x=point[0]/plotSize+field.w*.5f-.5f,y=point[1]/plotSize+field.h*.5f-.5f;

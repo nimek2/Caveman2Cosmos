@@ -6,8 +6,7 @@ class CvPlot;
 // No STL or game objects cross the two DLLs.
 namespace MapMarkers
 {
-	enum Command { Reset, Begin, City, Signs, Sign, Frame, Pick, Prepare, Indicators };
-	void indicators(bool enabled);
+	enum Command { Reset, Begin, City, Signs, Sign, Frame, Pick, Prepare, ReservedIndicators };
 	enum Flags { Capital = 1, Production = 2, Landmark = 4 };
 	struct Bar { float fraction[3]; unsigned color[3]; };
 	struct Item

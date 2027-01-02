@@ -14,11 +14,6 @@ namespace MapMarkers
 
 	bool enabled() { return send != NULL; }
 
-	void indicators(bool enabled)
-	{
-		if (send) send(Indicators, NULL, enabled, 0);
-	}
-
 	static void configure(HMODULE bridge)
 	{
 		send = reinterpret_cast<Bridge>(GetProcAddress(bridge, "C2CMapMarkers1"));

@@ -26,12 +26,12 @@ __declspec(naked) static void indicatorHeight() {
         ret
     }
 }
-// The interface owns layout, hit regions and help text. Its two meshes
-// carry the pointer angle and the actual UV rectangle of each button.
+// Layer icons, messages and SELECTION share the same indicator pass.
+// The latter two can appear without a layer change. BtS owns layout,
+// hit regions and help text, and supplies the angle, tint and button UVs.
 struct MapIndicators {
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9 *icon=nullptr,*arrow=nullptr;
-    bool active=false;
     ~MapIndicators() {
         MapModels::release(vs);
         MapModels::release(icon);
@@ -69,7 +69,7 @@ struct MapIndicators {
     bool draw(IDirect3DDevice9* d,UINT count,UINT faces) const {
         const bool pointer=count==3;
         DWORD fvf;
-        if (!active || !vs || (!pointer && count!=4) || faces!=count-2 ||
+        if (!vs || (!pointer && count!=4) || faces!=count-2 ||
             FAILED(d->GetFVF(&fvf)) || fvf!=(D3DFVF_XYZ|(pointer ? D3DFVF_TEX1 : D3DFVF_TEX2))) return false;
         auto stage=[&](UINT n,D3DTEXTURESTAGESTATETYPE key,DWORD value) {
             DWORD actual;

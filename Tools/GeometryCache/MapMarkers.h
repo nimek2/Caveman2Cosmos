@@ -628,7 +628,6 @@ extern "C" __declspec(dllexport) int __cdecl C2CMapMarkers1(MapMarkers::Command 
     if (!d) return false;
     Guard guard(d->cs);
     if (command==Reset) {
-        d->indicators.active=false;
         if (overlay) {
             overlay->cities.clear();overlay->signs.clear();overlay->hits.clear();
             overlay->yields.plots.clear();
@@ -661,8 +660,7 @@ extern "C" __declspec(dllexport) int __cdecl C2CMapMarkers1(MapMarkers::Command 
             if (a>=i->left && b>=i->top && a<i->right && b<i->bottom) return i->index+1;
         return 0;
     }
-    if (command==Indicators) d->indicators.active=a!=0;
-    else if (command==Frame) {
+    if (command==Frame) {
         o.visible=a==1;
         o.showYields=a!=0;
         o.selected=b;

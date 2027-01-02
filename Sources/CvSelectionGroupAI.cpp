@@ -387,6 +387,7 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 
 		// Initialize predicted health for all units involved
 		int iStartAttackerMaxStrength = 0;
+		const bool useThreshold = iThreshold != -1 && iThreshold != 0;
 		int iNumDefenders = 0;
 		bool bAttackingGroupHasAlwaysHostileUnits = false;
 
@@ -443,22 +444,18 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 					pLoopUnit->AI_setPredictedHitPoints(pLoopUnit->getHP());
 
 					//This is a routine to ensure that the attackers are not all invisible to this unit.  If they are, the unit won't have the opportunity to attack back afterwards and could sway the perception of needed strength to overcome a counterattack.
-					if (plot()->getNumVisibleEnemyUnits(pLoopUnit) > 0)
+					if (useThreshold && (iNumDefenders == 0 || plot()->hasVisibleEnemyForOdds(pLoopUnit)))
 					{
 						iNumDefenders++;
-					}
-					if (iNumDefenders == 0)
-					{
-						iNumDefenders = 1;
 					}
 				}
 			}
 		}
 		// 2*getNumUnits is not terribly effective if you have one unit.  If you're incapable of being attacked in response especially.  This is addressed above by adjusting the manner in which the defenders are counted.
 		// Additionally other units could be on your tile as well that aren't part of your selection group.  This is addressed with iNumPotentialAttackers rather than previously getNumUnits() (number of units in the group).
-		int iNumPotentialAttackers = plot()->getNumAttackers(getOwner());
-		int iDivisor = std::max(1,2*iNumPotentialAttackers);
-		int iInitialOddsThreshold = (iThreshold == -1 ? 0 : (iThreshold*iNumDefenders)/iDivisor);
+		const int iInitialOddsThreshold = useThreshold
+			? (iThreshold * iNumDefenders) / std::max(1, 2 * plot()->getNumAttackers(getOwner()))
+			: 0;
 		//int iLastBattleOdds = 0;
 		CvUnit* pLastDefender = NULL;
 		CvUnit* pLastAttacker = NULL;

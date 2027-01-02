@@ -6401,6 +6401,13 @@ int CvPlot::getNumVisibleEnemyUnits(const CvUnit* pUnit) const
 	return plotCount(PUF_isEnemy, pUnit->getOwner(), pUnit->isAlwaysHostile(this), NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner());
 }
 
+bool CvPlot::hasVisibleEnemyForOdds(const CvUnit* pUnit) const
+{
+	// Match getNumVisibleEnemyUnits(unit), including the null other-unit argument.
+	if (hasOnlyUnitsOfOwner(pUnit->getOwner())) return false;
+	return plotCheck(PUF_isEnemy, pUnit->getOwner(), pUnit->isAlwaysHostile(this), NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner()) != NULL;
+}
+
 int CvPlot::getNumVisibleEnemyTargetUnits(const CvUnit* pUnit) const
 {
 	return plotCount(PUF_isEnemyTarget, pUnit->getOwner(), pUnit->isAlwaysHostile(this), pUnit, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner());

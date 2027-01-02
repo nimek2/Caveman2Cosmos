@@ -447,6 +447,7 @@ public:
 
 	int getNumVisibleEnemyUnits(const CvUnit* pUnit) const;
 	int getNumVisibleEnemyTargetUnits(const CvUnit* pUnit) const;
+	bool hasVisibleEnemyForOdds(const CvUnit* pUnit) const;
 	int getNumVisibleEnemyUnits(PlayerTypes ePlayer) const;
 	int getNumVisibleEnemyCombatUnits(PlayerTypes ePlayer) const;
 	int getBorderPlotCount() const;

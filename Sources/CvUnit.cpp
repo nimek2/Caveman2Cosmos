@@ -5793,7 +5793,8 @@ int CvUnit::defenderValue(const CvUnit* pAttacker) const
 				return 0;
 			}
 		}
-		else if ((!isAnimal() && canCoexistWithAttacker(*pAttacker)) || !pAttacker->canAttack(*this))
+		// canAttack(defender) already rejects coexistence for this pair.
+		else if (!pAttacker->canAttack(*this))
 		{
 			return 0;
 		}
@@ -6707,8 +6708,10 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 		else
 		{
 			const bool bCanCoexist = canCoexistAlwaysOnPlot(*pPlot);
-			const bool bVisibleEnemyDefender = !bCanCoexist && pPlot->isVisiblePotentialEnemyDefender(this);
-			const bool bVisibleEnemyUnit = !bCanCoexist && (bVisibleEnemyDefender || pPlot->isVisiblePotentialEnemyDefenderless(this));
+			// A direct attack with an attack available checks the actual defender below.
+			const bool bCheckPresence = !bCanCoexist && (!bAttack || bIgnoreAttack || !canAttackNow());
+			const bool bVisibleEnemyDefender = bCheckPresence && pPlot->isVisiblePotentialEnemyDefender(this);
+			const bool bVisibleEnemyUnit = bCheckPresence && (bVisibleEnemyDefender || pPlot->isVisiblePotentialEnemyDefenderless(this));
 
 			bool bFailWithoutAttack = false;
 			bool bFailWithAttack = false;
@@ -13454,7 +13457,8 @@ bool CvUnit::canUnitCoexistWithArrivingUnit(const CvUnit& enemyUnit) const
 			return true;
 		}
 
-		if (enemyUnit.isInvisible(getTeam(), false, false) && enemyUnit.isOnlyDefensive() || isInvisible(enemyUnit.getTeam(), false, false) && isOnlyDefensive())
+		if ((enemyUnit.isOnlyDefensive() && enemyUnit.isInvisible(getTeam(), false, false))
+		|| (isOnlyDefensive() && isInvisible(enemyUnit.getTeam(), false, false)))
 		{
 			return true;
 		}

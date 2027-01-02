@@ -1,5 +1,6 @@
 #pragma once
 #include "../../Sources/MapMarkers.h"
+#include "yieldsVS.h"
 
 // Screen-space overlay following OpenCiv4 MapView::drawOverlay and the
 // MapWindow sign pass. Use the mod's CityBar.nif, GameFont and BUG strings.
@@ -107,8 +108,12 @@ namespace MapMarkers {
         }
     };
 
+    #include "MapYields.h"
+
     struct Overlay {
         bool visible=false;
+        bool showYields=false;
+        YieldLayer yields;
         int w=0,h=0,selected=-1;
         MapModels::File file;
         IDirect3DTexture9* atlas=nullptr;
@@ -151,6 +156,7 @@ namespace MapMarkers {
                 if (!file.read(path.data(),size)) return false;
                 buttons.emplace(std::move(path),offset);
             }
+            yields.load(file,d);
             return true;
         }
         Sprite icon(const std::string& key) {
@@ -256,8 +262,7 @@ namespace MapMarkers {
             text(label.title,x,y-29.6f*k,k*.7f,~0u);
         }
 
-        void flush(IDirect3DDevice9* d) {
-            if (vertices.empty()) return;
+        void bind(IDirect3DDevice9* d) {
             d->SetStreamSourceFreq(0,1);
             d->SetStreamSourceFreq(1,1);
             d->SetVertexShader(nullptr);
@@ -292,6 +297,10 @@ namespace MapMarkers {
             d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
             d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
             d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE,FALSE);
+        }
+        void flush(IDirect3DDevice9* d) {
+            if (vertices.empty()) return;
+            bind(d);
             for (size_t i=0;i<vertices.size();i+=3*32768) {
                 UINT count=UINT((std::min)((vertices.size()-i)/3,size_t(32768)));
                 d->DrawPrimitiveUP(D3DPT_TRIANGLELIST,count,&vertices[i],sizeof(Vertex));
@@ -306,7 +315,12 @@ namespace MapMarkers {
             vertices.clear();
             const BYTE* const* cameras=*reinterpret_cast<const BYTE* const* const*>(manager+16);
             const BYTE* const* end=*reinterpret_cast<const BYTE* const* const*>(manager+20);
-            if (!cameras || cameras==end || !faders.bind(*reinterpret_cast<const BYTE* const*>(0xc871b4))) return;
+            if (!cameras || cameras==end) return;
+            if (!globe && showYields && !yields.plots.empty()) {
+                bind(d);
+                yields.draw(d,cameras,end);
+            }
+            if (!visible || !faders.bind(*reinterpret_cast<const BYTE* const*>(0xc871b4))) return;
             const float cityScale=distanceScale(faders.details,faders.distanceKey);
             const float scale=LandscapeCache::plotSize;
             POINT mouse={-1,-1};
@@ -411,7 +425,8 @@ namespace MapMarkers {
         if (!own || !manager || !d) return;
         Guard guard(d->cs);
         IDirect3DStateBlock9* saved=nullptr;
-        if (overlay && overlay->visible && SUCCEEDED(d->actual->CreateStateBlock(D3DSBT_ALL,&saved))) {
+        if (overlay && (overlay->visible || (!globe && overlay->showYields && !overlay->yields.plots.empty()))
+            && SUCCEEDED(d->actual->CreateStateBlock(D3DSBT_ALL,&saved))) {
             overlay->draw(*d,manager,globe);
             saved->Apply();
             saved->Release();
@@ -577,15 +592,27 @@ namespace MapMarkers {
     }
 }
 
-// Both marker types use the plot centre. The small city offset is only
-// for projection and must not shift the terrain sample.
-extern "C" __declspec(dllexport) bool __cdecl C2CMapMarkerHeight1(int x,int y,float* z) {
+static bool markerTerrainLayout() {
     // Marker rendering can be active without the plot highlight hooks.
     // Verify the scene's sea-level offset independently in GetHeightmapZ.
     static const bool layout=LandscapeCache::matchesCode(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)),
         0x476fba,"\x8b\x15\x3c\x73\xc8\x00\x8b\x92\x8c\x00\x00\x00\x8b\x52\x2c");
+    return layout;
+}
+
+extern "C" __declspec(dllexport) bool __cdecl C2CMapYields1(int x,int y,const int* values,float scale,float alpha) {
     Device* d=surfaceDevice;
-    if (!layout || !d || !z) return false;
+    if (!d || !markerTerrainLayout()) return false;
+    Guard guard(d->cs);
+    auto& o=MapMarkers::overlay;
+    return o && o->yields.change(x,y,o->w,o->h,values,scale,alpha);
+}
+
+// Cities and signs use the plot centre. The small city offset is only
+// for projection and must not shift the terrain sample.
+extern "C" __declspec(dllexport) bool __cdecl C2CMapMarkerHeight1(int x,int y,float* z) {
+    Device* d=surfaceDevice;
+    if (!markerTerrainLayout() || !d || !z) return false;
     Guard guard(d->cs);
     LandscapeCache::CachedTerrain field;
     if (!field.data || !MapMarkers::overlay || field.w!=UINT(MapMarkers::overlay->w) ||
@@ -603,6 +630,8 @@ extern "C" __declspec(dllexport) int __cdecl C2CMapMarkers1(MapMarkers::Command 
     if (command==Reset) {
         if (overlay) {
             overlay->cities.clear();overlay->signs.clear();overlay->hits.clear();
+            overlay->yields.plots.clear();
+            overlay->showYields=false;
             overlay->visible=false;
         }
         return true;
@@ -632,7 +661,8 @@ extern "C" __declspec(dllexport) int __cdecl C2CMapMarkers1(MapMarkers::Command 
         return 0;
     }
     if (command==Frame) {
-        o.visible=a!=0;
+        o.visible=a==1;
+        o.showYields=a!=0;
         o.selected=b;
     } else if (command==Signs) o.signs.clear();
     else if (value && value->x>=0 && value->y>=0 && value->x<o.w && value->y<o.h) {

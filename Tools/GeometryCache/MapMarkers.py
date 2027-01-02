@@ -69,6 +69,37 @@ def button(assets, path):
         return
 
 
+def yield_art(assets):
+    # BtS picks Symbols_1..3 by the number of nonzero yields. The three
+    # UV sets select different quads in the same vertical DXT3 strip.
+    folder = 'art/interface/symbols/'
+    strip = assets.read(folder + 'vertical_symbols.dds')
+    if (not strip or strip[:4] != b'DDS ' or strip[84:88] != b'DXT3'
+            or len(strip) != 128 + 64*1920 or struct.unpack_from('<II', strip, 12) != (1920, 64)):
+        return b''
+    layout = []
+    for count in (1, 2, 3):
+        source = assets.read(folder + 'symbols_%d.nif' % count)
+        if not source:
+            return b''
+        model = N.Data()
+        model.read(io.BytesIO(source))
+        root = model.roots[0]
+        node = next((n for n in root.get_global_iterator() if isinstance(n, N.NiBillboardNode)), None)
+        if node is None:
+            return b''
+        mesh = next((n for n in node.get_global_iterator() if isinstance(n, N.NiGeometry)), None)
+        if mesh is None or not mesh.data or len(mesh.data.uv_sets) < count:
+            return b''
+        layout.append(node.get_transform(root).get_translation().y)
+        for uv in mesh.data.uv_sets[:count]:
+            quad = [v for v, tex in zip(mesh.data.vertices, uv) if tex.v > .01]
+            if len(quad) != 2 or quad[1].x <= quad[0].x:
+                return b''
+            layout.extend((quad[0].x, quad[0].y, quad[1].x - quad[0].x, max(t.v for t in uv)))
+    return struct.pack('<4s27f', b'YLD1', *layout) + strip[128:]
+
+
 def compile_markers(bts, mod, output):
     assets = Assets(bts, mod)
 
@@ -116,6 +147,7 @@ def compile_markers(bts, mod, output):
         for name, offset in directory:
             f.write(struct.pack('<IH', offset, len(name)))
             f.write(name)
+        f.write(yield_art(assets))
         f.seek(8)
         f.write(struct.pack('<I', len(directory)))
     print('MapMarkers', len(letters), 'glyphs,', len(directory), 'production buttons')

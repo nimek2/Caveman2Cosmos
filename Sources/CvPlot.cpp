@@ -13,6 +13,7 @@ namespace MarchSight { void invalidate(const CvPlot* plot); }
 #include "SightGeometryCache.h"
 #include "WorldTurnRpc.h"
 #include "MapFlags.h"
+#include "MapMarkers.h"
 #include "SaveLoadDefaults.h"
 #include "FaunaMultitask.h"
 #include "PackedSaveRecord.h"
@@ -1910,20 +1911,19 @@ void CvPlot::updateSymbolDisplay()
 		return;
 	}
 
+	const float alpha = isShowCitySymbols() ? (isVisibleWorked() ? 1.0f : 0.8f) : (isVisibleWorked() ? 0.8f : 0.6f);
+	if (!getNumSymbols())
+	{
+		MapMarkers::yields(*this, NULL, getSymbolSize(), alpha);
+		return;
+	}
 	for (int iLoop = 0; iLoop < getNumSymbols(); iLoop++)
 	{
 		CvSymbol* pLoopSymbol = getSymbol(iLoop);
 
 		if (pLoopSymbol != NULL)
 		{
-			if (isShowCitySymbols())
-			{
-				gDLL->getSymbolIFace()->setAlpha(pLoopSymbol, (isVisibleWorked()) ? 1.0f : 0.8f);
-			}
-			else
-			{
-				gDLL->getSymbolIFace()->setAlpha(pLoopSymbol, (isVisibleWorked()) ? 0.8f : 0.6f);
-			}
+			gDLL->getSymbolIFace()->setAlpha(pLoopSymbol, alpha);
 			gDLL->getSymbolIFace()->setScale(pLoopSymbol, getSymbolSize());
 			gDLL->getSymbolIFace()->updatePosition(pLoopSymbol);
 		}
@@ -1990,6 +1990,9 @@ bool CvPlot::updateSymbolsInternal()
 
 		if (maxYield)
 		{
+			// Like freshly initialised BtS symbols, start at unit scale and
+			// opacity until the display pass applies the worked-plot style.
+			if (MapMarkers::yields(*this, yieldAmounts, 1.0f, 1.0f)) return true;
 			const int iMaxYieldStack = GC.getMAX_YIELD_STACK();
 			CvSymbol *pSymbol5x = addSymbol();
 			CvSymbol *pSymbol= addSymbol();
@@ -12208,6 +12211,7 @@ void CvPlot::deleteSymbol(int iID)
 void CvPlot::deleteAllSymbols()
 {
 	PROFILE_EXTRA_FUNC();
+	MapMarkers::yields(*this, NULL, 0, 0);
 	if (!m_graphics) return;
 	for (int i = 0; i < getNumSymbols(); i++)
 	{

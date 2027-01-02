@@ -3,6 +3,8 @@
 namespace MapMarkers
 {
 	static Bridge send = NULL;
+	static YieldBridge sendYields = NULL;
+	static std::vector<unsigned char> yieldPlots;
 	typedef bool (__cdecl *MarkerHeight)(int, int, float*);
 	static MarkerHeight cachedHeight = NULL;
 	static std::vector<LONG> pending;
@@ -17,6 +19,21 @@ namespace MapMarkers
 		send = reinterpret_cast<Bridge>(GetProcAddress(bridge, "C2CMapMarkers1"));
 		if (send && !send(Prepare, NULL, 0, 0)) send = NULL;
 		cachedHeight = send ? reinterpret_cast<MarkerHeight>(GetProcAddress(bridge, "C2CMapMarkerHeight1")) : NULL;
+		sendYields = send && NUM_YIELD_TYPES == 3 && GC.getMAX_YIELD_STACK() == 10
+			? reinterpret_cast<YieldBridge>(GetProcAddress(bridge, "C2CMapYields1")) : NULL;
+	}
+
+	bool yields(const CvPlot& plot, const int* amounts, float scale, float alpha)
+	{
+		if (!sendYields || !started) return false;
+		const int x = plot.getX(), y = plot.getY();
+		if (x < 0 || y < 0 || x >= width || y >= height) return false;
+		const int i = y*width+x;
+		// Paging and visibility passes clear even the plots without icons.
+		if ((!amounts && !yieldPlots[i]) || GC.getMap().plotByIndex(i) != &plot) return false;
+		if (!sendYields(x, y, amounts, scale, alpha)) return false;
+		yieldPlots[i] = scale > 0;
+		return true;
 	}
 
 	static float markerHeight(const CvPlot& plot)
@@ -36,6 +53,7 @@ namespace MapMarkers
 		player = NO_PLAYER;
 		width = height = 0;
 		pending.clear();
+		yieldPlots.clear();
 		previousSigns.clear();
 	}
 
@@ -179,6 +197,12 @@ namespace MapMarkers
 			pending.assign((map.numPlots()+31)/32, 0);
 			width = map.getGridWidth();
 			height = map.getGridHeight();
+			if (sendYields)
+			{
+				yieldPlots.assign(map.numPlots(), 0);
+				if (gDLL->getInterfaceIFace()->isShowYields() || gDLL->getInterfaceIFace()->isCityScreenUp())
+					GC.getMap().updateSymbolVisibility();
+			}
 			lastSigns = GetTickCount()-250;
 		}
 		// The defence text also depends on the current unit selection.
@@ -218,6 +242,7 @@ namespace MapMarkers
 		}
 		const CvCity* selected = ui->getHeadSelectedCity();
 		const int index = selected ? selected->getX() + selected->getY()*width : -1;
-		send(Frame, NULL, ui->isBareMapMode() || ui->isCityScreenUp() ? 0 : 1, index);
+		const int mode = ui->isCityScreenUp() ? (sendYields ? 2 : 0) : (ui->isBareMapMode() ? 0 : 1);
+		send(Frame, NULL, mode, index);
 	}
 }

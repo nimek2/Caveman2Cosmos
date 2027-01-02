@@ -1,5 +1,7 @@
 #pragma once
 
+class CvPlot;
+
 // C2CMapMarkers1. Strings belong to the caller for the duration of the call.
 // No STL or game objects cross the two DLLs.
 namespace MapMarkers
@@ -17,6 +19,10 @@ namespace MapMarkers
 		Bar food, work;
 	};
 	typedef int (__cdecl *Bridge)(Command, const Item*, int, int);
+	// C2CMapYields1 copies the three amounts. With no amounts a positive
+	// scale updates an existing stack, zero removes it.
+	typedef bool (__cdecl *YieldBridge)(int, int, const int*, float, float);
+	bool yields(const CvPlot& plot, const int* amounts, float scale, float alpha);
 	void dirty(int x, int y);
 	bool enabled();
 	bool click(int x, int y, bool open);

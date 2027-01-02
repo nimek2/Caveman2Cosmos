@@ -114,13 +114,15 @@ The game DLL publishes building selections for revealed cities at handover and o
 
 World Builder, special wall overrides and unhandled buildings retain native support. A missing worker texture can use the NIF diffuse material. High walls replace the ordinary ring on the same lots. City bars and map signs use the separate overlay described below. Older bridges receive selections through the original per-entity callback.
 
-### City bars and map signs
+### City bars, map signs and plot yields
 
 Fast Terrain uses `C2CMapMarkers.bin` beside `d3d9.dll`, the matching game DLL and the Python sign handlers. The `--bts` build generates this local atlas from the installed CityBar art, GameFont and production buttons. To refresh only the marker pack, call `MapMarkers.compile_markers(bts, mod, output)` with paths to Beyond the Sword, the mod Assets directory and the destination file.
 
 The game DLL supplies revealed city data and captions. AMR limits saved event signs to the same area as the original display. The overlay uses the current camera matrices, the globe surface and the live `CITYBILLBOARD_SCALE` and `CITYBILLBOARD_ANGLE_SCALE` faders. It also uses the projected bars for mouse selection. The native globe and its controls stay in place. If the bridge, atlas or required engine signatures are missing, native marker creation stays active.
 
 With both DLLs updated, cities and signs use `C2CMapMarkerHeight1` to read the centre of the plot from Landscape Cache, clamped to sea level. Older bridges and unavailable terrain data use the game's height query.
+
+Rebuild `C2CMapMarkers.bin` to include plot yields. The optional YLD1 trailer stores the layouts from `Symbols_1.nif` through `Symbols_3.nif` and the installed `Vertical_Symbols.dds` strip. The game DLL keeps the normal reveal, city workability, amount and worked-plot rules. With Fast Terrain active it submits changes through `C2CMapYields1`. The bridge samples the offset terrain triangle from Landscape Cache and batches the five-unit and remainder icons. A vertex shader faces each stack toward the active camera, including wrapped copies. An old pack or bridge leaves the native yield symbols in use.
 
 ## FastGPU Unit Renderer
 

@@ -527,6 +527,8 @@ public:
 	int getNumPlayerUnitAI(UnitAITypes eUnitAI, PlayerTypes ePlayer) const;
 	int getNumVisibleWantedCriminals(PlayerTypes ePlayer) const;
 	int getNumVisiblePotentialEnemyDefenders(const CvUnit* pUnit) const;
+	// Includes the primary defender. Stop once every collateral slot is filled.
+	int countDefendersForCollateral(const CvUnit* pUnit) const;
 	int getNumVisiblePotentialEnemyDefenderless(const CvUnit* pUnit) const;
 	bool isVisiblePotentialEnemyDefender(const CvUnit* pUnit) const;
 	bool isVisiblePotentialEnemyDefenderless(const CvUnit* pUnit) const;

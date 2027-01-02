@@ -150,12 +150,14 @@ struct CvUnit{
  int AI_attackOdds(const CvPlot*,bool,CvUnit** defender=0,bool=false,bool=false);
  int collateralDamage()const{return collateral;}
  int collateralDamageMaxUnits()const{return targets;}
+ ''' + function((ROOT/'Sources/CvUnit.h').read_text(encoding='latin1'), 'int collateralDamageForAI() const') + r'''
 };
 typedef CvUnit CvUnitAI;
 struct CvPlot{
  int defenders,terrain;
  mutable CvUnit enemies[2];
  int getNumVisiblePotentialEnemyDefenders(CvUnit*)const{return defenders;}
+ int countDefendersForCollateral(const CvUnit* u)const{return std::min(defenders,1+u->collateralDamageMaxUnits());}
  CvUnit* bestDefender()const{
   CvUnit* best=enemies[0].hp>=enemies[1].hp?&enemies[0]:&enemies[1];
   return best->hp>0?best:0;

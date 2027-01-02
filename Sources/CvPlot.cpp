@@ -4828,19 +4828,12 @@ int CvPlot::AI_sumStrength(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, Dom
 				// somewhere we need to check to see if this is a city, if so, only land units can defend here, etc
 				strSum += pLoopUnit->currEffectiveStr(bDefensiveBonuses? pLoopPlot : nullptr, nullptr);
 
-				// K-Mod assume that if we aren't counting defensive bonuses, then we should be counting collateral
-				if (pLoopUnit->collateralDamage() > 0 && bCollatoral)
+				// This estimate has no target plot. Skip commander lookups when collateral is disabled or capped at zero.
+				const int iCollateral = bCollatoral ? pLoopUnit->collateralDamageForAI() : 0;
+				if (iCollateral > 0)
 				{
-					//int iPossibleTargets = std::min((pAttackedPlot->getNumVisibleEnemyDefenders(pLoopUnit) - 1), pLoopUnit->collateralDamageMaxUnits());
-					// unfortunately, we can't count how many targets there are...
-					int iPossibleTargets = pLoopUnit->collateralDamageMaxUnits();
-					if (iPossibleTargets > 0)
-					{
-						// collateral damage is not trivial to calculate. This estimate is pretty rough.
-						strSum += pLoopUnit->baseCombatStr() * COLLATERAL_COMBAT_DAMAGE * pLoopUnit->collateralDamage() * iPossibleTargets / 100;
-					}
+					strSum += pLoopUnit->baseCombatStr() * COLLATERAL_COMBAT_DAMAGE * iCollateral * pLoopUnit->collateralDamageMaxUnits() / 100;
 				}
-				// K-Mod end
 			}
 		}
 	}
@@ -6316,6 +6309,20 @@ int CvPlot::getNumVisiblePotentialEnemyDefenders(const CvUnit* pUnit) const
 		return plotCount(PUF_canDefendPotentialEnemyAgainst, pUnit->getOwner(), pUnit->isAlwaysHostile(this), pUnit, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner());
 	}
 	return 0;
+}
+
+int CvPlot::countDefendersForCollateral(const CvUnit* pUnit) const
+{
+	if (!isVisible(pUnit->getTeam(), false))
+	{
+		return 0;
+	}
+	// Use the same attacker-specific predicates as getNumVisiblePotentialEnemyDefenders.
+	// Air scoring subtracts one even when no defender matches. A zero cap still needs that first check.
+	const int iLimit = pUnit->collateralDamageMaxUnits();
+	return plotCountUpTo(iLimit < MAX_INT ? iLimit + 1 : MAX_INT,
+		PUF_canDefendPotentialEnemyAgainst, pUnit->getOwner(), pUnit->isAlwaysHostile(this),
+		pUnit, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner());
 }
 
 int CvPlot::getNumVisiblePotentialEnemyDefenderless(const CvUnit* pUnit) const

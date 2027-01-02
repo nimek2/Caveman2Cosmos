@@ -1080,6 +1080,13 @@ public:
 	int collateralDamageLimit() const;
 	int collateralDamageMaxUnits() const;
 
+	// AI estimates only. Test the cheap target cap before looking up commander bonuses.
+	// Actual combat can still consume random draws even when the cap is zero.
+	int collateralDamageForAI() const
+	{
+		return collateralDamageMaxUnits() > 0 ? collateralDamage() : 0;
+	}
+
 	int cityAttackModifier() const;
 	int cityDefenseModifier() const;
 	int cityDefenseVSOpponent(const CvUnit* pOpponent) const;

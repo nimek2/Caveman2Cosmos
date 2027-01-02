@@ -753,13 +753,15 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttackerWithCache(
 				int iValue = iOdds;
 				FAssertMsg(iValue > 0, "iValue is expected to be greater than 0");
 
-				if (unitX->collateralDamage() > 0)
+				// A damage bonus alone cannot hit a second unit. Skip the scan unless both stats allow it.
+				const int iCollateral = unitX->collateralDamageForAI();
+				if (iCollateral > 0)
 				{
-					const int iPossibleTargets = std::min((pPlot->getNumVisiblePotentialEnemyDefenders(unitX) - 1), unitX->collateralDamageMaxUnits());
+					const int iPossibleTargets = pPlot->countDefendersForCollateral(unitX) - 1;
 
 					if (iPossibleTargets > 0)
 					{
-						iValue *= (100 + ((unitX->collateralDamage() * iPossibleTargets) / 5));
+						iValue *= (100 + ((iCollateral * iPossibleTargets) / 5));
 						iValue /= 100;
 					}
 				}
@@ -929,7 +931,7 @@ int CvSelectionGroupAI::AI_sumStrength(const CvPlot* pAttackedPlot, DomainTypes 
 
 	const bool bCheckCanAttack = flags & StackCompare::CheckCanAttack;
 	const bool bCheckCanMove = flags & StackCompare::CheckCanMove;
-	const bool bFastMode = flags & StackCompare::Fast;
+	const bool bEstimateCollateral = !(flags & StackCompare::Fast) && pAttackedPlot && pAttackedPlot != plot();
 
 	foreach_ (const CvUnit* unit, units() | filtered(!CvUnit::fn::isDead()))
 	{
@@ -947,18 +949,16 @@ int CvSelectionGroupAI::AI_sumStrength(const CvPlot* pAttackedPlot, DomainTypes 
 			//strSum += (uint64_t)unit->currEffectiveStr(pAttackedPlot, pLoopUnit);
 			//TB Simplify for speed:
 			strSum += (uint64_t)unit->currCombatStr(NULL,NULL);
-			// K-Mod estimate the attack power of collateral units
-			if (!bFastMode && unit->collateralDamage() > 0 && pAttackedPlot != plot())
+			// Skip units with no collateral slots or damage. Each attacker can see a different set of defenders.
+			const int iCollateral = bEstimateCollateral ? unit->collateralDamageForAI() : 0;
+			if (iCollateral > 0)
 			{
-				// Per-unit visible defender count: visibility (e.g. see-invisible) can
-				// differ between units, so use this unit's view, not the head unit's.
-				const int iNumPotentialDefenders = pAttackedPlot->getNumVisiblePotentialEnemyDefenders(unit) - 1;
-				const int iPossibleTargets = std::min(iNumPotentialDefenders, unit->collateralDamageMaxUnits());
+				const int iPossibleTargets = pAttackedPlot->countDefendersForCollateral(unit) - 1;
 
 				if (iPossibleTargets > 0)
 				{
 					// collateral damage is not trivial to calculate. This estimate is pretty rough.
-					strSum += (uint64_t)unit->baseCombatStrNonGranular() * COLLATERAL_COMBAT_DAMAGE * unit->collateralDamage() * iPossibleTargets / 100;
+					strSum += (uint64_t)unit->baseCombatStrNonGranular() * COLLATERAL_COMBAT_DAMAGE * iCollateral * iPossibleTargets / 100;
 				}
 			}
 

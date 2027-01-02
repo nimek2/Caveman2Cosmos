@@ -1968,13 +1968,14 @@ int CvUnitAI::AI_sacrificeValue(const CvPlot* pPlot) const
 	if (iValue > 0)
 	{
 		int iCollateralDamageValue = 0;
-		if (pPlot != NULL && collateralDamageMaxUnits() > 0 && collateralDamage() > 0)
+		// Repeated sacrifice picks only need a defender scan when collateral can affect the score.
+		const int iCollateral = pPlot ? collateralDamageForAI() : 0;
+		if (iCollateral > 0)
 		{
-			const int iPossibleTargets = std::min(pPlot->getNumVisiblePotentialEnemyDefenders(this) - 1, collateralDamageMaxUnits());
+			const int iPossibleTargets = pPlot->countDefendersForCollateral(this) - 1;
 
 			if (iPossibleTargets > 0)
 			{
-				const int iCollateral = collateralDamage();
 				iCollateralDamageValue = iCollateral + std::max(0, iCollateral - 100);
 				iCollateralDamageValue *= iPossibleTargets;
 				iCollateralDamageValue /= 5;
@@ -27681,16 +27682,13 @@ bool CvUnitAI::AI_airStrike()
 			{
 				const int iDamage = airCombatDamage(pDefender);
 
-				int iValue =
-					(
-						std::max(0, std::min(pDefender->getDamage() + iDamage, airCombatLimit(pDefender)) - pDefender->getDamage())
-						+
-						(iDamage * collateralDamage() / 100)
-						*
-						std::min(plotX->getNumVisiblePotentialEnemyDefenders(this) - 1, collateralDamageMaxUnits())
-						/
-						2
-					);
+				int iValue = std::max(0, std::min(pDefender->getDamage() + iDamage, airCombatLimit(pDefender)) - pDefender->getDamage());
+				// Round per target first. A zero contribution needs no scan, otherwise stop at the target cap.
+				const int iCollateral = iDamage * collateralDamage() / 100;
+				if (iCollateral > 0)
+				{
+					iValue += iCollateral * (plotX->countDefendersForCollateral(this) - 1) / 2;
+				}
 				iValue *= 3 + iPotentialAttackers;
 				iValue /= 4;
 
@@ -27782,7 +27780,12 @@ bool CvUnitAI::AI_defensiveAirStrike()
 
 							int iValue = std::max(0, (std::min((pDefender->getDamage() + iDamage), airCombatLimit(pDefender)) - pDefender->getDamage()));
 
-							iValue += ((((iDamage * collateralDamage()) / 100) * std::min((pLoopPlot->getNumVisiblePotentialEnemyDefenders(this) - 1), collateralDamageMaxUnits())) / 2);
+							// Only defenders up to the cap can contribute, and only after per-target rounding.
+							const int iCollateral = iDamage * collateralDamage() / 100;
+							if (iCollateral > 0)
+							{
+								iValue += iCollateral * (pLoopPlot->countDefendersForCollateral(this) - 1) / 2;
+							}
 
 							iValue *= GET_PLAYER(getOwner()).AI_getEnemyPlotStrength(pClosestCity->plot(), 2, false, false);
 							iValue /= std::max(1, GET_TEAM(getTeam()).AI_getOurPlotStrength(pClosestCity->plot(), 0, true, false, true));
@@ -27857,7 +27860,12 @@ bool CvUnitAI::AI_defendBaseAirStrike()
 
 					int iValue = std::max(0, (std::min((pDefender->getDamage() + iDamage), airCombatLimit(pDefender)) - pDefender->getDamage()));
 
-					iValue += ((iDamage * collateralDamage()) * std::min((pLoopPlot->getNumVisiblePotentialEnemyDefenders(this) - 1), collateralDamageMaxUnits())) / (2 * 100);
+					// Base defense rounds after multiplying by the capped target count, so only skip a zero product.
+					const int iCollateral = iDamage * collateralDamage();
+					if (iCollateral > 0)
+					{
+						iValue += iCollateral * (pLoopPlot->countDefendersForCollateral(this) - 1) / (2 * 100);
+					}
 
 					// Weight towards stronger units
 					iValue *= (pDefender->currCombatStr(NULL, NULL, NULL) + 2000);
@@ -32288,9 +32296,9 @@ bool CvUnitAI::AI_airBombCities()
 		if (canEnterPlot(pLoopPlot, MoveCheck::Attack))
 		{
 			int iValue = 0;
-			const int iPotentialAttackers = pLoopPlot->getNumVisiblePotentialEnemyDefenders(this);
+			const int iDefenderCount = pLoopPlot->getNumVisiblePotentialEnemyDefenders(this);
 
-			if (iPotentialAttackers > 0)
+			if (iDefenderCount > 0)
 			{
 				const CvUnit* pDefender = pLoopPlot->getBestDefender(NO_PLAYER, getOwner(), this, true);
 
@@ -32304,9 +32312,14 @@ bool CvUnitAI::AI_airBombCities()
 
 					iValue = std::max(0, (std::min((pDefender->getDamage() + iDamage), airCombatLimit(pDefender)) - pDefender->getDamage()));
 
-					iValue += ((((iDamage * collateralDamage()) / 100) * std::min((pLoopPlot->getNumVisiblePotentialEnemyDefenders(this) - 1), collateralDamageMaxUnits())) / 2);
+					// The city score needs the full count anyway. Reuse it and skip bonuses without a secondary target.
+					if (iDefenderCount > 1)
+					{
+						const int iCollateral = iDamage * collateralDamageForAI() / 100;
+						iValue += iCollateral * std::min(iDefenderCount - 1, collateralDamageMaxUnits()) / 2;
+					}
 
-					iValue *= (3 + iPotentialAttackers);
+					iValue *= (3 + iDefenderCount);
 					iValue /= 4;
 
 					int iInterceptProb;

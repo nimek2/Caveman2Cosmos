@@ -11,9 +11,11 @@ score = function((ROOT / 'Sources/CvUnitAI.cpp').read_text(encoding='latin1'),
                  'int CvUnitAI::AI_sacrificeValue(')
 pick = function((ROOT / 'Sources/CvSelectionGroupAI.cpp').read_text(encoding='latin1'),
                 'CvUnit* CvSelectionGroupAI::AI_getBestGroupSacrifice(')
-plain = 'if (pPlot != NULL)'
-guard = 'if (pPlot != NULL && collateralDamageMaxUnits() > 0 && collateralDamage() > 0)'
-assert score.count(guard) == 1
+damage = function((ROOT / 'Sources/CvUnit.h').read_text(encoding='latin1'),
+                  'int collateralDamageForAI() const')
+capped = 'pPlot->countDefendersForCollateral(this) - 1'
+full = 'std::min(pPlot->getNumVisiblePotentialEnemyDefenders(this) - 1, collateralDamageMaxUnits())'
+assert score.count(capped) == 1 and score.count('if (iCollateral > 0)') == 1
 assert pick.count('const int iValue = unitX->AI_sacrificeValue(pPlot);') == 1
 
 fixture = r'''
@@ -58,6 +60,7 @@ struct CvUnitAI {
     int getDamage() const { return 100 - hp; }
     int collateralDamage() const { return damage; }
     int collateralDamageMaxUnits() const { return limit; }
+    ''' + damage + r'''
     int withdrawalProbability() const { return xp % 30; }
     int earlyWithdrawTotal() const { return 25; }
     int knockbackTotal() const { return 10; }
@@ -71,6 +74,15 @@ struct CvUnitAI {
 using CvUnit = CvUnitAI;
 struct CvPlot {
     std::vector<int> defenders;
+    int countDefendersForCollateral(const CvUnit* u) const {
+        ++work.scans;
+        int n = 0;
+        for (int mask : defenders) {
+            ++work.visits;
+            if ((mask & (1 << (u->xp % 3))) && ++n > u->collateralDamageMaxUnits()) break;
+        }
+        return n;
+    }
     int getNumVisiblePotentialEnemyDefenders(const CvUnit* u) const {
         ++work.scans;
         int n = 0;
@@ -92,7 +104,9 @@ struct CvSelectionGroupAI {
 #define m_pUnitInfo (&info)
 '''
 score = score.replace('PROFILE_EXTRA_FUNC();', '++work.scores;')
-fixture += score.replace(guard, plain).replace('AI_sacrificeValue', 'reference')
+fixture += (score.replace(capped, full).replace('collateralDamageForAI()', 'collateralDamage()')
+            .replace('if (iCollateral > 0)', 'if (pPlot != NULL)')
+            .replace('AI_sacrificeValue', 'reference'))
 fixture += score
 fixture += pick.replace('AI_getBestGroupSacrifice', 'reference').replace('AI_sacrificeValue', 'reference')
 fixture += pick

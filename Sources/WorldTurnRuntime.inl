@@ -230,6 +230,9 @@ int presentationTurn(){
  if(!inputPresentation() || !active->unitPreview.enabled || !active->planningHuman)return -1;
  return active->turn+1;
 }
+bool choosingProduction(){
+ return inputPresentation() && active->view.choosingProduction;
+}
 bool unitInput(int owner){
  return inputPresentation() && active->unitPreview.enabled && active->owner==owner;
 }

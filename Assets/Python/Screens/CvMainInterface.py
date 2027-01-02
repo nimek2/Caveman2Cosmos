@@ -16,6 +16,7 @@ _shouldUpdateScene = getattr(Win32, "shouldUpdateScene", None)
 _unitPreview = getattr(Win32, "setUnitPreview", None)
 _hudFlag = getattr(Win32, "setHudFlag", None)
 _presentationTurn = getattr(Win32, "presentationTurn", lambda: -1)
+_choosingProduction = getattr(Win32, "choosingProduction", lambda: True)
 ENGINE = CyEngine()
 TRNSLTR = CyTranslator()
 GAME = GC.getGame()
@@ -1309,7 +1310,8 @@ class CvMainInterface:
 				screen.setEndTurnState("EndTurnButton", "Red")
 				screen.showEndTurn("EndTurnButton")
 
-			if self.CyPlayer.hasIdleCity():
+			# Buffered orders leave the live idle-city list unchanged until publication.
+			if self.CyPlayer.hasIdleCity() and (_presentationTurn() < 0 or _choosingProduction()):
 				screen.show("EndTurnButtonDecal")
 
 		else:
@@ -1328,6 +1330,9 @@ class CvMainInterface:
 		if fluidTurn < 0 and _shouldUpdateScene and not getattr(self, "bInitMiMap", True) and not _shouldUpdateScene():
 			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
+		# Fluid can redraw the HUD between periodic updateScreen calls.
+		if fluidTurn >= 0 and not _choosingProduction():
+			screen.hide("EndTurnButtonDecal")
 		# Check Dirty Bits, see what we need to redraw... Flag:
 		if CyIF.isDirty(InterfaceDirtyBits.Flag_DIRTY_BIT):
 			print "Flag_DIRTY_BIT"

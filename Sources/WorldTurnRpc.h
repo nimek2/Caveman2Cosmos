@@ -39,6 +39,7 @@ CitizenPreviewState* editCitizenPreview(int owner,int city);
 bool projectingCitizenInput();
 bool unitInput(int owner);
 int presentationTurn();
+bool choosingProduction();
 bool manualCommerce(int owner);
 int pendingUpgrade(int owner,int unit);
 __int64 upgradeBudget(int owner);

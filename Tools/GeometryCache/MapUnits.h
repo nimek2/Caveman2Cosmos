@@ -415,7 +415,7 @@ struct FormationMesh {
         // At contact the visual origin is offset to the side. Keep
         // the course between the ordered tiles for the final heading.
         float firstHeading=0;
-        bool ranged=false;
+        bool ranged=false, resumeFortified=false;
         UnitMotion::Sequence sequence={};
         UnitMotion::Flyby flyby={};
     };
@@ -1080,6 +1080,9 @@ struct FormationMesh {
             f.data.x=x+.5f; f.data.y=y+.5f;
             f.data.slot=a->ground;
         }
+        // Recreate a paged-out stance without replaying the order that entered it.
+        // A live formation changing stance still plays the entire XML path.
+        next.resumeFortified=paging && a->params[1]==1.f && !next.sequence.mission && !active.count(a->key);
         erase(a->key);
         Stack& s=active[a->key];
         s=std::move(next);
@@ -1129,6 +1132,9 @@ struct FormationMesh {
             case UnitMotion::Damage: f.variant=f.style.damage; a.extra=float(f.style.hover+2*f.variant); break;
             default: {
                 if (cmd.code<0 || cmd.code>=1000) break;
+                // Skip only matched melee/ranged FORTIFY -> FORTIFIED pairs.
+                if (initial && s.resumeFortified && (cmd.code==20 || cmd.code==30)
+                    && UINT(f.pc)<path.count && path.entries[f.pc].code==cmd.code+1) continue;
                 const int i=m.action(cmd.code,f.variant);
                 // Keep the idle interval in the path when a variant is absent.
                 const bool fort=i==Model::fortified;
@@ -1137,7 +1143,8 @@ struct FormationMesh {
                 const float rate=i>=0 ? roundf(64.f/m.clips[i].seconds) : m.rates[UINT(pose)];
                 const bool changed=initial || row!=a.row || pose!=a.pose;
                 const float cycles=rate*(now%64000)/64000.f;
-                if (changed && !(initial && !cmd.code)) a.phase=ceilf(cycles)-cycles;
+                const bool resume=initial && s.resumeFortified && (cmd.code==21 || cmd.code==31);
+                if (changed && !resume && !(initial && !cmd.code)) a.phase=ceilf(cycles)-cycles;
                 a.row=row;
                 a.pose=pose;
                 a.frame=-(std::max)(rate,1.f);

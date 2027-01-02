@@ -45,6 +45,17 @@ struct Globals {
 int range(int v,int lo,int hi){return std::max(lo,std::min(hi,v));}
 struct CvPlot {int bonus;};
 struct CombatDetails {int maximum;};
+class CvUnit;
+namespace WorldTurn {
+    struct CombatPlan {
+        struct Side {
+            int power;
+            int strength(const CvPlot*,const CvUnit*,int&,CombatDetails*)const {
+                assert(false); return 0; // This fixture evaluates normal forecasts.
+            }
+        } a,d;
+    };
+}
 int calls;
 bool isWorldUnit(int id){return id==1;}
 class CvUnit {
@@ -58,7 +69,8 @@ public:
     int maxCombatStr(const CvPlot* p,const CvUnit* a,CombatDetails* d=NULL,bool surrounded=true)const {
         ++calls;
         int strength=base+(p?p->bonus:0)+(a?a->kind*23:0)+(StackPromotions::exact?13:0);
-        if(GC.surround && surrounded && a) strength+=hp-a->hp/3;
+        // Positional support is constant while predicted HP changes.
+        if(GC.surround && surrounded && a) strength+=17;
         if(d)d->maximum=strength;
         return strength;
     }
@@ -109,7 +121,7 @@ public:
     int oldFirepower(const CvPlot*,const CvUnit*)const;
     int defenderValue(const CvUnit*)const;
     int oldValue(const CvUnit*)const;
-    void getDefenderCombatValues(const CvUnit&,const CvPlot*,int,int,int&,int&,int&,int&,CombatDetails*,const CvUnit*)const;
+    void getDefenderCombatValues(const CvUnit&,const CvPlot*,int,int,int&,int&,int&,int&,CombatDetails*,const CvUnit*,const WorldTurn::CombatPlan* = NULL)const;
     void oldValues(const CvUnit&,const CvPlot*,int,int,int&,int&,int&,int&,CombatDetails*,const CvUnit*)const;
 };
 '''
@@ -151,7 +163,7 @@ int main(){
             assert(score==refScore && strength==refStrength && odds==refOdds && ours==refOurs && theirs==refTheirs);
             ++checks;
         }
-        assert(oldCalls==488 && newCalls==((enabled&&!sad)?1:244));
+        assert(oldCalls==488 && newCalls==(enabled?1:244));
 #ifdef _WIN64
         printf("scope=%d surround=%d calls=%d -> %d\n",enabled,sad,oldCalls,newCalls);
 #endif

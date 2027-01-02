@@ -13826,6 +13826,8 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 	}
 	else if (bSurroundedModifier
 	&& !CombatDisplayQuery::active()
+	// Only the forecast-local cache is safe when support on a third plot can change.
+	&& (!pAttacker || !GC.getGame().isOption(GAMEOPTION_COMBAT_SURROUND_DESTROY))
 	// A nearby supporting unit can change strength without moving either combatant.
 	&& !StackPromotions::enabled()
 	// And doesn't involve a human player
@@ -14502,10 +14504,10 @@ int CvUnit::currCombatStrFromMax(int iMaxStr) const
 __declspec(thread) DefenderStrengthCache* DefenderStrengthCache::active = NULL;
 
 DefenderStrengthCache::DefenderStrengthCache(const CvPlot* plot, bool enabled)
-	: previous(active), target(plot), entries(NULL)
+	: previous(active), target(plot), entries(NULL), cacheStrengths(enabled)
 {
-	// Surround and Destroy makes even the maximum depend on predicted HP.
-	active = enabled && !GC.getGame().isOption(GAMEOPTION_COMBAT_SURROUND_DESTROY) ? this : NULL;
+	// Small groups can reuse support without allocating the pair table.
+	active = this;
 }
 
 DefenderStrengthCache::~DefenderStrengthCache()
@@ -14517,7 +14519,7 @@ DefenderStrengthCache::~DefenderStrengthCache()
 int DefenderStrengthCache::maximum(const CvUnit& defender, const CvPlot* plot, const CvUnit* attacker)
 {
 	DefenderStrengthCache* cache = active;
-	if (!cache || !attacker || attacker == &defender || !plot || plot != cache->target
+	if (!cache || !cache->cacheStrengths || !attacker || attacker == &defender || !plot || plot != cache->target
 		|| CombatDisplayQuery::active() || defender.plot() != plot)
 	{
 		return defender.maxCombatStr(plot, attacker);
@@ -30328,98 +30330,87 @@ bool CvUnit::claimTerritory()
 	return true;
 }
 
-int CvUnit::surroundedDefenseModifier(const CvPlot *pPlot, const CvUnit *pDefender) const
+int DefenderStrengthCache::support(const CvUnit& attacker, const CvPlot* targetPlot, const CvUnit& defender)
+{
+	const CvPlot* origin = attacker.plot();
+	const TeamTypes team = attacker.getTeam();
+	const bool hidden = attacker.isHiddenNationality();
+	const bool detailed = StackPromotions::detailed();
+	Support local;
+	Support& support = active && active->target == targetPlot && !CombatDisplayQuery::active()
+		? active->supportByNationality[hidden ? 1 : 0] : local;
+
+	// Only the origin and target take predicted damage. Supporting units on
+	// the other flanks keep their HP for the duration of this group forecast.
+	if (support.count < 0 || support.origin != origin || support.team != team || support.detailed != detailed)
+	{
+		support.origin = origin;
+		support.team = team;
+		support.detailed = detailed;
+		support.count = 0;
+		support.enclose = 0;
+		const DirectionTypes from = directionXY(targetPlot, origin);
+		static_assert(NUM_DIRECTION_TYPES == 8, "Support stores up to eight flanks");
+		for (int i = 0; i < NUM_DIRECTION_TYPES; ++i)
+		{
+			if (i == from) continue;
+			const CvPlot* flank = plotDirection(targetPlot, static_cast<DirectionTypes>(i));
+			if (!flank || flank->isWater() != targetPlot->isWater()) continue;
+
+			// Support is for the attack on this tile, independent of which defender
+			// is currently winning the comparison. Count only the strongest per flank.
+			int strongest = 0;
+			foreach_(const CvUnit* unit, flank->units())
+			{
+				if (unit->getTeam() != team || unit->isHiddenNationality() != hidden
+					|| unit->isDead() || unit->isCargo() || !unit->canAttack()
+					|| (unit->canAttackOnlyCities() && !targetPlot->isCity())
+					|| !unit->canEnterPlot(targetPlot, MoveCheck::IgnoreAttack))
+				{
+					continue;
+				}
+				const int strength = unit->currCombatStr(targetPlot, unit, NULL, false);
+				if (strength <= 0) continue;
+				support.enclose += unit->encloseTotal();
+				const long long effective = strength + (long long)strength * unit->unnerveTotal() / 100;
+				strongest = std::max(strongest, (int)std::min<long long>(INT_MAX, effective));
+			}
+			if (!strongest) continue;
+
+			const int offset = abs(i - from);
+			const int distance = std::min(offset, NUM_DIRECTION_TYPES - offset);
+			Support::Flank& best = support.flanks[support.count++];
+			best.strength = strongest;
+			best.weight = distance == 4 ? GC.getSAD_FACTOR_4()
+				: distance == 3 ? GC.getSAD_FACTOR_3()
+				: distance == 2 ? GC.getSAD_FACTOR_2() : GC.getSAD_FACTOR_1();
+		}
+	}
+
+	if (!support.count) return 0;
+	// Match the units returned by currCombatStr. Using base strength here
+	// keeps the maximum independent of the defender's predicted HP.
+	const long long base = std::max(1, defender.baseCombatStr())
+		* (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS) ? 1LL : 100LL);
+	int bonus = 0;
+	for (int i = 0; i < support.count; ++i)
+	{
+		const Support::Flank& flank = support.flanks[i];
+		// Equal strength gives the XML weight. Stronger support approaches twice it.
+		bonus += (int)(2LL * flank.weight * flank.strength / (flank.strength + base));
+	}
+	return std::min(GC.getSAD_MAX_MODIFIER() + support.enclose, bonus);
+}
+
+int CvUnit::surroundedDefenseModifier(const CvPlot* pPlot, const CvUnit* pDefender) const
 {
 	PROFILE_EXTRA_FUNC();
 	if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SURROUND_DESTROY))
 	{
 		return 0;
 	}
-	const DirectionTypes dtDirectionAttacker = directionXY(pPlot, plot());
-	int iExtraModifier = 0;
-	//TB Combat Mods Begin (Enclose)
-	int iEnclose = 0;
-	//TB Combat Mods End
-	const bool bAttackerHN = isHiddenNationality();
-	const bool bActAsHominid = isHominid() || isBarbCoExist();
-	const bool bSeaCombat = pPlot->isWater();
-
-	for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
-	{
-		if (iI != dtDirectionAttacker)
-		{
-			const CvPlot* plotX = plotDirection(pPlot, static_cast<DirectionTypes>(iI));
-
-			if (plotX != NULL && bSeaCombat == plotX->isWater())
-			{
-				const CvUnit* pBestUnit = NULL;
-				int iLowestCurrCombatStr = INT_MAX;
-
-				foreach_(const CvUnit* unitX, plotX->units())
-				{
-					if (unitX->getTeam() == getTeam()
-					&& bAttackerHN == unitX->isHiddenNationality()
-					&& unitX->canAttack(*pDefender)
-					&& unitX->canEnterPlot(pPlot, MoveCheck::IgnoreAttack))
-					{
-						iEnclose += unitX->encloseTotal();
-
-						const int iTmpCurrCombatStrOnly = pDefender->currCombatStr(NULL, unitX, NULL, false);
-						const int iTmpCurrCombatStr = std::max(1, iTmpCurrCombatStrOnly - iTmpCurrCombatStrOnly * unitX->unnerveTotal() / 100);
-
-						if (iTmpCurrCombatStr < iLowestCurrCombatStr)
-						{
-							iLowestCurrCombatStr = iTmpCurrCombatStr;
-							pBestUnit = unitX;
-						}
-					}
-				}
-
-				if (pBestUnit != NULL)
-				{
-					const double fAttDeffFactor = static_cast<double>(pBestUnit->currCombatStr(pPlot, pBestUnit, NULL, false)) / iLowestCurrCombatStr;
-
-					if (fAttDeffFactor != 0)
-					{
-						/* surrounding distance = 1, 2, 3 or 4; the bigger the better */
-						int iSurroundingDistanceFactor;
-
-						switch (abs(std::min(abs(iI - dtDirectionAttacker), abs(abs(iI - dtDirectionAttacker) - 8))))
-						{
-							case 1:
-								iSurroundingDistanceFactor = GC.getSAD_FACTOR_1();
-								break;
-							case 2:
-								iSurroundingDistanceFactor = GC.getSAD_FACTOR_2();
-								break;
-							case 3:
-								iSurroundingDistanceFactor = GC.getSAD_FACTOR_3();
-								break;
-							case 4:
-								iSurroundingDistanceFactor = GC.getSAD_FACTOR_4();
-								break;
-							default:
-								iSurroundingDistanceFactor = GC.getSAD_FACTOR_1();
-								break;
-						}
-						if (fAttDeffFactor == 1)
-						{
-							iExtraModifier += iSurroundingDistanceFactor;
-						}
-						else
-						{
-							iExtraModifier += int(iSurroundingDistanceFactor * ((fAttDeffFactor - 1.0) * pow(abs(fAttDeffFactor - 1.0), -0.75) + 1.0));
-						}
-					}
-				}
-			}
-		}
-	}
-	//TB Combat Mods Begin (SAD mods)
-	const int iSurroundModifier = std::min(GC.getSAD_MAX_MODIFIER() + iEnclose, iExtraModifier);
-
-	return iSurroundModifier + iSurroundModifier * lungeTotal() / 100;
-	//TB Combat Mods End (SAD mods)
+	const int bonus = DefenderStrengthCache::support(*this, pPlot, *pDefender);
+	return bonus + bonus * lungeTotal() / 100;
 }
 
 

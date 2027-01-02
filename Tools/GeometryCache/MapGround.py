@@ -11,13 +11,21 @@ from MapObjects import dds
 def compile_ground(bts, mod, output):
     assets = Assets(bts, mod)
     infos = ET.parse(mod/'XML/Art/CIV4ArtDefines_Terrain.xml').getroot()[0]
-    directory, sheets, details = [], {}, {}
+    directory, sheets, details, grids = [], {}, {}, {}
     for info in infos:
         tag = info.findtext('{*}Type')
         base, detail = (key(info.findtext('{*}'+name)) for name in ('Path', 'Detail'))
-        directory.append((tag, base, detail))
-        if base not in sheets:
-            sheets[base] = Image.open(io.BytesIO(assets.read(base))).convert('RGBA')
+        grid = key(info.findtext('{*}Grid') or '')
+        # Marsh shares the tundra sheet but some sets spell Grid as Grids.
+        data = assets.read(grid)
+        if not data and grid.endswith('grids.dds'):
+            grid = grid[:-5] + '.dds'
+            data = assets.read(grid)
+        pair = (base, grid)
+        directory.append((tag, pair, detail))
+        if pair not in sheets:
+            sheets[pair] = Image.open(io.BytesIO(assets.read(base))).convert('RGBA')
+            grids[pair] = Image.open(io.BytesIO(data)).convert('RGBA') if data else sheets[pair]
         if detail not in details:
             details[detail] = len(details)
     if len(details) > 32:
@@ -25,6 +33,7 @@ def compile_ground(bts, mod, output):
     # Keep the original tile resolution, including 4x4 mountain sheets.
     # Origins and tile sizes are stored in units of 32 pixels.
     atlas = Image.new('RGBA', (4096, 2048))
+    grid_atlas = Image.new('RGBA', atlas.size)
     heights = [0]*128
     offsets = {}
     for path, image in sorted(sheets.items(), key=lambda kv: -kv[1].height):
@@ -36,6 +45,10 @@ def compile_ground(bts, mod, output):
             raise ValueError('Terrain blend atlas overflow')
         heights[x:x+w] = [y+h]*w
         atlas.paste(image, (x*32, y*32))
+        lines = grids[path]
+        if lines.size != image.size:
+            lines = lines.resize(image.size, Image.Resampling.LANCZOS)
+        grid_atlas.paste(lines, (x*32, y*32))
         offsets[path] = x | y<<8 | (w//4)<<16
     detail_atlas = Image.new('RGBA', (2048, 1024))
     for path, i in details.items():
@@ -47,5 +60,7 @@ def compile_ground(bts, mod, output):
             f.write(struct.pack('<96sI', tag.encode('ascii'), offsets[base] | details[detail]<<26))
         f.write(dds(atlas, 4))
         f.write(dds(detail_atlas, 5))
+        f.write(b'GRD1')
+        f.write(dds(grid_atlas, 4))
     print('Terrain', len(directory), 'definitions,', len(sheets), 'sheets,',
           len(details), 'details,', output.stat().st_size, 'bytes')

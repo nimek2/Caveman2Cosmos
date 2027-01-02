@@ -30,6 +30,8 @@ struct MapGround {
     }
     UINT w=0,h=0;
     IDirect3DTexture9 *sheets=nullptr,*details=nullptr,*layers=nullptr;
+    IDirect3DTexture9* gridSheets=nullptr;
+    DWORD gridOffset=0;
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
     GroundGrid patches;
@@ -42,6 +44,8 @@ struct MapGround {
         MapModels::release(vs);
         MapModels::release(ps);
         MapModels::release(sheets);
+        MapModels::release(gridSheets);
+        gridOffset=0;
         MapModels::release(details);
         MapModels::release(layers);
         dirty=true;
@@ -109,9 +113,18 @@ struct MapGround {
         slots.resize(header.count);
         if (!file.read(slots.data(),slots.size()*sizeof(Slot))) return false;
         for (const Slot& s:slots) if (s.tag[95] || !(s.location&0xff0000)) return false;
+        if (!file.texture(d,&sheets) || !file.texture(d,&details)) return false;
+        // GetGridMode reads the same scene that owns the cached terrain.
+        // The optional atlas follows GND1. Defer its upload until first use.
+        const BYTE* image=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+        char magic[4];
+        if (file.read(magic,4) && !memcmp(magic,"GRD1",4) &&
+            LandscapeCache::imageRange(image,reinterpret_cast<const void*>(0xc8733c),4,LandscapeCache::dataRead) &&
+            LandscapeCache::matchesCode(image,0x4d7800,
+                "\xa1\x3c\x73\xc8\x00\x8b\x80\x8c\x00\x00\x00\x85\xc0\x74\x04\x8a\x40\x47\xc3\x32\xc0\xc3"))
+            gridOffset=SetFilePointer(file.h,0,nullptr,FILE_CURRENT);
         return SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(groundVS),&vs)) &&
             SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(groundPS),&ps)) &&
-            file.texture(d,&sheets) && file.texture(d,&details) &&
             SUCCEEDED(d->CreateTexture((w+1)*6,h+1,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,
                 D3DPOOL_DEFAULT,&layers,nullptr)) && field.allocate(d,w,h) &&
             patches.open(d,w,h) && record(d,field,&apply);
@@ -183,6 +196,17 @@ struct MapGround {
         const float step=LandscapeCache::plotSize;
         if (FAILED(apply->Apply()) || FAILED(d->SetVertexShaderConstantF(0,clip,4)) ||
             FAILED(d->SetTexture(1,fog))) return false;
+        if (gridOffset && scene[0x47]) {
+            if (!gridSheets) {
+                MapModels::File file;
+                if (!file.open(L"C2CMapGround.bin") || SetFilePointer(file.h,gridOffset,nullptr,FILE_BEGIN)!=gridOffset ||
+                    !file.texture(d,&gridSheets)) {
+                    MapModels::release(gridSheets);
+                    gridOffset=0;
+                }
+            }
+            if (gridSheets) d->SetTexture(4,gridSheets);
+        }
 
         auto& models=surface.models;
         const float identity[]={1,0,0,0,0,1,0,0,0,0,1,0};

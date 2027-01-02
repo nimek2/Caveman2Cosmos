@@ -90,6 +90,8 @@ For complete 4 × 4 landscape patches the bridge compares the normals, vertex co
 
 Partial patches and other mesh types keep their native storage. The original destructors retain ownership of all ordinary arrays. Texture data and live scene objects stay with the engine.
 
+The grid button selects the terrain art definitions' Grid textures. Rebuild `C2CMapGround.bin` to include the optional GRD1 atlas. The renderer loads it on first use and reuses the normal terrain geometry, blend slots, rotations, visibility and lighting.
+
 ## AMR culture borders
 
 The same build with `--bts` produces `C2CMapBorders.bin`. Place it beside the executable with the other caches. Rebuild the set together after changing river models, routes, their XML entries or the border DDS files. The atlas uses the network model IDs in `C2CMapModels.bin`.

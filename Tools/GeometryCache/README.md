@@ -150,7 +150,9 @@ In the main view, the water shader projects terrain patches onto the sea plane a
 
 The overhead globe atlas and early frames before the team mask arrives use the ground shader with native fog and the same water parameters.
 
-Fast Terrain shades the globe using the existing overview texture. Roads, bridges, rivers and borders come from the usual terrain passes. BtS still drives the wheel and globe button, the transition between cameras, the curved mesh, the layer order and the animated texture coordinates. The bridge uses that frame's inputs for the sky, surface, polar caps and cloud cover. It leaves unrelated materials and extra globe layers alone. The two globe pixel shaders use Shader Model 2 to receive the fixed-function vertex colours and texture coordinates. Building the bridge requires no new map pack.
+Fast Terrain draws the globe surface and clouds from static grids. The bridge samples the full LandscapeCache height field once and checks the reconstructed positions and normals against the initial BtS meshes. A Shader Model 3 vertex shader bends the grids using one rotation per row and column. The bridge updates the matching CPU positions for picking, camera orientation and polar joins when the curvature changes. Roads, bridges, rivers and borders still come from the existing overview texture.
+
+BtS drives the keys, wheel, globe button, camera transition, layer order and animated texture coordinates. FastGPU projects and shades the star dome and both polar caps. BtS fits the cap edges to the curved map. The cap shader reads the joined vertices directly and uses their second UV set for both the polar light mask and ice texture. The original Shader Model 2 material path remains available for unsupported draws. Building the bridge requires no new map pack.
 
 ## Geometry buffer and I/O on the fallback path
 

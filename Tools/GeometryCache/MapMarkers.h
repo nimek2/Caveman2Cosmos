@@ -430,14 +430,14 @@ namespace MapMarkers {
             ret 4
         }
     }
-    using GlobePass::passing;
+    using GlobePass::current;
     __declspec(naked) static void globePass() {
         __asm {
             push eax
-            mov byte ptr [passing],1
+            mov dword ptr [current],eax
             mov ecx,0x467550
             call ecx
-            mov byte ptr [passing],0
+            mov dword ptr [current],0
             pop edx
             mov ecx,esi
             jmp render

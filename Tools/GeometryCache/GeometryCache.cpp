@@ -106,11 +106,21 @@ struct Guard {
 #include "TerrainBuffers.h"
 #include "MapMarkers.h"
 
+bool __fastcall GlobePass::update(BYTE* grid,BYTE* geometry) {
+    Device* d=surfaceDevice;
+    if (!grid || !geometry || !d || !enabled || !d->globe.grids ||
+        !LandscapeCache::Grid::active || !d->ground.active || d->terrain.lost || d->terrain.disabled) return false;
+    Guard guard(d->cs);
+    auto& globe=d->globe;
+    return globe.surface.update(grid,geometry) || globe.clouds.update(grid,geometry);
+}
+
 bool LandscapeCache::prepareGround(BYTE* scene) {
     Device* d=surfaceDevice;
     if (!d || d->terrain.disabled) return false;
     Guard guard(d->cs);
     d->surface.field.dirty=true;
+    d->globe.invalidate();
     const bool ready=d->ground.build(d->actual,d->surface.field,scene);
     MapCoast& coast=d->surface.borders.coast;
     coast.active=ready && waterEnabled() && coast.open(d->actual);
@@ -208,6 +218,7 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
     if (!d || (cells && (!enabled || !LandscapeCache::installed || d->terrain.disabled ||
         (!paging && !LandscapeCache::Grid::active)))) return 0;
     Guard guard(d->cs);
+    if (!cells || (wrap&4)) d->globe.invalidate();
     return d->surface.update(d->actual,width,height,scale,wrap,cells);
 }
 

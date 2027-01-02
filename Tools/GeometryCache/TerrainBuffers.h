@@ -322,9 +322,14 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type,INT base,UINT first,U
             surface.collect(actual,*terrain.bound,count,start,nullptr);
         else if (surface.pending()) surface.draw(actual,terrain);
     }
-    if (GlobePass::passing && enabled && LandscapeCache::Grid::active && ground.active &&
+    if (GlobePass::current && enabled && LandscapeCache::Grid::active && ground.active &&
         !terrain.lost && !terrain.disabled && globe.layered) {
         IDirect3DPixelShader9* shader=globe.material(actual);
+        HRESULT result;
+        if (type==D3DPT_TRIANGLESTRIP && !first && !start && shader==globe.single &&
+            globe.drawSky(actual,base,count,primitives,result)) return result;
+        if (type==D3DPT_TRIANGLELIST && !first && !start && globe.draw(actual,shader,base,count,primitives,surface.wrap,result))
+            return result;
         if (shader && SUCCEEDED(actual->SetPixelShader(shader))) {
             const HRESULT hr=actual->DrawIndexedPrimitive(type,base,first,count,start,primitives);
             actual->SetPixelShader(nullptr);
@@ -396,6 +401,7 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
     rings.reset();
     surface.models.lost();
     surface.field.lost();
+    globe.invalidate();
     ground.lost();
     terrain.resetBuffer();
     boundTerrain=false;

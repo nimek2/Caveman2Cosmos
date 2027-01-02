@@ -96,7 +96,9 @@ def main():
         compile_markers(a.bts, mod, out/'C2CMapMarkers.bin')
     for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('vs_3_0','spansVS'),('ps_3_0','modelsPS'),('ps_3_0','networkPS'),('ps_3_0','grovePS'),
                         ('ps_3_0','farmShorePS'),('ps_3_0','fieldsPS'),
-                        # Globe streams use the fixed-function vertex pipeline (t0/t1, v0).
+                        ('vs_3_0','globeVS'),('vs_3_0','globeSkyVS'),('vs_3_0','globeCapVS'),
+                        ('ps_3_0','globeGridPS'),('ps_3_0','globeOverlayPS'),
+                        # Keep the fixed-function input path for unsupported layers.
                         ('ps_2_0','globePS'),('ps_2_0','globeSinglePS'),
                         ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS'),
                         ('vs_3_0','flagsVS'),('ps_3_0','flagsPS'),
@@ -110,8 +112,13 @@ def main():
         if name=='farmShorePS':
             shader='MapFields.hlsl'
             defines+=['/D','CHECK_SHORE=1']
-        if name=='globeSinglePS':
+        if name in ('globeGridPS','globeOverlayPS','globeSinglePS','globeSkyVS','globeCapVS'):
             shader='MapGlobe.hlsl'
+        if name=='globeSkyVS':
+            defines+=['/D','GLOBE_SKY=1']
+        if name=='globeCapVS':
+            defines+=['/D','GLOBE_CAP=1']
+        if name in ('globeSinglePS','globeOverlayPS'):
             defines+=['/D','SINGLE_LAYER=1']
         if name=='spansVS':
             shader='MapModels.hlsl'

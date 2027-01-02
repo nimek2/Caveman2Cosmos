@@ -11,6 +11,7 @@
 #include "FaunaMultitask.h"
 #include "Multitask.h"
 #include "WorldTurnRpc.h"
+#include "AiTurnPresentation.h"
 #include "CvRandom.h"
 #include "PackedSaveRecord.h"
 #include "CvPlotPaging.h"
@@ -16578,6 +16579,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 
 	CvPlot* pNewPlot = GC.getMap().plot(iX, iY);
 	CvPlot* pOldPlot = plot();
+	const bool checkSelection = !AiTurnPresentation::MoveSelection::knownEmpty() || eMyPlayer == GC.getGame().getActivePlayer();
 
 	//	Koshling - Forcing the unit into a new group causes rapid cycling through the group id
 	//	space, which is a scaling issue, so only do it when necessary
@@ -16748,7 +16750,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 			pOldPlot->updateMinimapColor();
 		}
 
-		if (pOldPlot == gDLL->getInterfaceIFace()->getSelectionPlot())
+		if (checkSelection && pOldPlot == gDLL->getInterfaceIFace()->getSelectionPlot())
 		{
 			gDLL->getInterfaceIFace()->verifyPlotListColumn();
 
@@ -16948,7 +16950,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 			}
 		}
 
-		if (pNewPlot == gDLL->getInterfaceIFace()->getSelectionPlot())
+		if (checkSelection && pNewPlot == gDLL->getInterfaceIFace()->getSelectionPlot())
 		{
 			gDLL->getInterfaceIFace()->verifyPlotListColumn();
 			gDLL->getInterfaceIFace()->setDirty(PlotListButtons_DIRTY_BIT, true);
@@ -17042,7 +17044,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 
 	setInfoBarDirty(true);
 
-	if (IsSelected())
+	if (checkSelection && IsSelected())
 	{
 		if (isFound())
 		{

@@ -7823,6 +7823,8 @@ void CvGame::updateMoves()
 		else
 		{
 			PROFILE("CvGame::updateMoves.AI");
+			const AiTurnPresentation::MoveSelection selection(
+				iPlayer != getActivePlayer() && !isGameMultiPlayer() && !WorldTurn::inSimulation());
 			const bool front=Multitask::frontPass(iPlayer);
 			if (Multitask::unitOwner!=iPlayer)
 			{

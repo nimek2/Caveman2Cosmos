@@ -1,6 +1,19 @@
 // Included once by CvGame.cpp.
 namespace AiTurnPresentation
 {
+    __declspec(thread) bool MoveSelection::empty = false;
+
+    MoveSelection::MoveSelection(bool sample) : previous(empty)
+    {
+        empty = false;
+        if (!sample) return;
+
+        // Retain no EXE pointers. A live selection can move or be removed,
+        // so keep the normal lookups whenever there is one.
+        CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace();
+        empty = !ui->getSelectionPlot() && !ui->getLengthSelectionList();
+    }
+
     // The engine owns the messages. Only batch the opportunity to present them.
     static bool majorEventPending = false;
     static DWORD firstEventTick = 0;

@@ -2082,13 +2082,14 @@ CvUnit* CvPlot::getPreferredCenterUnit() const
 	{
 		return pNewCenterUnit;
 	}
-	pNewCenterUnit = getBestDefender(NO_PLAYER, GC.getGame().getActivePlayer(), gDLL->getInterfaceIFace()->getHeadSelectedUnit(), true);
+	const CvUnit* const attacker = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+	pNewCenterUnit = getBestDefender(NO_PLAYER, GC.getGame().getActivePlayer(), attacker, true);
 
 	if (pNewCenterUnit)
 	{
 		return pNewCenterUnit;
 	}
-	pNewCenterUnit = getBestDefender(NO_PLAYER, GC.getGame().getActivePlayer(), gDLL->getInterfaceIFace()->getHeadSelectedUnit());
+	pNewCenterUnit = getBestDefender(NO_PLAYER, GC.getGame().getActivePlayer(), attacker);
 
 	if (pNewCenterUnit)
 	{
@@ -11824,11 +11825,16 @@ void CvPlot::refreshCenterUnit(bool updateMini)
 		m_pCenterUnit = NULL;
 		return;
 	}
-	CvUnit* newCenterUnit = isActiveVisible(true) ? getPreferredCenterUnit() : NULL;
-	if (!newCenterUnit && gDLL->GetWorldBuilderMode())
+	CvUnit* newCenterUnit = NULL;
+	// An empty plot still needs to clear its old center and refresh the flag.
+	if (headUnitNode())
 	{
-		const CLLNode<IDInfo>* pUnitNode = headUnitNode();
-		newCenterUnit = pUnitNode ? ::getUnit(pUnitNode->m_data) : NULL;
+		if (isActiveVisible(true)) newCenterUnit = getPreferredCenterUnit();
+		if (!newCenterUnit && gDLL->GetWorldBuilderMode())
+		{
+			const CLLNode<IDInfo>* pUnitNode = headUnitNode();
+			newCenterUnit = pUnitNode ? ::getUnit(pUnitNode->m_data) : NULL;
+		}
 	}
 
 	if (newCenterUnit != m_pCenterUnit)
